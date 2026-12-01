@@ -33,9 +33,9 @@ export const WRITE_BLOCKED_MESSAGE = 'The subscription is read-only, so this cha
  * is writable by the clinic, so a plan read from it would be a plan the customer
  * could award themselves. Central answering nothing is read-only, not "no plan".
  */
-export function resolveLicense({ subscription = null, central = { enabled: false, subscription: null } } = {}) {
-  if (!central.enabled) return licenseState(subscription);
-  return licenseState(central.subscription ?? { ...CENTRAL_UNAVAILABLE_SUBSCRIPTION });
+export function resolveLicense({ subscription = null, central = { enabled: false, subscription: null }, now = new Date() } = {}) {
+  if (!central.enabled) return licenseState(subscription, now);
+  return licenseState(central.subscription ?? { ...CENTRAL_UNAVAILABLE_SUBSCRIPTION }, now);
 }
 
 /**

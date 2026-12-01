@@ -30,11 +30,11 @@ const activeRow = (over = {}) => ({
 /* ------------------------------------------------------- whose answer wins */
 
 test('with Central off, the licence is the clinic row and nothing else', () => {
-  const license = resolveLicense({ subscription: activeRow() });
+  const license = resolveLicense({ subscription: activeRow(), now: NOW });
   assert.equal(license.status, 'active');
   assert.equal(license.plan, 'growth');
   // and no row at all is "expired", not "no licence object"
-  assert.equal(resolveLicense({}).status, 'expired');
+  assert.equal(resolveLicense({ now: NOW }).status, 'expired');
 });
 
 test('with Central on, the clinic row is ignored — even when it claims a paid plan', () => {
@@ -43,6 +43,7 @@ test('with Central on, the clinic row is ignored — even when it claims a paid 
   const license = resolveLicense({
     subscription: activeRow({ plan: 'chain', status: 'active' }),
     central: { enabled: true, subscription: null },
+    now: NOW,
   });
   assert.equal(license.status, 'read_only', 'Central saying nothing must read as read-only');
   assert.equal(license.plan, FALLBACK_PLAN, 'and must not keep the clinic\'s own plan');
@@ -52,6 +53,7 @@ test('with Central on, the clinic row is ignored — even when it claims a paid 
   const verified = resolveLicense({
     subscription: activeRow({ plan: 'solo' }),
     central: { enabled: true, subscription: activeRow({ plan: 'growth', interval: 'yearly' }) },
+    now: NOW,
   });
   assert.equal(verified.plan, 'growth');
   assert.equal(verified.interval, 'yearly');
@@ -62,8 +64,8 @@ test('the "Central has not answered" row is one frozen constant, not a literal p
   assert.deepEqual({ ...CENTRAL_UNAVAILABLE_SUBSCRIPTION }, { status: 'read_only', plan: FALLBACK_PLAN, interval: 'yearly' });
   assert.ok(Object.isFrozen(CENTRAL_UNAVAILABLE_SUBSCRIPTION));
   // resolving twice must not hand back the same mutable object to be edited by a caller
-  const a = resolveLicense({ central: { enabled: true } });
-  const b = resolveLicense({ central: { enabled: true } });
+  const a = resolveLicense({ central: { enabled: true }, now: NOW });
+  const b = resolveLicense({ central: { enabled: true }, now: NOW });
   assert.notEqual(a, b);
   assert.equal(a.status, b.status);
 });
