@@ -159,7 +159,7 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
           )}
         </Field>
 
-        <div className="form-grid">
+        <div className="form-grid" style={{ position: 'relative', zIndex: 1, minWidth: 0, gap: 12 }}>
           <Field label="Doctor *" error={errors.doctor_id}>
             <Select value={draft.doctor_id} onChange={set('doctor_id')} error={errors.doctor_id}>
               {doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name} — {d.specialty}</option>)}
@@ -255,7 +255,7 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
           )}
         </Field>
 
-        <div className="form-grid">
+        <div className="form-grid" style={{ position: 'relative', zIndex: 1, minWidth: 0, gap: 12 }}>
           <Field label="Reason for visit" className="span-2">
             <Input value={draft.reason} onChange={set('reason')} placeholder="e.g. fever since 2 days, BP review" />
           </Field>

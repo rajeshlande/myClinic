@@ -256,14 +256,14 @@ export default function Appointments() {
             icon={CalendarDays}
             action={<Badge tone="brand">{board.summary.done} completed</Badge>}
           />
-          <div className="card-body" style={{ paddingTop: 8 }}>
+          <div className="card-body" style={{ paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
             {filtered.length ? filtered.map((appt) => {
               const patient = patientOf(appt.patient_id);
               const doctor = doctorOf(appt.doctor_id);
               const meta = statusMeta(appt.status);
               const live = LIVE_STATUSES.includes(appt.status);
               return (
-                <div key={appt.id} className={`appt ${live ? 'live' : ''}`}>
+                <div key={appt.id} className={`appt ${live ? 'live' : ''}`} style={{ position: 'relative', zIndex: 1, minWidth: 0 }}>
                   <div className="when">
                     <span className="mono strong">{appt.scheduled_at?.slice(0, 5)}</span>
                     <span className="tiny faint">{formatSlotRange(appt.scheduled_at, appt.duration_minutes ?? 15)}</span>
