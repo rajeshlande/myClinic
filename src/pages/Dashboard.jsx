@@ -77,6 +77,7 @@ export default function Dashboard() {
     const iso = addDays(t, i - 3);
     return {
       label: new Date(`${iso}T12:00:00`).toLocaleDateString('en-IN', { weekday: 'narrow' }),
+      dateLabel: new Date(`${iso}T12:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' }),
       value: store.appointments.filter((a) => a.scheduled_on === iso && a.status !== 'cancelled').length,
       today: iso === t,
     };

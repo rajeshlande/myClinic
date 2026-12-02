@@ -2,8 +2,10 @@ import { useId } from 'react';
 import { formatMoney } from '../lib/logic.mjs';
 
 /* Area + line chart, responsive via viewBox. */
-export function TrendChart({ series, height = 180, valueKey = 'collected', secondaryKey = 'billed', format = (v) => formatMoney(v, { compact: true }), palette = ['var(--brand-500)', 'var(--chart-secondary)'] }) {
+export function TrendChart({ series, height = 180, valueKey = 'collected', secondaryKey = 'billed', format, palette = ['var(--brand-500)', 'var(--chart-secondary)'] }) {
   const gid = useId().replace(/:/g, '');
+  const displayFormat = format ?? ((value) => formatMoney(value, { compact: true }));
+  const tableFormat = format ?? formatMoney;
   const w = 560;
   const pad = { top: 14, right: 8, bottom: 22, left: 8 };
   const max = Math.max(1, ...series.map((d) => Math.max(Number(d[valueKey] ?? 0), Number(d[secondaryKey] ?? 0))));
@@ -14,10 +16,13 @@ export function TrendChart({ series, height = 180, valueKey = 'collected', secon
   const y = (v) => pad.top + innerH - (Number(v ?? 0) / max) * innerH;
 
   const line = (key) => series.map((d, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(d[key]).toFixed(1)}`).join(' ');
-  const area = (key) => `${line(key)} L${x(series.length - 1).toFixed(1)},${pad.top + innerH} L${x(0).toFixed(1)},${pad.top + innerH} Z`;
+  const area = (key) => series.length ? `${line(key)} L${x(series.length - 1).toFixed(1)},${pad.top + innerH} L${x(0).toFixed(1)},${pad.top + innerH} Z` : '';
 
+  const primaryLabel = valueKey.charAt(0).toUpperCase() + valueKey.slice(1);
+  const secondaryLabel = secondaryKey ? secondaryKey.charAt(0).toUpperCase() + secondaryKey.slice(1) : null;
   return (
-    <svg className="chart" viewBox={`0 0 ${w} ${height}`} preserveAspectRatio="none" role="img" aria-label="Trend chart" style={{ height }}>
+    <>
+    <svg className="chart" viewBox={`0 0 ${w} ${height}`} preserveAspectRatio="none" role="img" aria-label={`${primaryLabel}${secondaryLabel ? ` and ${secondaryLabel.toLowerCase()}` : ''} trend chart. Data table follows.`} style={{ height }}>
       <defs>
         <linearGradient id={`g-${gid}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={palette[0]} stopOpacity="0.28" />
@@ -36,8 +41,18 @@ export function TrendChart({ series, height = 180, valueKey = 'collected', secon
           <text className="axis-label" x={x(i)} y={height - 6} textAnchor="middle">{d.label}</text>
         </g>
       ))}
-      <title>{`Latest: ${format(series.at(-1)?.[valueKey] ?? 0)}`}</title>
+      <title>{series.length ? `Latest: ${displayFormat(series.at(-1)?.[valueKey] ?? 0)}` : 'No data for this period.'}</title>
     </svg>
+    <table className="sr-only">
+      <caption>{`${primaryLabel}${secondaryLabel ? ` and ${secondaryLabel.toLowerCase()}` : ''} trend by month`}</caption>
+      <thead><tr><th scope="col">Month</th><th scope="col">{primaryLabel}</th>{secondaryLabel ? <th scope="col">{secondaryLabel}</th> : null}</tr></thead>
+      <tbody>
+        {series.length ? series.map((d, i) => (
+          <tr key={d.month ?? `${d.label}-${i}`}><th scope="row">{d.label}{d.month ? ` ${String(d.month).slice(0, 4)}` : ''}</th><td>{tableFormat(d[valueKey] ?? 0)}</td>{secondaryKey ? <td>{tableFormat(d[secondaryKey] ?? 0)}</td> : null}</tr>
+        )) : <tr><td colSpan={secondaryKey ? 3 : 2}>No data for this period.</td></tr>}
+      </tbody>
+    </table>
+    </>
   );
 }
 
@@ -73,7 +88,7 @@ export function Donut({ items, size = 150, thickness = 18, centerLabel, centerVa
 
   return (
     <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Distribution">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`Distribution chart${centerValue ? `. ${centerLabel || 'Total'}: ${centerValue}` : ''}; breakdown follows.`}>
         <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
           <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--surface-3)" strokeWidth={thickness} />
           {items.map((item, i) => {
@@ -111,16 +126,16 @@ export function Donut({ items, size = 150, thickness = 18, centerLabel, centerVa
 export function Columns({ series, height = 120, valueKey = 'visits' }) {
   const max = Math.max(1, ...series.map((d) => Number(d[valueKey] ?? 0)));
   return (
-    <div style={{ display: 'grid', gridAutoFlow: 'column', gap: 8, alignItems: 'end', height }}>
+    <div role="list" aria-label="Monthly visit counts" style={{ display: 'grid', gridAutoFlow: 'column', gap: 8, alignItems: 'end', height }}>
       {series.map((d) => (
-        <div key={d.month} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, height: '100%', justifyContent: 'flex-end' }}>
-          <span className="tiny mono muted">{Number(d[valueKey] ?? 0)}</span>
+        <div key={d.month} role="listitem" aria-label={`${d.label}${d.month ? ` ${String(d.month).slice(0, 4)}` : ''}: ${Number(d[valueKey] ?? 0)} visits`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, height: '100%', justifyContent: 'flex-end' }}>
+          <span aria-hidden="true" className="tiny mono muted">{Number(d[valueKey] ?? 0)}</span>
           <div style={{
             width: '100%', borderRadius: '5px 5px 0 0', minHeight: 4,
             height: `${(Number(d[valueKey] ?? 0) / max) * 100}%`,
             background: 'var(--brand-500)',
           }} />
-          <span className="tiny faint">{d.label}</span>
+          <span aria-hidden="true" className="tiny faint">{d.label}</span>
         </div>
       ))}
     </div>
@@ -135,7 +150,7 @@ export function WeekStrip({ days }) {
       {days.map((d, i) => {
         const intensity = d.value / max;
         return (
-          <div key={`${d.label}-${i}`} style={{ textAlign: 'center' }}>
+          <div key={`${d.label}-${i}`} role="img" aria-label={`${d.dateLabel ?? d.label}: ${d.value} booked appointment${d.value === 1 ? '' : 's'}${d.today ? ', today' : ''}`} style={{ textAlign: 'center' }}>
             <div
               title={`${d.label}: ${d.value}`}
               style={{
