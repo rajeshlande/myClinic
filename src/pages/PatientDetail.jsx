@@ -193,6 +193,7 @@ export default function PatientDetail() {
       ) : null}
 
       <Tabs
+        ariaLabel="Patient record sections"
         value={activeTab} onChange={setTab}
         tabs={[
           { value: 'overview', label: 'Overview' },

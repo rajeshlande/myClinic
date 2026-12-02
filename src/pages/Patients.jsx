@@ -139,6 +139,7 @@ export default function Patients() {
       </div>
 
       <Tabs
+        ariaLabel="Patient filters"
         value={filter} onChange={setFilter}
         tabs={[
           { value: 'all', label: 'All', count: dateScoped.length },

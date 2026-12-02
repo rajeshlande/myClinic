@@ -251,6 +251,7 @@ export default function Settings() {
       </div>
 
       <Tabs
+        ariaLabel="Settings sections"
         value={activeTab} onChange={setTab}
         tabs={visibleTabs}
       />

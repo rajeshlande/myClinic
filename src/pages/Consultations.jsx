@@ -143,7 +143,7 @@ export default function Consultations() {
           <option value="all">All doctors</option>
           {store.doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
         </Select>
-        <Segmented value={range} onChange={(v) => { setRange(v); setPage(1); }} options={[{ value: 'today', label: 'Today' }, { value: 'week', label: '7 days' }, { value: 'month', label: 'This month' }]} />
+        <Segmented ariaLabel="Consultation date range" value={range} onChange={(v) => { setRange(v); setPage(1); }} options={[{ value: 'today', label: 'Today' }, { value: 'week', label: '7 days' }, { value: 'month', label: 'This month' }]} />
         {followUps.length ? (
           <Button size="sm" variant="subtle" icon={Clock} onClick={() => { setRange('month'); setDoctorId('all'); setQuery(''); setPage(1); }} type="button">{followUps.length} follow-ups due</Button>
         ) : null}

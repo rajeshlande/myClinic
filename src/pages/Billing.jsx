@@ -111,6 +111,7 @@ export default function Billing() {
       </div>
 
       <Tabs
+        ariaLabel="Invoice status"
         value={tab} onChange={setTab}
         tabs={[
           { value: 'all', label: 'All invoices', count: store.invoices.length },

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { CalendarClock, UserPlus, AlertTriangle, Check, ChevronLeft, ChevronRight, Sparkles, Sun, Sunrise, Sunset, Clock } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useToast, Button, Field, IconButton, Input, Select, Textarea, Modal, Avatar, Badge } from './ui.jsx';
@@ -11,6 +11,8 @@ import { doctorSessions } from '../lib/hours.mjs';
 export default function AppointmentForm({ open, onClose, appointment, defaults = {}, onCreated, onRegisterPatient }) {
   const store = useStore();
   const toast = useToast();
+  const patientSearchId = useId();
+  const patientErrorId = `${patientSearchId}-error`;
   const doctors = store.doctors.filter((d) => d.active !== false);
   const [draft, setDraft] = useState(() => ({
     patient_id: '', doctor_id: doctors[0]?.id ?? '', scheduled_on: today(), scheduled_at: '09:00',
@@ -125,7 +127,7 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
       </>}
     >
       <div className="stack">
-        <Field label="Patient *" error={errors.patient_id}>
+        <Field label="Patient *" htmlFor={selectedPatient ? undefined : patientSearchId} error={errors.patient_id} messageId={patientErrorId}>
           {selectedPatient ? (
             <div className="appt" style={{ background: 'var(--surface-2)' }}>
               <Avatar name={selectedPatient.full_name} />
@@ -137,7 +139,7 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
             </div>
           ) : (
             <>
-              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name, phone or patient ID" autoComplete="off" />
+              <Input id={patientSearchId} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name, phone or patient ID" autoComplete="off" aria-invalid={errors.patient_id ? true : undefined} aria-describedby={errors.patient_id ? patientErrorId : undefined} />
               <div className="stack" style={{ gap: 2, maxHeight: 190, overflowY: 'auto', marginTop: 4 }}>
                 {matches.map((p) => (
                   <button key={p.id} type="button" className="list-item" onClick={() => { setDraft((d) => ({ ...d, patient_id: p.id })); setErrors((e) => ({ ...e, patient_id: undefined })); }}>

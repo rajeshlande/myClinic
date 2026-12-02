@@ -161,6 +161,7 @@ export default function CollectPayment({ invoice, open, onClose, onDone }) {
             <div>
               <span className="label" style={{ display: 'block', marginBottom: 6 }}>Paid by</span>
               <Segmented
+                ariaLabel="Payment method"
                 value={method}
                 onChange={setMethod}
                 options={PAYMENT_METHODS.filter((m) => m.id !== 'credit').map((m) => ({ value: m.id, label: m.label }))}

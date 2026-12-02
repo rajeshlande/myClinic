@@ -187,6 +187,7 @@ export default function FollowUps() {
           <span className="tiny muted">Follow-up dates set inside consultations. Closing one keeps the clinical record.</span>
         </div>
         <Segmented
+          ariaLabel="Follow-up date range"
           value={window_} onChange={setWindow}
           options={[{ value: '0', label: 'Today' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }]}
         />

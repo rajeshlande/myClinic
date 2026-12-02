@@ -132,6 +132,7 @@ export default function Appointments() {
             {store.doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
           </Select>
           <Segmented
+            ariaLabel="Appointment view"
             value={view}
             onChange={setView}
             options={[
@@ -189,6 +190,7 @@ export default function Appointments() {
       {view !== 'week' ? (
         <div className="row wrap appt-filters" style={{ gap: 10 }}>
           <Tabs
+            ariaLabel="Appointment status"
             value={status} onChange={setStatus}
             tabs={[
               { value: 'all', label: 'All', count: dayAppts.length },

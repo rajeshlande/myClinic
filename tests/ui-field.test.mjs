@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 // Load JSX the same way as the application, without adding a browser test dependency.
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
 after(async () => { await server.close(); });
-const { Field, Input, Select } = await server.ssrLoadModule('/src/components/ui.jsx');
+const { Field, Input, Select, Segmented, Tabs } = await server.ssrLoadModule('/src/components/ui.jsx');
 const el = React.createElement;
 
 test('Field associates a single input and hint with its visible label', () => {
@@ -32,4 +32,24 @@ test('Field does not assign a control id to composite children', () => {
   const html = renderToStaticMarkup(el(Field, { label: 'Colour' }, el('div', null, el('button', { type: 'button' }, 'Teal'))));
   assert.match(html, /<label>Colour<\/label>/);
   assert.doesNotMatch(html, /<button[^>]+id=/);
+});
+
+
+test('Field allows a composite control to reference its announced error', () => {
+  const html = renderToStaticMarkup(el(Field, { label: 'Patient', htmlFor: 'patient-search', error: 'Choose a patient', messageId: 'patient-error' },
+    el('div', null, el(Input, { id: 'patient-search', 'aria-describedby': 'patient-error', 'aria-invalid': true }))));
+  assert.match(html, /<label for="patient-search">/);
+  assert.match(html, /aria-describedby="patient-error"/);
+  assert.match(html, /id="patient-error" class="err" role="alert"/);
+});
+
+test('tab groups are named and expose only the selected tab to the Tab key', () => {
+  for (const [Component, itemProp] of [[Segmented, 'options'], [Tabs, 'tabs']]) {
+    const html = renderToStaticMarkup(el(Component, { ariaLabel: 'View', value: 'day', onChange: () => {}, [itemProp]: [
+      { value: 'day', label: 'Day' }, { value: 'week', label: 'Week' },
+    ] }));
+    assert.match(html, /role="tablist" aria-label="View"/);
+    assert.match(html, /tabindex="0" aria-selected="true"/);
+    assert.match(html, /tabindex="-1" aria-selected="false"/);
+  }
 });

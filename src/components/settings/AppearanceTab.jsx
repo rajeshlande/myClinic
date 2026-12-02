@@ -18,12 +18,13 @@ export default function AppearanceTab({ theme, setTheme, changeTheme, accent, se
             <div className="card-body stack">
               <Field label="Theme">
                 <Segmented
+                  ariaLabel="Theme"
                   value={theme} onChange={changeTheme}
                   options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]}
                 />
               </Field>
               <Field label="Density" hint="Compact fits more rows on a tablet at the desk">
-                <Segmented value={prefs.density} onChange={(v) => setPrefs((p) => ({ ...p, density: v }))} options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} />
+                <Segmented ariaLabel="Density" value={prefs.density} onChange={(v) => setPrefs((p) => ({ ...p, density: v }))} options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} />
               </Field>
             </div>
           </Card>

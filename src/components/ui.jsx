@@ -57,13 +57,13 @@ export function Avatar({ name, size = '', tone }) {
   return <span className={`avatar ${size}`} style={style} aria-hidden="true">{initials(name)}</span>;
 }
 
-export function Field({ label, htmlFor, error, hint, children, className = '' }) {
+export function Field({ label, htmlFor, error, hint, children, className = '', messageId: providedMessageId }) {
   const fieldId = useId();
   // Associate the common single-control field automatically. Composite fields
   // retain their own labels/ARIA instead of guessing which child to target.
   const simple = isValidElement(children) && [Input, Select, Textarea, 'input', 'select', 'textarea'].includes(children.type);
   const inputId = simple ? (children.props.id ?? htmlFor ?? fieldId) : htmlFor;
-  const messageId = `${fieldId}-message`;
+  const messageId = providedMessageId ?? `${fieldId}-message`;
   const describedBy = simple ? [children.props['aria-describedby'], error || hint ? messageId : null].filter(Boolean).join(' ') || undefined : undefined;
   const control = simple ? cloneElement(children, {
     id: inputId,
@@ -74,7 +74,7 @@ export function Field({ label, htmlFor, error, hint, children, className = '' })
     <div className={`field ${className}`}>
       {label ? <label htmlFor={inputId}>{label}</label> : null}
       {control}
-      {error ? <span id={messageId} className="err">{error}</span> : hint ? <span id={messageId} className="hint">{hint}</span> : null}
+      {error ? <span id={messageId} className="err" role="alert">{error}</span> : hint ? <span id={messageId} className="hint">{hint}</span> : null}
     </div>
   );
 }
@@ -93,18 +93,20 @@ function moveTabFocus(event, items, value, onChange) {
   const key = event.key;
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key) || !items.length) return;
   event.preventDefault();
-  const index = Math.max(0, items.findIndex((item) => item.value === value));
+  const tabs = [...event.currentTarget.querySelectorAll('[role="tab"]')];
+  const focusedIndex = tabs.indexOf(event.target.closest('[role="tab"]'));
+  const index = focusedIndex < 0 ? Math.max(0, items.findIndex((item) => item.value === value)) : focusedIndex;
   const next = key === 'Home' ? 0 : key === 'End' ? items.length - 1
     : (index + (key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
   onChange(items[next].value);
-  event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
+  tabs[next]?.focus();
 }
 
 export function Segmented({ value, onChange, options, ariaLabel = 'Options' }) {
   return (
     <div className="segmented" role="tablist" aria-label={ariaLabel} onKeyDown={(e) => moveTabFocus(e, options, value, onChange)}>
-      {options.map((opt) => (
-        <button key={opt.value} role="tab" aria-selected={value === opt.value} className={value === opt.value ? 'active' : ''} onClick={() => onChange(opt.value)} type="button">
+      {options.map((opt, index) => (
+        <button key={opt.value} role="tab" tabIndex={value === opt.value || (index === 0 && !options.some((item) => item.value === value)) ? 0 : -1} aria-selected={value === opt.value} className={value === opt.value ? 'active' : ''} onClick={() => onChange(opt.value)} type="button">
           {opt.label}
         </button>
       ))}
@@ -112,11 +114,11 @@ export function Segmented({ value, onChange, options, ariaLabel = 'Options' }) {
   );
 }
 
-export function Tabs({ value, onChange, tabs }) {
+export function Tabs({ value, onChange, tabs, ariaLabel = 'Options' }) {
   return (
-    <div className="tabs" role="tablist" onKeyDown={(e) => moveTabFocus(e, tabs, value, onChange)}>
-      {tabs.map((tab) => (
-        <button key={tab.value} role="tab" type="button" aria-selected={value === tab.value} className={value === tab.value ? 'active' : ''} onClick={() => onChange(tab.value)}>
+    <div className="tabs" role="tablist" aria-label={ariaLabel} onKeyDown={(e) => moveTabFocus(e, tabs, value, onChange)}>
+      {tabs.map((tab, index) => (
+        <button key={tab.value} role="tab" type="button" tabIndex={value === tab.value || (index === 0 && !tabs.some((item) => item.value === value)) ? 0 : -1} aria-selected={value === tab.value} className={value === tab.value ? 'active' : ''} onClick={() => onChange(tab.value)}>
           {tab.label}{tab.count != null ? ` (${tab.count})` : ''}
         </button>
       ))}

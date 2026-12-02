@@ -250,6 +250,7 @@ export default function Team() {
       </div>
 
       <Tabs
+        ariaLabel="Team sections"
         value={tab} onChange={setTab}
         tabs={[{ value: 'doctors', label: 'Doctors', count: doctors.length }, { value: 'frontdesk', label: 'Front desk', count: staff.length }, { value: 'roles', label: 'Roles & access' }]}
       />
