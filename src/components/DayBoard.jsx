@@ -192,7 +192,7 @@ function OffGridRow({ appt, doctor, onEdit, onStatus, onConsult, onCancel, onPat
   const meta = statusMeta(appt.status);
   const iv = intervalOf(appt);
   return (
-    <div className="row" style={{ gap: 8, padding: '6px 8px', borderRadius: 9, background: 'var(--surface-2)' }}>
+    <div className="row" style={{ gap: 8, padding: '6px 8px', borderRadius: 5, background: 'var(--surface-2)' }}>
       <span className="tiny mono faint">{formatSlotRange(time(iv.start), iv.duration)}</span>
       <button className="slot-who" type="button" onClick={() => onPatient(appt.patient_id)} style={{ flex: 1 }}>
         <b className="truncate small">{appt.patient?.full_name ?? 'Patient'}</b>

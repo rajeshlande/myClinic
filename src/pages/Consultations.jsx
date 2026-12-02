@@ -172,7 +172,7 @@ export default function Consultations() {
                 const doctor = doctorOf(visit.doctor_id);
                 const visits = patient ? patientVisits(store.consultations, patient.id).length : 0;
                 return (
-                  <div key={visit.id} className="list-item row wrap" style={{ gap: 10, alignItems: 'center', padding: '10px', border: '1px solid var(--border)', borderRadius: 10, cursor: 'pointer' }}
+                  <div key={visit.id} className="list-item row wrap" style={{ gap: 10, alignItems: 'center', padding: '10px', border: '1px solid var(--border)', borderRadius: 5, cursor: 'pointer' }}
                     onClick={() => patient && navigate(`/app/patients/${patient.id}`)}>
                     <Avatar name={patient?.full_name ?? 'Patient'} size="sm" tone={doctor?.color} />
                     <div className="who" style={{ minWidth: 0, flex: 1 }}>

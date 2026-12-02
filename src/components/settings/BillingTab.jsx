@@ -37,7 +37,7 @@ export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
                 <Input value={clinic.invoice_prefix ?? 'INV'} onChange={(e) => setClinic((c) => ({ ...c, invoice_prefix: e.target.value.toUpperCase().slice(0, 8) }))} />
               </Field>
             </div>
-            <div className="row small" style={{ background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 11, gap: 8 }}>
+            <div className="row small" style={{ background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5, gap: 8 }}>
               <ShieldCheck size={14} className="muted" />
               <span className="muted">Money is stored as integer paise. Totals can never drift by a rounding error, and paid amounts are capped at the invoice total.</span>
             </div>
@@ -48,7 +48,7 @@ export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
                 ['Invoices issued', String(store.invoices.length)],
                 ['Unpaid', String(store.invoices.filter((i) => i.paid_paise < i.total_paise && i.status !== 'void').length)],
               ].map(([label, value]) => (
-                <div key={label} className="row small" style={{ background: 'var(--surface-2)', padding: '9px 11px', borderRadius: 10 }}>
+                <div key={label} className="row small" style={{ background: 'var(--surface-2)', padding: '9px 11px', borderRadius: 5 }}>
                   <span className="muted">{label}</span><span className="spacer" /><span className="strong mono">{value}</span>
                 </div>
               ))}
@@ -106,7 +106,7 @@ export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
                 </div>
               </div>
             ) : (
-              <div className="row small" style={{ background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 11, gap: 8 }}>
+              <div className="row small" style={{ background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5, gap: 8 }}>
                 <ShieldCheck size={14} className="muted" />
                 <span className="muted">Money never passes through myClinic. The QR sends the payment straight to your bank account; you record it here afterwards.</span>
               </div>

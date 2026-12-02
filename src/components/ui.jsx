@@ -116,7 +116,7 @@ export function Kpi({ label, value, icon: Icon, trend, meta, accent = false }) {
   return (
     <div className={`kpi ${accent ? 'accent' : ''}`}>
       <div className="kpi-top">
-        {Icon ? <span className="kpi-icon"><Icon size={16} /></span> : null}
+        {Icon ? <span className="kpi-icon"><Icon size={20} /></span> : null}
         <span className="kpi-label">{label}</span>
       </div>
       <div className="kpi-value mono">{value}</div>

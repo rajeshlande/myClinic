@@ -62,7 +62,7 @@ export function LicenseBanner() {
       role="status"
       style={{
         display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
-        background: bg, color: fg, borderRadius: 12, padding: '10px 14px',
+        background: bg, color: fg, borderRadius: 5, padding: '10px 14px',
         margin: '0 0 14px', border: `1px solid color-mix(in srgb, ${fg} 26%, transparent)`,
       }}
     >

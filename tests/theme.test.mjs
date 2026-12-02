@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ACCENTS, contrastInk, applyAccent, readAccent } from '../src/lib/theme.js';
+
+function luminance(hex) {
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+
+test('solid accent fills and hover states have readable foregrounds for every palette', () => {
+  for (const accent of ACCENTS) for (const mode of ['light', 'dark']) {
+    for (const step of [500, mode === 'dark' ? 400 : 600]) {
+      const fill = accent[mode][step];
+      const a = luminance(fill);
+      const b = luminance(contrastInk(fill));
+      assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${accent.id} ${mode} ${step}`);
+    }
+  }
+});
+
+test('applying an invalid accent falls back consistently to teal', () => {
+  const vars = {};
+  globalThis.document = { documentElement: { style: { setProperty: (name, value) => { vars[name] = value; } }, dataset: {} } };
+  try {
+    assert.equal(applyAccent('not-an-accent', 'dark').id, 'teal');
+    assert.equal(vars['--brand-on-fill'], contrastInk(ACCENTS.find((a) => a.id === 'teal').dark[500]));
+    assert.equal(vars['--brand-on-hover'], contrastInk(ACCENTS.find((a) => a.id === 'teal').dark[400]));
+  } finally { delete globalThis.document; }
+});
+
+test('default accent is clinic teal and saved choices are respected', () => {
+  globalThis.localStorage = { getItem: () => null };
+  try {
+    assert.equal(readAccent(), 'teal');
+    globalThis.localStorage.getItem = () => 'indigo';
+    assert.equal(readAccent(), 'indigo');
+    globalThis.localStorage.getItem = () => 'invalid';
+    assert.equal(readAccent(), 'teal');
+  } finally { delete globalThis.localStorage; }
+});

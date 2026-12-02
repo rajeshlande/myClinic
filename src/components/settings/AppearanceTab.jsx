@@ -95,7 +95,7 @@ export default function AppearanceTab({ theme, setTheme, changeTheme, accent, se
                   <div><strong className="small">{label}</strong><p className="tiny muted">{body}</p></div>
                 </div>
               ))}
-              <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 11 }}>
+              <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5 }}>
                 <WifiOff size={14} className="muted" />
                 <span className="muted">The app shell is cached, so a dropped connection never leaves reception with a blank screen.</span>
               </div>

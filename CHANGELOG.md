@@ -3,6 +3,23 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.44.0] — 2026-12-02 · schema 21
+
+**Preclinic-inspired reskin, with clinic teal retained as the default.** The
+workspace, authentication, public booking and marketing use refreshed colour
+and spacing tokens, flat cards and buttons, and a 276px sidebar / 55px topbar.
+The existing navigation, workflows and permissions are unchanged.
+
+- Seven device-local accent choices remain available; the optional indigo palette
+  follows Preclinic. Filled accent controls choose a contrast-aware foreground
+  for both normal and hover states in light and dark modes.
+- Charts, forms, tables, responsive layouts and selected inline shapes follow the
+  refreshed design tokens. Existing clinic branding and document defaults remain
+  teal, and there is no database migration or new dependency.
+- Verification covers palette contrast, the existing test suite, production build,
+  contributing checks and a cached-shell offline reload. The service worker only
+  caches route assets after they have been requested while it controls the page.
+
 ## [1.43.0] — 2026-11-11 · schema 21
 
 **myClinic is now a first-class consumer of Central's published tier contract.** This release vendors Central v2.4.0 `contract/tier-contract.json` byte-for-byte and keeps the client wire vocabulary derived from it, with a deliberate checksum pin and cross-repo drift ratchets. No database migration, environment variable, `wrangler` file or deploy workflow changes: `SCHEMA_VERSION` stays 21.

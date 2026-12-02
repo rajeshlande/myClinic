@@ -77,7 +77,7 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
                   <Button variant="danger" icon={Trash2} onClick={() => setResetOpen(true)}>Clear this browser’s demo</Button>
                 </div>
               ) : (
-                <div className="row small" style={{ background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 11, gap: 8 }}>
+                <div className="row small" style={{ background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5, gap: 8 }}>
                   <ShieldCheck size={14} className="muted" />
                   <span className="muted">Live workspace — records live in your Supabase project and are never deleted by this app.</span>
                 </div>
@@ -90,7 +90,7 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
       <Modal open={planOpen && canChangePlan} onClose={() => setPlanOpen(false)} title="Change plan" sub="Switch any time — data stays put">
         <div className="stack">
           {PLANS.map((plan) => (
-            <div key={plan.id} className="row" style={{ gap: 12, border: `1px solid ${activePlan === plan.id ? 'var(--brand-500)' : 'var(--border)'}`, borderRadius: 12, padding: 12 }}>
+            <div key={plan.id} className="row" style={{ gap: 12, border: `1px solid ${activePlan === plan.id ? 'var(--brand-500)' : 'var(--border)'}`, borderRadius: 5, padding: 12 }}>
               <div className="stack" style={{ gap: 2, flex: 1 }}>
                 <div className="row" style={{ gap: 6 }}>
                   <strong className="small">{plan.name}</strong>

@@ -265,11 +265,11 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
         </div>
 
         {clashes.length && draft.scheduled_at ? (
-          <div className="row small" style={{ color: 'var(--warn)', background: 'var(--warn-bg)', padding: '8px 11px', borderRadius: 10, gap: 8 }}>
+          <div className="row small" style={{ color: 'var(--warn)', background: 'var(--warn-bg)', padding: '8px 11px', borderRadius: 5, gap: 8 }}>
             <AlertTriangle size={14} /> {explainConflict(clashes[0], patientOfName(store, draft.patient_id))}
           </div>
         ) : selectedPatient && doctor ? (
-          <div className="row small" style={{ color: 'var(--muted)', background: 'var(--surface-2)', padding: '9px 11px', borderRadius: 10, flexWrap: 'wrap', gap: 8 }}>
+          <div className="row small" style={{ color: 'var(--muted)', background: 'var(--surface-2)', padding: '9px 11px', borderRadius: 5, flexWrap: 'wrap', gap: 8 }}>
             <CalendarClock size={14} />
             <span>{relativeDay(draft.scheduled_on)} · {formatSlotRange(draft.scheduled_at, Number(draft.duration_minutes))}</span>
             <span className="spacer" />

@@ -33,12 +33,12 @@ export default function ForgotPassword() {
       ) : (
         <form className="stack" onSubmit={submit} noValidate>
           {!configured ? (
-            <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 12 }}>
+            <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5 }}>
               <TriangleAlert size={15} /><span className="tiny">Password reset needs a configured Supabase project.</span>
             </div>
           ) : null}
           {error ? (
-            <div className="row" style={{ gap: 8, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '10px 12px', borderRadius: 12 }} role="alert">
+            <div className="row" style={{ gap: 8, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '10px 12px', borderRadius: 5 }} role="alert">
               <TriangleAlert size={15} /><span className="small">{error}</span>
             </div>
           ) : null}

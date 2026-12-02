@@ -25,7 +25,7 @@ export default function BrandingTab({ clinic, setClinic, saveClinic, saving, pro
           />
           <div className="card-body stack" style={{ gap: 14 }}>
             {!can(role, 'clinic:settings') ? (
-              <div className="row small" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '9px 12px', borderRadius: 11 }}>
+              <div className="row small" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '9px 12px', borderRadius: 5 }}>
                 <ShieldCheck size={14} />
                 <span>Only the clinic owner can change branding.</span>
               </div>
@@ -51,7 +51,7 @@ export default function BrandingTab({ clinic, setClinic, saveClinic, saving, pro
               onChange={(patch) => setClinic((c) => ({ ...c, ...patch }))}
             />
 
-            <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 11 }}>
+            <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5 }}>
               <ShieldCheck size={14} className="muted" />
               <span className="muted">
                 Logos are resized in your browser and stored with the clinic, so they print correctly

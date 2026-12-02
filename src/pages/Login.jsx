@@ -45,7 +45,7 @@ export default function Login() {
       )}
     >
       {!configured ? (
-        <div className="row" style={{ gap: 9, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '11px 12px', borderRadius: 12, alignItems: 'flex-start' }}>
+        <div className="row" style={{ gap: 9, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '11px 12px', borderRadius: 5, alignItems: 'flex-start' }}>
           <TriangleAlert size={15} style={{ marginTop: 2, flex: 'none' }} />
           <div className="tiny">
             <strong style={{ display: 'block', marginBottom: 2 }}>Supabase is not configured on this build</strong>
@@ -55,7 +55,7 @@ export default function Login() {
       ) : null}
 
       {error ? (
-        <div className="row" style={{ gap: 8, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '10px 12px', borderRadius: 12 }} role="alert">
+        <div className="row" style={{ gap: 8, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '10px 12px', borderRadius: 5 }} role="alert">
           <TriangleAlert size={15} /> <span className="small">{error}</span>
         </div>
       ) : null}

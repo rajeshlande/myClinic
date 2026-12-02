@@ -108,7 +108,7 @@ export default function CentralDiagnostics() {
               {configured ? <span style={{ color: 'var(--success)' }}>Yes — this build can ask Central.</span> : <span style={{ color: 'var(--warn)' }}>No</span>}
             </Fact>
             {!configured ? (
-              <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 11, alignItems: 'flex-start' }}>
+              <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5, alignItems: 'flex-start' }}>
                 <TriangleAlert size={14} style={{ marginTop: 2, flex: 'none' }} />
                 <span className="tiny">
                   {diagnostics.error
@@ -211,7 +211,7 @@ export default function CentralDiagnostics() {
             )}
 
             {central.state === 'offline' ? (
-              <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 11, alignItems: 'flex-start' }}>
+              <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5, alignItems: 'flex-start' }}>
                 <WifiOff size={14} style={{ marginTop: 2, flex: 'none' }} />
                 <span className="tiny">
                   Central could not be reached, so the sealed lease is keeping this clinic writable. That is not a verdict — it is an outage.
@@ -254,7 +254,7 @@ export default function CentralDiagnostics() {
               style={{
                 gap: 8,
                 padding: '10px 12px',
-                borderRadius: 11,
+                borderRadius: 5,
                 alignItems: 'flex-start',
                 background: probe.ok ? 'var(--success-bg, var(--surface-2))' : buildFault ? 'var(--danger-bg)' : 'var(--warn-bg)',
                 color: probe.ok ? 'var(--success)' : buildFault ? 'var(--danger)' : 'var(--warn)',

@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { formatMoney } from '../lib/logic.mjs';
 
 /* Area + line chart, responsive via viewBox. */
-export function TrendChart({ series, height = 180, valueKey = 'collected', secondaryKey = 'billed', format = (v) => formatMoney(v, { compact: true }), palette = ['#0f766e', '#a5d9d0'] }) {
+export function TrendChart({ series, height = 180, valueKey = 'collected', secondaryKey = 'billed', format = (v) => formatMoney(v, { compact: true }), palette = ['var(--brand-500)', 'var(--secondary)'] }) {
   const gid = useId().replace(/:/g, '');
   const w = 560;
   const pad = { top: 14, right: 8, bottom: 22, left: 8 };
@@ -69,7 +69,7 @@ export function Donut({ items, size = 150, thickness = 18, centerLabel, centerVa
   const radius = (size - thickness) / 2;
   const circ = 2 * Math.PI * radius;
   let offset = 0;
-  const colors = ['#0f766e', '#7c5cd6', '#c2872b', '#3d7fb8', '#c0455a', '#6fbfb3'];
+  const colors = ['var(--brand-500)', 'var(--secondary)', 'var(--violet)', 'var(--amber)', 'var(--sky)', 'var(--rose)'];
 
   return (
     <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
@@ -116,9 +116,9 @@ export function Columns({ series, height = 120, valueKey = 'visits' }) {
         <div key={d.month} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, height: '100%', justifyContent: 'flex-end' }}>
           <span className="tiny mono muted">{Number(d[valueKey] ?? 0)}</span>
           <div style={{
-            width: '100%', borderRadius: '7px 7px 4px 4px', minHeight: 4,
+            width: '100%', borderRadius: '5px 5px 0 0', minHeight: 4,
             height: `${(Number(d[valueKey] ?? 0) / max) * 100}%`,
-            background: 'linear-gradient(180deg, var(--brand-500), color-mix(in srgb, var(--brand-500) 55%, transparent))',
+            background: 'var(--brand-500)',
           }} />
           <span className="tiny faint">{d.label}</span>
         </div>
@@ -139,10 +139,10 @@ export function WeekStrip({ days }) {
             <div
               title={`${d.label}: ${d.value}`}
               style={{
-                height: 42, borderRadius: 9, display: 'grid', placeItems: 'center',
+                height: 42, borderRadius: 5, display: 'grid', placeItems: 'center',
                 fontWeight: 700, fontSize: 12, fontFamily: 'var(--font-display)',
                 background: d.value ? `color-mix(in srgb, var(--brand-500) ${Math.max(12, intensity * 82)}%, transparent)` : 'var(--surface-2)',
-                color: intensity > 0.55 ? '#eafaf6' : d.value ? 'var(--brand-600)' : 'var(--faint)',
+                color: intensity > 0.55 ? '#fff' : d.value ? 'var(--brand-600)' : 'var(--faint)',
                 border: d.today ? '1.5px solid var(--brand-500)' : '1px solid var(--border)',
               }}
             >

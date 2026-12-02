@@ -292,16 +292,16 @@ export default function Landing({ anchor }) {
       <section className="mk-section" style={{ paddingTop: 0 }}>
         <div className="mk-final card pad">
           <div className="stack" style={{ gap: 8 }}>
-            <h2 style={{ color: '#eafaf6', fontSize: 'clamp(1.3rem, 1rem + 1vw, 1.8rem)' }}>Tomorrow morning starts here</h2>
-            <p style={{ color: 'rgba(234,250,246,0.78)', maxWidth: '56ch' }} className="small">
+            <h2 style={{ color: '#fff', fontSize: 'clamp(1.3rem, 1rem + 1vw, 1.8rem)' }}>Tomorrow morning starts here</h2>
+            <p style={{ color: 'rgba(255,255,255,0.78)', maxWidth: '56ch' }} className="small">
               Register a walk-in, issue a token, write the note, raise the bill and close the day — the whole path on one screen. The demo in the footer is loaded with six months of fictional patients if you would rather look first.
             </p>
           </div>
           <div className="row wrap" style={{ gap: 8 }}>
-            <Button size="lg" onClick={() => navigate(configured ? '/signup' : '/pricing')} icon={ArrowRight} style={{ background: '#eafaf6', color: '#08403c', borderColor: 'transparent' }}>
+            <Button size="lg" onClick={() => navigate(configured ? '/signup' : '/pricing')} icon={ArrowRight} style={{ background: '#fff', color: '#08403c', borderColor: 'transparent' }}>
               {configured ? 'Start free' : 'See plans'}
             </Button>
-            <Button size="lg" variant="ghost" style={{ color: '#eafaf6' }} onClick={() => navigate('/setup')} icon={ChevronRight}>Connect Supabase</Button>
+            <Button size="lg" variant="ghost" style={{ color: '#fff' }} onClick={() => navigate('/setup')} icon={ChevronRight}>Connect Supabase</Button>
           </div>
         </div>
       </section>
@@ -310,7 +310,7 @@ export default function Landing({ anchor }) {
         <div className="mk-footer-inner">
           <div className="mk-footer-brand">
             <div className="row" style={{ gap: 9 }}>
-              <span className="brand-mark" style={{ width: 32, height: 32, borderRadius: 10 }}><Stethoscope size={16} /></span>
+              <span className="brand-mark" style={{ width: 32, height: 32, borderRadius: 5 }}><Stethoscope size={16} /></span>
               <div>
                 <div className="brand-name">myClinic</div>
                 <div className="tiny faint">OPD management software</div>
@@ -403,20 +403,20 @@ function ProductPreview() {
               <div className="preview-kpi" key={label}><span>{label}</span><b>{value}</b></div>
             ))}
           </div>
-          <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 10, display: 'grid', gap: 7 }}>
-            {[['09:00', 'Ananya Sharma', '#e3f4ee'], ['09:15', 'Rohit Patel', '#e6f4f1'], ['09:30', 'Meera Iyer', '#fbf1db'], ['09:45', 'Kabir Khan', '#eef3f1']].map(([time, name, tint]) => (
+          <div style={{ border: '1px solid var(--border)', borderRadius: 5, padding: 10, display: 'grid', gap: 7 }}>
+            {[['09:00', 'Ananya Sharma', '#ecedf7'], ['09:15', 'Rohit Patel', '#dadcf0'], ['09:30', 'Meera Iyer', '#fefbf5'], ['09:45', 'Kabir Khan', '#edeff3']].map(([time, name, tint]) => (
               <div key={time} className="row" style={{ gap: 8 }}>
                 <span className="tiny mono faint" style={{ width: 34 }}>{time}</span>
                 <span style={{ width: 18, height: 18, borderRadius: '50%', background: tint }} />
                 <span style={{ height: 7, width: `${40 + (name.length % 5) * 8}%`, borderRadius: 4, background: 'var(--surface-3)' }} />
-                <span style={{ marginLeft: 'auto', height: 14, width: 38, borderRadius: 6, background: tint }} />
+                <span style={{ marginLeft: 'auto', height: 14, width: 38, borderRadius: 4, background: tint }} />
               </div>
             ))}
           </div>
           <div className="row" style={{ gap: 6 }}>
-            <div style={{ flex: 1, height: 46, borderRadius: 9, background: 'linear-gradient(180deg, color-mix(in srgb, var(--brand-500) 30%, transparent), transparent)' }} />
-            <div style={{ flex: 1, height: 46, borderRadius: 9, background: 'linear-gradient(180deg, color-mix(in srgb, var(--violet) 22%, transparent), transparent)' }} />
-            <div style={{ flex: 1, height: 46, borderRadius: 9, background: 'linear-gradient(180deg, color-mix(in srgb, var(--amber) 22%, transparent), transparent)' }} />
+            <div style={{ flex: 1, height: 46, borderRadius: 5, background: 'linear-gradient(180deg, color-mix(in srgb, var(--brand-500) 30%, transparent), transparent)' }} />
+            <div style={{ flex: 1, height: 46, borderRadius: 5, background: 'linear-gradient(180deg, color-mix(in srgb, var(--violet) 22%, transparent), transparent)' }} />
+            <div style={{ flex: 1, height: 46, borderRadius: 5, background: 'linear-gradient(180deg, color-mix(in srgb, var(--amber) 22%, transparent), transparent)' }} />
           </div>
         </div>
       </div>

@@ -69,7 +69,7 @@ export default class ErrorBoundary extends React.Component {
               support, and say what you were doing at the time.
             </p>
             <pre className="small mono" style={{
-              margin: 0, padding: 10, borderRadius: 10, background: 'var(--surface-2)',
+              margin: 0, padding: 10, borderRadius: 5, background: 'var(--surface-2)',
               maxHeight: 180, overflow: 'auto', whiteSpace: 'pre-wrap',
             }}>
               {String(error?.message ?? error)}

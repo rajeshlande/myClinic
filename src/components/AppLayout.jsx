@@ -216,7 +216,7 @@ export default function AppLayout() {
           <div className="topbar-spacer" />
           <div className="topbar-actions">
             <BranchSwitcher compact />
-            <button className="searchbox" style={{ width: 260, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 11, padding: 0 }} onClick={() => setPaletteOpen(true)} aria-label="Search">
+            <button className="searchbox" style={{ width: 260, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 5, padding: 0 }} onClick={() => setPaletteOpen(true)} aria-label="Search">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" style={{ position: 'static', marginLeft: 11, color: 'var(--faint)' }}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.2-3.2" /></svg>
               <span className="small faint" style={{ textAlign: 'left', flex: 1, padding: '10px 8px' }}>Search patients, invoices…</span>
               <kbd style={{ marginRight: 9 }}>⌘K</kbd>

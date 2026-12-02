@@ -355,7 +355,7 @@ export default function FollowUps() {
       >
         {messageFor ? (
           <div className="stack">
-            <pre className="small" style={{ whiteSpace: 'pre-wrap', background: 'var(--surface-2)', padding: 14, borderRadius: 12, margin: 0, fontFamily: 'var(--font)' }}>
+            <pre className="small" style={{ whiteSpace: 'pre-wrap', background: 'var(--surface-2)', padding: 14, borderRadius: 5, margin: 0, fontFamily: 'var(--font)' }}>
               {messageText}
             </pre>
             <p className="tiny faint">No diagnosis or medication is included. Personalise the time before sending.</p>

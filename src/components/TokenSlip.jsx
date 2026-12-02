@@ -58,7 +58,7 @@ export function TokenIssuedPanel({ model, consent = { ok: true, reason: '' }, on
         <p className="small" role="alert" style={{ color: 'var(--danger)', margin: 0 }}>{consent.reason}</p>
       ) : null}
 
-      <div className="row small" style={{ background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 11, gap: 8 }}>
+      <div className="row small" style={{ background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5, gap: 8 }}>
         <AlertTriangle size={14} className="muted" />
         <span className="muted">
           Tell the patient their number will be called on the display / by name. The slip image can be shared

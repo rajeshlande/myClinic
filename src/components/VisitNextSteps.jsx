@@ -95,7 +95,7 @@ export default function VisitNextSteps({ open, onClose, visit = null, invoice = 
             ))}
           </div>
 
-          <div className="stack" style={{ gap: 8, background: 'var(--surface-2)', borderRadius: 12, padding: 12 }}>
+          <div className="stack" style={{ gap: 8, background: 'var(--surface-2)', borderRadius: 5, padding: 12 }}>
             <div className="row small" style={{ gap: 8 }}>
               <Stethoscope size={14} className="muted" />
               <span className="muted">Chart</span>

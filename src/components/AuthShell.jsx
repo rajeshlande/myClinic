@@ -10,13 +10,13 @@ export default function AuthShell({ title, sub, children, footer, aside }) {
           <span className="brand-mark" style={{ background: 'rgba(255,255,255,0.14)', boxShadow: 'none' }}><Stethoscope size={19} /></span>
           <div>
             <div className="brand-name">myClinic</div>
-            <div className="brand-sub" style={{ color: 'rgba(234,250,246,0.6)' }}>OPD management</div>
+            <div className="brand-sub" style={{ color: 'rgba(255,255,255,0.6)' }}>OPD management</div>
           </div>
         </Link>
 
         <div className="stack" style={{ gap: 14, marginTop: 'auto' }}>
-          <h2 style={{ fontSize: '1.5rem', color: '#eafaf6', maxWidth: '22ch' }}>{aside?.heading ?? 'Your OPD, finally on one screen.'}</h2>
-          <p style={{ color: 'rgba(234,250,246,0.72)', fontSize: '0.9rem', maxWidth: '38ch' }}>
+          <h2 style={{ fontSize: '1.5rem', color: '#fff', maxWidth: '22ch' }}>{aside?.heading ?? 'Your OPD, finally on one screen.'}</h2>
+          <p style={{ color: 'rgba(255,255,255,0.72)', fontSize: '0.9rem', maxWidth: '38ch' }}>
             {aside?.body ?? 'Appointments, patient charts, prescriptions, invoices and follow-ups — for every doctor in the clinic.'}
           </p>
         </div>
@@ -27,8 +27,8 @@ export default function AuthShell({ title, sub, children, footer, aside }) {
             [Users, 'Full patient chart with visit history'],
             [ShieldCheck, 'Clinic-isolated records with row-level security'],
           ]).map(([Icon, text]) => (
-            <div className="row" key={text} style={{ gap: 9, color: 'rgba(234,250,246,0.86)', fontSize: '0.86rem' }}>
-              <span style={{ display: 'grid', placeItems: 'center', width: 26, height: 26, borderRadius: 8, background: 'rgba(255,255,255,0.12)' }}><Icon size={14} /></span>
+            <div className="row" key={text} style={{ gap: 9, color: 'rgba(255,255,255,0.86)', fontSize: '0.86rem' }}>
+              <span style={{ display: 'grid', placeItems: 'center', width: 26, height: 26, borderRadius: 5, background: 'rgba(255,255,255,0.12)' }}><Icon size={14} /></span>
               {text}
             </div>
           ))}
@@ -36,9 +36,9 @@ export default function AuthShell({ title, sub, children, footer, aside }) {
 
         <div className="glass-card">
           <div className="row small" style={{ gap: 8, marginBottom: 6 }}>
-            <Badge tone="neutral" style={{ background: 'rgba(255,255,255,0.16)', color: '#eafaf6' }}><Check size={11} /> Demo ready</Badge>
+            <Badge tone="neutral" style={{ background: 'rgba(255,255,255,0.16)', color: '#fff' }}><Check size={11} /> Demo ready</Badge>
           </div>
-          <p className="tiny" style={{ color: 'rgba(234,250,246,0.78)' }}>
+          <p className="tiny" style={{ color: 'rgba(255,255,255,0.78)' }}>
             No Supabase project yet? Open the demo clinic from the sign-in screen — six months of fictional data, no account needed.
           </p>
         </div>

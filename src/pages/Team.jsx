@@ -439,7 +439,7 @@ export default function Team() {
                 <div className="row" style={{ gap: 6 }}>
                   {['#0f766e', '#7c5cd6', '#c2872b', '#3d7fb8', '#c0455a', '#5d7c5a'].map((c) => (
                     <button key={c} type="button" onClick={() => setDraft((d) => ({ ...d, color: c }))} aria-label={`Colour ${c}`}
-                      style={{ width: 26, height: 26, borderRadius: 8, background: c, border: draft.color === c ? '2px solid var(--text)' : '1px solid var(--border)', cursor: 'pointer' }} />
+                      style={{ width: 26, height: 26, borderRadius: 4, background: c, border: draft.color === c ? '2px solid var(--text)' : '1px solid var(--border)', cursor: 'pointer' }} />
                   ))}
                 </div>
               </Field>
@@ -520,7 +520,7 @@ export default function Team() {
                 </span>
               </div>
               {sentInvite?.token ? (
-                <pre className="tiny mono" style={{ background: 'var(--surface-2)', padding: 12, borderRadius: 10, whiteSpace: 'pre-wrap', wordBreak: 'break-all', margin: 0 }}>{inviteLink}</pre>
+                <pre className="tiny mono" style={{ background: 'var(--surface-2)', padding: 12, borderRadius: 5, whiteSpace: 'pre-wrap', wordBreak: 'break-all', margin: 0 }}>{inviteLink}</pre>
               ) : (
                 <p className="tiny faint" style={{ margin: 0 }}>
                   The invitation is created when you press Send invite; the link appears here and in

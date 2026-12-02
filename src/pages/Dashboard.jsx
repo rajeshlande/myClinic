@@ -146,7 +146,7 @@ export default function Dashboard() {
           </div>
           <span className="spacer" />
           {board.rows.filter((r) => r.inRoom.length || r.next).slice(0, 2).map((r) => (
-            <div key={r.doctor.id} className="row" style={{ gap: 8, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 11, padding: '7px 11px' }}>
+            <div key={r.doctor.id} className="row" style={{ gap: 8, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 5, padding: '7px 11px' }}>
               <span className="tiny faint truncate" style={{ maxWidth: 92 }}>{r.doctor.full_name.replace(/^Dr\.?\s*/i, 'Dr ')}</span>
               {/* Both people in the room, not just the first — the count above counts them all. */}
               <span className="mono strong small">{r.inRoom.length ? r.inRoom.map((a) => tokenLabel(a.token_no)).join(' · ') : tokenLabel(r.next?.token_no)}</span>
@@ -217,7 +217,7 @@ export default function Dashboard() {
           {canSeeMoney ? (
           <Card>
             <CardHead title="Revenue vs billed" sub="Last six months · collected is what actually landed" icon={TrendingUp}
-              action={<div className="legend"><span><i className="swatch" style={{ background: '#0f766e' }} />Collected</span><span><i className="swatch" style={{ background: '#a5d9d0' }} />Billed</span></div>} />
+              action={<div className="legend"><span><i className="swatch" style={{ background: 'var(--brand-500)' }} />Collected</span><span><i className="swatch" style={{ background: 'var(--secondary)' }} />Billed</span></div>} />
             <div className="card-body">
               <TrendChart series={revSeries} valueKey="collected" secondaryKey="billed" height={190} />
               <div className="row wrap" style={{ gap: 18, marginTop: 6 }}>

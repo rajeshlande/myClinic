@@ -19,9 +19,13 @@ export const ACCENTS = [
     dark: { 50: '#0a2422', 100: '#0d2f2c', 200: '#12413c', 300: '#17564f', 400: '#1d8a7d', 500: '#2dd4bf', 600: '#5eead4', 700: '#99f6e4', 800: '#ccfbf1', 900: '#f0fdfa' },
   },
   {
+    // v1.44.0 — the Preclinic primary (#2E37A4) replaced the Tailwind indigo that
+    // used to sit here; clinic teal remains the default. The dark ramp is the light
+    // one turned over: 50 is the tint a surface gets, 500 the fill, 600 the tone
+    // that reads as text on a dark background.
     id: 'indigo', label: 'Indigo',
-    light: { 50: '#eef2ff', 100: '#e0e7ff', 200: '#c7d2fe', 300: '#a5b4fc', 400: '#818cf8', 500: '#4f46e5', 600: '#4338ca', 700: '#3730a3', 800: '#312e81', 900: '#272663' },
-    dark: { 50: '#1b1b3a', 100: '#232355', 200: '#2e2e70', 300: '#3f3d94', 400: '#5b57c4', 500: '#818cf8', 600: '#a5b4fc', 700: '#c7d2fe', 800: '#e0e7ff', 900: '#eef2ff' },
+    light: { 50: '#ecedf7', 100: '#dadcf0', 200: '#bfc2e6', 300: '#969bd3', 400: '#6a71c0', 500: '#2e37a4', 600: '#272e8c', 700: '#202674', 800: '#1a1f5e', 900: '#141848' },
+    dark: { 50: '#14162e', 100: '#1b1e3d', 200: '#232750', 300: '#2e3266', 400: '#3d4390', 500: '#5b64d6', 600: '#8b92e6', 700: '#a9aeea', 800: '#c7caf2', 900: '#ecedf7' },
   },
   {
     id: 'violet', label: 'Violet',
@@ -69,12 +73,22 @@ export function resolveTheme(pref) {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+/** Pick a readable foreground for a solid hex fill using WCAG relative luminance. */
+export function contrastInk(hex) {
+  const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  return (1.05 / (luminance + 0.05)) >= 4.5 ? '#ffffff' : '#000000';
+}
+
 /** Write one palette's 50→900 ramp onto the document. */
 export function applyAccent(accentId, resolvedTheme) {
   const accent = ACCENTS.find((a) => a.id === accentId) ?? ACCENTS[0];
   const ramp = resolvedTheme === 'dark' ? accent.dark : accent.light;
   const root = document.documentElement;
   for (const [step, hex] of Object.entries(ramp)) root.style.setProperty(`--brand-${step}`, hex);
+  root.style.setProperty('--brand-on-fill', contrastInk(ramp[500]));
+  root.style.setProperty('--brand-on-hover', contrastInk(resolvedTheme === 'dark' ? ramp[400] : ramp[600]));
   root.dataset.accent = accent.id;
   return accent;
 }

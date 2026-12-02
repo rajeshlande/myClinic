@@ -243,7 +243,7 @@ export default function Settings() {
 
   return (
     <div className="page narrow stack" style={{ gap: 16 }}>
-      <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '9px 12px', borderRadius: 11 }}>
+      <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '9px 12px', borderRadius: 5 }}>
         <ShieldCheck size={14} className="muted" />
         <span className="muted">
           Signed in as <strong>{ROLE_LABEL[role]}</strong>. {ROLE_BLURB[role]}

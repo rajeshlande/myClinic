@@ -34,7 +34,7 @@ export function ReviewStep({ form, onEdit }) {
         <Check size={15} style={{ color: 'var(--brand-500)' }} />
         <span className="strong">Everything below is created when you press Create clinic</span>
       </div>
-      <div className="stack" style={{ gap: 0, border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }}>
+      <div className="stack" style={{ gap: 0, border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden' }}>
         {summaryRows(form).map((row, i) => (
           <div
             key={row.label}
@@ -55,7 +55,7 @@ export function ReviewStep({ form, onEdit }) {
           </div>
         ))}
       </div>
-      <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 11 }}>
+      <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5 }}>
         <Sun size={14} className="muted" />
         <span className="muted">
           Everything here can be changed later: <strong>Settings → Clinic</strong> for the details,
@@ -191,7 +191,7 @@ export default function Onboarding() {
 
         <div style={{ padding: 22 }} className="stack">
           {inviteError ? (
-            <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 12, alignItems: 'flex-start' }}>
+            <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5, alignItems: 'flex-start' }}>
               <TriangleAlert size={15} style={{ flex: 'none', marginTop: 2 }} />
               <span className="small">
                 <strong style={{ display: 'block' }}>Your invitation could not be accepted</strong>
@@ -201,14 +201,14 @@ export default function Onboarding() {
           ) : null}
 
           {resumed && step === 0 ? (
-            <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 11 }}>
+            <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5 }}>
               <Clock size={14} className="muted" />
               <span className="muted">Picked up where you left off — nothing you typed was lost.</span>
             </div>
           ) : null}
 
           {error ? (
-            <div className="row" role="alert" style={{ gap: 8, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '10px 12px', borderRadius: 12 }}>
+            <div className="row" role="alert" style={{ gap: 8, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '10px 12px', borderRadius: 5 }}>
               <TriangleAlert size={15} /><span className="small">{error}</span>
             </div>
           ) : null}
@@ -264,7 +264,7 @@ export default function Onboarding() {
                 <Input value={form.doctor_phone} onChange={set('doctor_phone')} inputMode="tel" placeholder="+91 98200 00000" error={errorFor('doctor_phone')} />
               </Field>
               <div className="span-2">
-                <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 11 }}>
+                <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5 }}>
                   <UserRound size={14} className="faint" />
                   <span className="muted">You are signed in as the clinic owner. Add reception and other doctors later from <strong>Doctors &amp; staff</strong>.</span>
                 </div>
@@ -291,7 +291,7 @@ export default function Onboarding() {
               {/* Overlaps and too-short sessions are the database's rules too, so the
                   message is shown where the times are, not as a toast that vanishes. */}
               {errorFor('sessions') ? (
-                <div className="row small" role="alert" style={{ gap: 8, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '9px 11px', borderRadius: 10 }}>
+                <div className="row small" role="alert" style={{ gap: 8, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '9px 11px', borderRadius: 5 }}>
                   <TriangleAlert size={14} /><span>{errorFor('sessions')}</span>
                 </div>
               ) : null}

@@ -100,7 +100,7 @@ export default function Setup() {
         </div>
 
         {!configured ? (
-          <div className="row" style={{ gap: 10, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '13px 14px', borderRadius: 13, marginBottom: 18, alignItems: 'flex-start' }}>
+          <div className="row" style={{ gap: 10, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '13px 14px', borderRadius: 5, marginBottom: 18, alignItems: 'flex-start' }}>
             <TriangleAlert size={16} style={{ marginTop: 2 }} />
             <div className="small">
               <strong style={{ display: 'block' }}>Currently running in demo mode</strong>
@@ -108,7 +108,7 @@ export default function Setup() {
             </div>
           </div>
         ) : (
-          <div className="row" style={{ gap: 10, background: 'var(--success-bg)', color: 'var(--success)', padding: '13px 14px', borderRadius: 13, marginBottom: 18 }}>
+          <div className="row" style={{ gap: 10, background: 'var(--success-bg)', color: 'var(--success)', padding: '13px 14px', borderRadius: 5, marginBottom: 18 }}>
             <Check size={16} /> <span className="small">Supabase keys detected. Sign-up, sign-in and clinic isolation are active.</span>
           </div>
         )}
@@ -161,16 +161,16 @@ export default function Setup() {
                 <strong> Project settings → API</strong>. Copy the <em>Project URL</em> and the publishable (<code>sb_publishable_…</code>) or anon key.
               </p>
               <div style={{ position: 'relative' }}>
-                <pre className="mono small" style={{ background: 'var(--surface-2)', padding: 14, borderRadius: 12, overflowX: 'auto', margin: 0 }}>{ENV_SNIPPET}</pre>
+                <pre className="mono small" style={{ background: 'var(--surface-2)', padding: 14, borderRadius: 5, overflowX: 'auto', margin: 0 }}>{ENV_SNIPPET}</pre>
                 <Button size="sm" variant="subtle" icon={Copy} style={{ position: 'absolute', top: 8, right: 8 }} onClick={() => copy(ENV_SNIPPET, 'Environment snippet')}>Copy</Button>
               </div>
-              <div className="row small" style={{ gap: 8, marginTop: 12, color: 'var(--warn)', background: 'var(--warn-bg)', padding: '10px 12px', borderRadius: 11 }}>
+              <div className="row small" style={{ gap: 8, marginTop: 12, color: 'var(--warn)', background: 'var(--warn-bg)', padding: '10px 12px', borderRadius: 5 }}>
                 <TriangleAlert size={14} /> Never put a <code>service_role</code> / <code>sb_secret_…</code> key in a <code>VITE_</code> variable — it ships to the browser.
               </div>
             </Card>
             <Card className="pad">
               <div className="row" style={{ gap: 9, marginBottom: 8 }}><Terminal size={16} className="muted" /><strong>Restart after changing .env.local</strong></div>
-              <pre className="mono small" style={{ background: 'var(--surface-2)', padding: 14, borderRadius: 12, margin: 0, overflowX: 'auto' }}>{`npm ci\nnpm run dev     # http://localhost:5173\nnpm run build   # production bundle in dist/`}</pre>
+              <pre className="mono small" style={{ background: 'var(--surface-2)', padding: 14, borderRadius: 5, margin: 0, overflowX: 'auto' }}>{`npm ci\nnpm run dev     # http://localhost:5173\nnpm run build   # production bundle in dist/`}</pre>
             </Card>
           </div>
         ) : null}
@@ -231,7 +231,7 @@ export default function Setup() {
                 In <strong>Authentication → URL configuration</strong>, set the Site URL to your deployed app and add both hashes for login and password reset.
               </p>
               <div style={{ position: 'relative' }}>
-                <pre className="mono small" style={{ background: 'var(--surface-2)', padding: 14, borderRadius: 12, margin: 0, overflowX: 'auto' }}>{REDIRECTS}</pre>
+                <pre className="mono small" style={{ background: 'var(--surface-2)', padding: 14, borderRadius: 5, margin: 0, overflowX: 'auto' }}>{REDIRECTS}</pre>
                 <Button size="sm" variant="subtle" icon={Copy} style={{ position: 'absolute', top: 8, right: 8 }} onClick={() => copy(REDIRECTS, 'Redirect URLs')}>Copy</Button>
               </div>
               <p className="tiny muted" style={{ marginTop: 10 }}>
@@ -281,7 +281,7 @@ export default function Setup() {
                 The repo ships <code>.github/workflows/pages.yml</code>. Push to <code>main</code>, then in
                 <strong> Settings → Pages → Build and deployment</strong> choose <strong>GitHub Actions</strong>.
               </p>
-              <pre className="mono small" style={{ background: 'var(--surface-2)', padding: 14, borderRadius: 12, margin: 0, overflowX: 'auto' }}>{`git add . && git commit -m "myClinic" && git push
+              <pre className="mono small" style={{ background: 'var(--surface-2)', padding: 14, borderRadius: 5, margin: 0, overflowX: 'auto' }}>{`git add . && git commit -m "myClinic" && git push
 # Settings -> Pages -> Source: GitHub Actions
 # Live at https://<user>.github.io/<repo>/`}</pre>
             </Card>

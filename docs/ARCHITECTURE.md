@@ -507,3 +507,12 @@ grep -n "PLAN_LIMITS" -A 4 src/lib/license.mjs
 # layers
 grep -rn "^import .*components/" src/lib || echo "no upward imports"
 ```
+
+## Visual system (v1.44.0)
+
+The Preclinic-inspired reskin lives in `src/styles.css` and the shared UI
+primitives. Layout and feature workflows remain unchanged. `src/lib/theme.js`
+sets a device-local, seven-colour accent ramp; clinic teal is the default and
+indigo is an optional Preclinic palette. Solid accent controls use contrast-aware
+foreground tokens for their fill and hover states in both light and dark mode.
+Clinic document branding remains independent of the device accent.

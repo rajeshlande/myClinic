@@ -95,7 +95,7 @@ export function SyncCenter({ open, onClose }) {
           </div>
 
           {usingCache ? (
-            <div className="row small" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn-ink)', padding: '10px 12px', borderRadius: 11 }}>
+            <div className="row small" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn-ink)', padding: '10px 12px', borderRadius: 5 }}>
               <Database size={14} />
               <span>You are reading this device’s cached copy of the clinic. It is used only while the server is unreachable and expires after 24 hours.</span>
             </div>
@@ -109,7 +109,7 @@ export function SyncCenter({ open, onClose }) {
             {pending.length ? (
               <div className="stack" style={{ gap: 6 }}>
                 {pending.map((op) => (
-                  <div key={op.id} className="row" style={{ gap: 9, background: 'var(--surface-2)', padding: '9px 11px', borderRadius: 10 }}>
+                  <div key={op.id} className="row" style={{ gap: 9, background: 'var(--surface-2)', padding: '9px 11px', borderRadius: 5 }}>
                     <span className={`sync-dot ${op.attempts ? 'warn' : ''}`} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div className="small strong truncate">{describeOp(op, store.patients)}</div>
@@ -169,7 +169,7 @@ export function SyncCenter({ open, onClose }) {
             ) : <p className="small muted">No conflicts. Edits to the same record are merged field by field, newest change per field.</p>}
           </section>
 
-          <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 11 }}>
+          <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5 }}>
             <ArrowDownToLine size={14} className="muted" />
             <span className="muted">
               Cached data is stored per user and per clinic on this device, expires after 24 hours, and is wiped when you sign out.
@@ -235,7 +235,7 @@ function ResolveConflict({ conflict, onClose, store, onResolved }) {
                 ? 'Someone at the clinic deleted this record while you were offline, so your edit has nothing to attach to. Discarding is the safe choice; if the record is still needed, re-create it.'
                 : conflict.message}
           </p>
-          <pre className="mono tiny" style={{ background: 'var(--surface-2)', padding: 10, borderRadius: 10, overflowX: 'auto', margin: 0 }}>
+          <pre className="mono tiny" style={{ background: 'var(--surface-2)', padding: 10, borderRadius: 5, overflowX: 'auto', margin: 0 }}>
             {JSON.stringify(conflict.local, null, 2).slice(0, 700)}
           </pre>
         </div>

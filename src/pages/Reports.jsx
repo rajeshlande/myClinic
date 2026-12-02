@@ -128,7 +128,7 @@ export default function Reports() {
       <div className="split">
         <Card>
           <CardHead title="Revenue trend" sub="Six months · collected vs billed" icon={TrendingUp}
-            action={<div className="legend"><span><i className="swatch" style={{ background: '#0f766e' }} />Collected</span><span><i className="swatch" style={{ background: '#a5d9d0' }} />Billed</span></div>} />
+            action={<div className="legend"><span><i className="swatch" style={{ background: 'var(--brand-500)' }} />Collected</span><span><i className="swatch" style={{ background: 'var(--secondary)' }} />Billed</span></div>} />
           <div className="card-body"><TrendChart series={rev} height={220} /></div>
         </Card>
         <Card>

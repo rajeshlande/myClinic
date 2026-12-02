@@ -49,9 +49,9 @@ export default function ClinicTab({ clinic, setClinic, saveClinic, saving, follo
               <Field label="Follow-up fee ₹"><Input value={clinic.follow_up_fee} onChange={(e) => setClinic((c) => ({ ...c, follow_up_fee: e.target.value }))} inputMode="decimal" /></Field>
               <Field label="Brand colour">
                 <div className="row" style={{ gap: 6 }}>
-                  {['#0f766e', '#3d7fb8', '#7c5cd6', '#0f7d63', '#c0455a', '#c2872b'].map((c) => (
+                  {['#0f766e', '#2e37a4', '#3d7fb8', '#7c5cd6', '#c0455a', '#c2872b'].map((c) => (
                     <button key={c} type="button" aria-label={`Brand colour ${c}`} onClick={() => setClinic((x) => ({ ...x, brand_color: c }))}
-                      style={{ width: 26, height: 26, borderRadius: 8, background: c, border: clinic.brand_color === c ? '2px solid var(--text)' : '1px solid var(--border)', cursor: 'pointer' }} />
+                      style={{ width: 26, height: 26, borderRadius: 4, background: c, border: clinic.brand_color === c ? '2px solid var(--text)' : '1px solid var(--border)', cursor: 'pointer' }} />
                   ))}
                 </div>
               </Field>

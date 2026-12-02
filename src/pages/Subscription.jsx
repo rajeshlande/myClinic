@@ -230,14 +230,14 @@ export default function Subscription() {
               <span className="tiny faint">{CENTRAL_GRACE_NOTE}</span>
 
               {central.error ? (
-                <div className="row" style={{ gap: 8, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '10px 12px', borderRadius: 11 }}>
+                <div className="row" style={{ gap: 8, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '10px 12px', borderRadius: 5 }}>
                   <TriangleAlert size={14} />
                   <span className="tiny">{central.error}</span>
                 </div>
               ) : null}
 
               {central.state === 'offline' ? (
-                <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 11 }}>
+                <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5 }}>
                   <WifiOff size={14} />
                   <span className="tiny">
                     The central service could not be reached. This clinic keeps writing on its sealed cached licence until
@@ -398,7 +398,7 @@ export default function Subscription() {
             ))}
           </div>
 
-          <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 11 }}>
+          <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5 }}>
             <IndianRupee size={14} />
             <span className="tiny">This marks the plan active in your own project. Money collection stays outside myClinic — record the UPI/bank reference in Settings or the payment dialog.</span>
           </div>

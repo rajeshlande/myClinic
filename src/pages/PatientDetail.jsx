@@ -184,7 +184,7 @@ export default function PatientDetail() {
       ) : null}
 
       {upcoming.length ? (
-        <div className="row wrap small" style={{ background: 'var(--brand-50)', color: 'var(--brand-600)', padding: '10px 14px', borderRadius: 12, gap: 8 }}>
+        <div className="row wrap small" style={{ background: 'var(--brand-50)', color: 'var(--brand-600)', padding: '10px 14px', borderRadius: 5, gap: 8 }}>
           <Clock size={14} />
           Next appointment {relativeDay(upcoming[0].scheduled_on)} at {formatTime(upcoming[0].scheduled_at)} with {doctorOf(upcoming[0].doctor_id)?.full_name ?? 'the doctor'}
           <span className="spacer" />

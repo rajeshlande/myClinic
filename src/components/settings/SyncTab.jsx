@@ -48,7 +48,7 @@ export default function SyncTab({ syncOpen, setSyncOpen, clinic }) {
                   <div><strong className="small">{title}</strong><p className="tiny muted">{body}</p></div>
                 </div>
               ))}
-              <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 11 }}>
+              <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5 }}>
                 <WifiOff size={14} className="muted" />
                 <span className="muted">Cached data is stored per user and clinic, expires after 24 hours, and is wiped on sign out.</span>
               </div>
