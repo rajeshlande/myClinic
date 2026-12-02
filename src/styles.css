@@ -28,6 +28,7 @@
   --brand-on-fill: #fff;
   --brand-on-hover: #fff;
   --violet: #7c5cd6;
+  --accent-text: #5834b4;
   --amber: #c2872b;
   --rose: #c0455a;
   --sky: #3d7fb8;
@@ -53,7 +54,7 @@
   --success-bg: #f4fbf7;
   --warn: #9a6a12;
   --warn-bg: #fefbf5;
-  --danger: #d93030;
+  --danger: #c92a2a;
   --danger-bg: #fef4f4;
   --info: #1f6fd6;
   --info-bg: #f4f9fe;
@@ -106,6 +107,7 @@
   --brand-on-fill: #000;
   --brand-on-hover: #000;
   --secondary: #00d3c7;
+  --accent-text: #c4b5fd;
   --chart-secondary: #d1d9d7;
   --success: #2fbf71;
   --success-bg: #0b2a1b;
@@ -156,7 +158,7 @@ p { margin: 0; }
 a { color: var(--brand-500); text-decoration: none; }
 a:hover { text-decoration: underline; }
 button, input, select, textarea { font: inherit; color: inherit; }
-:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 4px; }
+:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; border-radius: 4px; }
 ::selection { background: color-mix(in srgb, var(--brand-500) 24%, transparent); }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
 
@@ -466,7 +468,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .badge.warn { background: var(--warn-bg); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 38%, transparent); }
 .badge.danger { background: var(--danger-bg); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 38%, transparent); }
 .badge.info { background: var(--info-bg); color: var(--info); border-color: color-mix(in srgb, var(--info) 38%, transparent); }
-.badge.accent { background: color-mix(in srgb, var(--violet) 12%, transparent); color: var(--violet); border-color: color-mix(in srgb, var(--violet) 38%, transparent); }
+.badge.accent { background: color-mix(in srgb, var(--violet) 12%, transparent); color: var(--accent-text); border-color: color-mix(in srgb, var(--violet) 38%, transparent); }
 .badge.brand { background: var(--brand-50); color: var(--brand-600); border-color: color-mix(in srgb, var(--brand-500) 30%, transparent); }
 .badge.neutral { background: var(--surface-2); color: var(--muted); border-color: var(--border); }
 
@@ -2516,8 +2518,7 @@ button.slot:hover .slot-icon { opacity: 1; }
 .schedule-free, .schedule-blocked { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--muted); font: inherit; text-align: left; font-size: 0.75rem; min-width: 0; }
 .schedule-free { width: 100%; cursor: pointer; }
 .schedule-free:hover { border-color: var(--brand-500); background: var(--brand-50); }
-.schedule-free.past { opacity: .7; }
-.schedule-blocked { opacity: .7; cursor: default; }
+.schedule-blocked { cursor: default; }
 .schedule-time { padding: 4px 7px; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text-2); font-size: .75rem; font-weight: 700; white-space: nowrap; }
 .schedule-book { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--brand-600); font-weight: 700; }
 .schedule-appt { display: flex; flex-direction: column; gap: 9px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); min-width: 0; }
@@ -2581,4 +2582,12 @@ button.slot:hover .slot-icon { opacity: 1; }
   .sched-kpi-copy { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
   .sched-kpi-copy .kpi-num { font-size: 1rem; }
   .queue-doctor-head h3, .queue-doctor-head .sub { white-space: normal; overflow-wrap: anywhere; }
+}
+
+/* Compact the queue overview without hiding any operational counts. */
+@media (max-width: 700px) {
+  .queue-summary.grid.kpi-compactable .kpi { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'top value' 'meta meta'; align-items: center; column-gap: 8px !important; }
+  .queue-summary .kpi-top { grid-area: top; }
+  .queue-summary .kpi-value { grid-area: value; }
+  .queue-summary .kpi-meta { grid-area: meta; }
 }

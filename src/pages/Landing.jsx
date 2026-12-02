@@ -141,7 +141,7 @@ export default function Landing({ anchor }) {
         <ProductPreview />
       </header>
 
-      <div className="mk-strip">
+      <div className="mk-strip" role="region" aria-label="Product features" tabIndex={0}>
         {['Token queue', 'Appointments', 'Online booking', 'Patient records', 'Consultations', 'GST invoices', 'Day close', 'Follow-up recalls', 'Offline PWA', 'Installable app'].map((chip) => (
           <span key={chip} className="mk-feature-label">{chip}</span>
         ))}

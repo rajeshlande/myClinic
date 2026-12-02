@@ -122,7 +122,7 @@ export default function Dashboard() {
           <>
             <Kpi quiet label="Collected this month" value={formatMoney(totals.collected, { compact: totals.collected >= 100000 })} icon={IndianRupee}
               trend={revenueDelta == null ? null : { dir: revenueDelta >= 0 ? 'up' : 'down', label: `${revenueDelta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(revenueDelta * 100))}% vs last month` }}
-              meta={`${formatMoney(collectedToday, { compact: true })} today`} accent />
+              meta={`${formatMoney(collectedToday, { compact: Math.abs(collectedToday) >= 10000000 })} today`} accent />
             <Kpi quiet label="Outstanding dues" value={formatMoney(dues, { compact: dues >= 100000 })} icon={Wallet} meta={`${duesCount} open invoice${duesCount === 1 ? '' : 's'}`} />
           </>
         ) : (

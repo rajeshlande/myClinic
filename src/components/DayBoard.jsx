@@ -32,7 +32,7 @@ export function DayBoard({
               <div className="day-board-heading">
                 <Avatar name={column.doctor.full_name} size="sm" tone={column.doctor.color} />
                 <div className="day-board-doctor">
-                  <h3 className="truncate">{column.doctor.full_name}</h3>
+                  <h3 id={`schedule-doctor-${column.doctor.id}`} className="truncate">{column.doctor.full_name}</h3>
                   <span className="tiny muted">{column.doctor.specialty || 'General OPD'} · {column.stats.total} booked · {column.stats.free} free</span>
                   <span className="tiny faint">{time(column.open)}–{time(column.close)} · {column.doctor.slot_minutes || 15} min slots</span>
                 </div>
@@ -51,7 +51,7 @@ export function DayBoard({
                 {!column.slots.length ? <p className="small muted">No scheduled slots for this day.</p> : null}
               </div>
               {column.offGrid.length ? (
-                <div className="day-board-offgrid">
+                <div className="day-board-offgrid" role="list" aria-label={`${column.doctor.full_name} off-grid bookings`}>
                   <span className="tiny faint">Off-grid bookings</span>
                   {column.offGrid.map((appt) => (
                     <ScheduleSlot key={appt.id} slot={{ appointment: appt, time: appt.scheduled_at?.slice(0, 5), start: intervalOf(appt).start }}
@@ -83,12 +83,12 @@ function ScheduleSlot({ slot, doctor, iso, nowM, firstBooked, onNew, onEdit, onS
   }
   if (!appt) {
     return (
-      <button type="button" role="listitem" className={`schedule-free ${slot.state === 'past' ? 'past' : ''}`}
-        onClick={() => onNew(slot.time, doctor.id)} aria-label={`Book ${slot.time} with ${doctor.full_name}`}>
+      <div role="listitem"><button type="button" className={`schedule-free ${slot.state === 'past' ? 'past' : ''}`}
+        onClick={() => onNew(slot.time, doctor.id)} aria-describedby={`schedule-doctor-${doctor.id}`}>
         <span className="schedule-time mono">{slot.time}</span>
         <span>{slot.state === 'past' ? 'Past — book anyway' : 'Available slot'}</span>
         <span className="schedule-book"><CalendarPlus size={14} /> Book</span>
-      </button>
+      </button></div>
     );
   }
   const meta = statusMeta(appt.status);

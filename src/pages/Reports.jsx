@@ -114,7 +114,7 @@ export default function Reports() {
           <>
             <Kpi quiet label="Collected" value={formatMoney(totals.collected, { compact: totals.collected >= 100000 })} icon={IndianRupee}
               trend={prev.collected ? { dir: delta >= 0 ? 'up' : 'down', label: `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}% on last month` } : null}
-              meta={`${formatMoney(prev.collected, { compact: true })} last month`} accent />
+              meta={`${formatMoney(prev.collected, { compact: Math.abs(prev.collected) >= 10000000 })} last month`} accent />
             <Kpi quiet label="Billed" value={formatMoney(totals.billed, { compact: totals.billed >= 100000 })} icon={CreditCard} meta={`${totals.invoices} invoices`} />
           </>
         ) : null}
@@ -165,7 +165,7 @@ export default function Reports() {
         <CardHead title="Doctor performance" sub={monthLabel(month)} icon={Stethoscope}
           action={<Badge tone="brand">{performers.reduce((s, d) => s + d.visits, 0)} total visits</Badge>} />
         <div className="card-body" style={{ paddingTop: 6 }}>
-          <div className="table-wrap">
+          <div className="table-wrap" role="region" aria-label="Scrollable report table" tabIndex={0}>
             <table className="data">
               <thead>
                 <tr>
@@ -266,7 +266,7 @@ export default function Reports() {
           action={<Badge tone="success">{formatMoney(sumBy(monthInvoices, (i) => i.paid_paise))}</Badge>} />
         <div className="card-body" style={{ paddingTop: 6 }}>
           {dailyCollection.length ? (
-            <div className="table-wrap">
+            <div className="table-wrap" role="region" aria-label="Scrollable report table" tabIndex={0}>
               <table className="data">
                 <thead><tr><th>Date</th><th className="num">Received</th><th className="num">Invoices</th></tr></thead>
                 <tbody>

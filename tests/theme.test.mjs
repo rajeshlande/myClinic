@@ -55,3 +55,26 @@ test('muted and faint text remain readable on the standard light surfaces', asyn
     assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${text} on ${surface}`);
   }
 });
+
+test('chart series contrast with their surfaces across all accents', () => {
+  const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+  for (const accent of ACCENTS) {
+    assert.ok(contrast(accent.light[500], '#ffffff') >= 3, `${accent.id} light`);
+    assert.ok(contrast(accent.dark[500], '#171d20') >= 3, `${accent.id} dark`);
+  }
+});
+
+test('status text remains legible against its status surface', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const [light, rest] = css.split(":root[data-theme='dark']");
+  const dark = rest.slice(0, rest.indexOf('/* The marketing'));
+  const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+  for (const [mode, section] of [['light', light], ['dark', dark]]) {
+    const token = (name) => section.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})\\s*;`, 'i'))?.[1];
+    for (const name of ['success', 'warn', 'danger', 'info']) {
+      assert.ok(token(name) && token(`${name}-bg`), `${mode} ${name} tokens`);
+      assert.ok(contrast(token(name), token(`${name}-bg`)) >= 4.5, `${mode} ${name}`);
+    }
+  }
+});

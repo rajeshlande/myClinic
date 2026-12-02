@@ -152,12 +152,12 @@ export default function Queue() {
         </div>
         <span className="spacer" />
         <Segmented
-          value={doctorId} onChange={setDoctorId}
+          value={doctorId} onChange={setDoctorId} ariaLabel="Filter by doctor"
           options={[{ value: 'all', label: 'All doctors' }, ...store.doctors.filter((d) => d.role !== 'frontdesk').map((d) => ({ value: d.id, label: d.full_name.replace(/^Dr\.?\s*/i, 'Dr ') }))]}
         />
       </div>
 
-      <div className="grid kpis kpi-compactable no-print">
+      <div className="grid kpis kpi-compactable queue-summary no-print">
         <Kpi quiet label="Tokens issued" value={board.totals.issued} icon={Ticket} meta={`${board.totals.done} completed`} accent />
         <Kpi quiet label="Waiting now" value={board.totals.waiting} icon={Users} meta={`${board.totals.serving} in the room`} />
         <Kpi quiet label="Average wait" value={avg == null ? '—' : humanWait(avg)} icon={Timer} meta="issue → seen, today" />

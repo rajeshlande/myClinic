@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useInsertionEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, Info, X } from 'lucide-react';
 import { initials } from '../lib/logic.mjs';
 
@@ -48,12 +48,12 @@ export function CardHead({ title, sub, action, icon: Icon, className = '' }) {
   );
 }
 
-export function Badge({ tone = 'neutral', children, dot = false }) {
-  return <span className={`badge ${tone}`}>{dot ? <i className="dot" /> : null}{children}</span>;
+export function Badge({ tone = 'neutral', children, dot = false, ...rest }) {
+  return <span {...rest} className={`badge ${tone}`}>{dot ? <i className="dot" /> : null}{children}</span>;
 }
 
 export function Avatar({ name, size = '', tone }) {
-  const style = tone ? { background: `${tone}1a`, color: tone, borderColor: `${tone}33` } : undefined;
+  const style = tone ? { background: `${tone}1a`, color: 'var(--text-2)', borderColor: `${tone}33` } : undefined;
   return <span className={`avatar ${size}`} style={style} aria-hidden="true">{initials(name)}</span>;
 }
 
@@ -77,9 +77,20 @@ export function Textarea({ error, className = '', ...rest }) {
   return <textarea className={`textarea ${error ? 'invalid' : ''} ${className}`} {...rest} />;
 }
 
+function moveTabFocus(event, items, value, onChange) {
+  const key = event.key;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key) || !items.length) return;
+  event.preventDefault();
+  const index = Math.max(0, items.findIndex((item) => item.value === value));
+  const next = key === 'Home' ? 0 : key === 'End' ? items.length - 1
+    : (index + (key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
+  onChange(items[next].value);
+  event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
+}
+
 export function Segmented({ value, onChange, options, ariaLabel = 'Options' }) {
   return (
-    <div className="segmented" role="tablist" aria-label={ariaLabel}>
+    <div className="segmented" role="tablist" aria-label={ariaLabel} onKeyDown={(e) => moveTabFocus(e, options, value, onChange)}>
       {options.map((opt) => (
         <button key={opt.value} role="tab" aria-selected={value === opt.value} className={value === opt.value ? 'active' : ''} onClick={() => onChange(opt.value)} type="button">
           {opt.label}
@@ -91,7 +102,7 @@ export function Segmented({ value, onChange, options, ariaLabel = 'Options' }) {
 
 export function Tabs({ value, onChange, tabs }) {
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs" role="tablist" onKeyDown={(e) => moveTabFocus(e, tabs, value, onChange)}>
       {tabs.map((tab) => (
         <button key={tab.value} role="tab" type="button" aria-selected={value === tab.value} className={value === tab.value ? 'active' : ''} onClick={() => onChange(tab.value)}>
           {tab.label}{tab.count != null ? ` (${tab.count})` : ''}
@@ -132,6 +143,11 @@ export function Kpi({ label, value, icon: Icon, trend, meta, accent = false, qui
 export function Modal({ open, onClose, title, sub, children, footer, wide = false, labelledBy }) {
   const ref = useRef(null);
   const titleId = useId();
+  const returnFocusRef = useRef(null);
+  // Capture the opener before React applies autoFocus to a field inside the dialog.
+  useInsertionEffect(() => {
+    if (open) returnFocusRef.current = document.activeElement;
+  }, [open]);
   // Kept in a ref so the setup effect below depends on `open` alone: callers pass
   // an inline onClose, and an effect that re-ran on every render would re-arm the
   // autofocus timer on every keystroke and pull the caret out of the field being
@@ -141,7 +157,25 @@ export function Modal({ open, onClose, title, sub, children, footer, wide = fals
 
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') onCloseRef.current?.(); };
+    const previouslyFocused = returnFocusRef.current;
+    const onKey = (e) => {
+      const modal = ref.current;
+      const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      // When dialogs are nested, only the foremost dialog owns Escape and Tab.
+      if (!modal || dialogs[dialogs.length - 1] !== modal) return;
+      if (e.key === 'Escape') { onCloseRef.current?.(); return; }
+      if (e.key !== 'Tab') return;
+      const focusable = [...modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => el.getClientRects().length && !el.closest('[inert]'));
+      if (!focusable.length) { e.preventDefault(); modal.focus(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+        e.preventDefault(); first.focus();
+      }
+    };
     document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -160,13 +194,14 @@ export function Modal({ open, onClose, title, sub, children, footer, wide = fals
       document.body.style.overflow = prev;
       delete document.body.dataset.modal;
       clearTimeout(t);
+      if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
     };
   }, [open]);
 
   if (!open) return null;
   return (
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
-      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy ?? titleId} ref={ref}>
+      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy ?? titleId} tabIndex={-1} ref={ref}>
         <div className="modal-head">
           <div className="spacer">
             <h2 id={titleId}>{title}</h2>
