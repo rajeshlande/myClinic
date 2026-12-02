@@ -516,3 +516,7 @@ sets a device-local, seven-colour accent ramp; clinic teal is the default and
 indigo is an optional Preclinic palette. Solid accent controls use contrast-aware
 foreground tokens for their fill and hover states in both light and dark mode.
 Clinic document branding remains independent of the device accent.
+
+The appointment day board renders per-doctor agenda columns. Availability and
+off-grid bookings come from `buildDayBoard()` in `src/lib/schedule.mjs`; a
+continuing or overlapping interval is occupied, not a bookable slot.

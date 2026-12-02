@@ -2508,3 +2508,45 @@ button.slot:hover .slot-icon { opacity: 1; }
   .invite-row > .row:last-child { grid-area: actions; justify-content: stretch; }
   .invite-row > .row:last-child > .btn { flex: 1; }
 }
+
+/* Appointments: the supplied agenda layout, kept within the shared theme. */
+.day-board-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; align-items: start; }
+.day-board-column { min-width: 0; padding: 16px; }
+.day-board-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.day-board-doctor { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.day-board-doctor h3 { font-size: 0.875rem; margin: 0; }
+.day-board-load { height: 5px; background: var(--surface-3); border-radius: 99px; overflow: hidden; margin: 12px 0; }
+.day-board-load > span { display: block; height: 100%; background: var(--brand-500); }
+.day-board-slots, .day-board-offgrid { display: flex; flex-direction: column; gap: 8px; }
+.day-board-offgrid { margin-top: 12px; }
+.schedule-free, .schedule-blocked { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--muted); font: inherit; text-align: left; font-size: 0.75rem; min-width: 0; }
+.schedule-free { width: 100%; cursor: pointer; }
+.schedule-free:hover { border-color: var(--brand-500); background: var(--brand-50); }
+.schedule-free.past { opacity: .7; }
+.schedule-blocked { opacity: .7; cursor: default; }
+.schedule-time { padding: 4px 7px; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text-2); font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.schedule-book { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--brand-600); font-weight: 700; }
+.schedule-appt { display: flex; flex-direction: column; gap: 9px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.schedule-appt.live { background: var(--brand-50); border-color: var(--brand-500); }
+.schedule-appt-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.schedule-patient { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.schedule-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; border-top: 1px solid var(--border); padding-top: 8px; }
+.sched-kpis .kpi-tile { flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.sched-kpi-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.sched-kpi-icon { display: inline-flex; padding: 6px; border-radius: var(--radius); background: var(--brand-50); color: var(--brand-600); flex: none; }
+@media (max-width: 620px) { .sched-kpi-copy > .tiny:last-child { display: none; } }
+.appt-list-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.appt-list-row.live { border-color: color-mix(in srgb, var(--brand-500) 45%, transparent); background: var(--brand-50); }
+.appt-list-ident { display: flex; align-items: center; gap: 8px; flex: none; }
+.appt-list-details { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.appt-list-details b, .appt-list-details span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appt-list-controls, .appt-list-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.appt-list-controls { justify-content: flex-end; }
+@media (max-width: 620px) {
+  .appt-list-row { display: grid; grid-template-columns: 1fr auto; }
+  .appt-list-ident { grid-column: 1; }
+  .appt-list-details { grid-column: 1 / -1; grid-row: 2; }
+  .appt-list-controls { display: contents; }
+  .appt-list-controls > .badge { grid-column: 2; grid-row: 1; }
+  .appt-list-actions { grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 6px; }
+}

@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.44.0';
+export const APP_VERSION = '1.44.1';
 export const SCHEMA_VERSION = 21;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,13 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.44.1', date: '2026-12-02', schema: 21,
+    highlights: [
+      'Appointment day and list views now use responsive doctor columns and clear appointment cards.',
+      'Occupied continuations are not offered as free; missed counts and next-free suggestions respect the selected day.',
+    ],
+  },
   {
     version: '1.44.0', date: '2026-12-02', schema: 21,
     highlights: [

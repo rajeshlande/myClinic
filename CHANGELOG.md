@@ -3,6 +3,16 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.44.1] — 2026-12-02 · schema 21
+
+- Refresh the appointment day board and list from the supplied layout: responsive
+  doctor columns, readable time and patient cards, explicit check-in actions and
+  compact KPI icons. Existing appointment actions and off-grid bookings remain.
+- Mark overlapping or continuing intervals as occupied instead of available,
+  count actual no-shows, include in-consult patients in the In clinic filter,
+  and avoid suggesting an already-past slot as the next free time.
+- No database migration or dependency changes.
+
 ## [1.44.0] — 2026-12-02 · schema 21
 
 **Preclinic-inspired reskin, with clinic teal retained as the default.** The

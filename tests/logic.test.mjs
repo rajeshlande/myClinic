@@ -974,3 +974,27 @@ test('branding: stored weight is measured the way the data URL actually grows', 
   assert.equal(formatBytes(4096), '4 KB');
   assert.equal(formatBytes(2 * 1024 * 1024), '2.0 MB');
 });
+
+test('schedule: continuing and off-grid appointments are not offered as free slots', () => {
+  const list = [appt('a1', '09:00', 30), appt('a2', '10:07', 15)];
+  const board = buildDayBoard({ doctors: [DOC], appointments: list, iso: on, now: new Date(`${on}T08:00:00`) });
+  const col = board.columns[0];
+  const byTime = Object.fromEntries(col.slots.map((slot) => [slot.time, slot]));
+  assert.equal(byTime['09:15'].state, 'occupied');
+  assert.equal(byTime['09:15'].free, false);
+  assert.equal(byTime['10:00'].state, 'occupied');
+  assert.equal(byTime['10:15'].state, 'occupied');
+  assert.equal(byTime['10:30'].state, 'free');
+  assert.deepEqual(col.offGrid.map((a) => a.id), ['a2']);
+  assert.equal(col.stats.free, col.slots.filter((s) => s.free && s.state === 'free').length);
+  assert.equal(col.stats.open, col.slots.filter((s) => s.free).length);
+});
+
+test('schedule: missed count and next free reflect the selected day and clock', () => {
+  const list = [appt('a1', '09:00', 15, 'no-show'), appt('a2', '09:30', 15, 'booked')];
+  const board = buildDayBoard({ doctors: [DOC], appointments: list, iso: on, now: new Date(`${on}T10:10:00`) });
+  assert.equal(board.summary.missed, 1);
+  assert.equal(board.summary.nextFree.time, '10:15');
+  const past = buildDayBoard({ doctors: [DOC], appointments: list, iso: on, now: new Date('2026-11-05T08:00:00') });
+  assert.equal(past.summary.nextFree, null);
+});

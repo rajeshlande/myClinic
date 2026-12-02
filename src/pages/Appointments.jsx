@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
-  CalendarDays, CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, LayoutGrid, List, LogIn, MessageSquare, Pencil, PlayCircle, RotateCcw, Search, UserX, X,
+  CalendarCheck, CalendarDays, CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Clock, LayoutGrid, List, LogIn, MessageSquare, Pencil, PlayCircle, RotateCcw, Search, UserPlus, UserX, X,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import {
@@ -19,7 +19,7 @@ import {
   addDays, appointmentMatchesQuery, appointmentsForDate, formatDate, formatSlotRange, relativeDay,
   statusMeta, today,
 } from '../lib/logic.mjs';
-import { LIVE_STATUSES, buildDayBoard, suggestNext, weekByDoctor, weekLoad } from '../lib/schedule.mjs';
+import { LIVE_STATUSES, buildDayBoard, nowMinutes, suggestNext, weekByDoctor, weekLoad } from '../lib/schedule.mjs';
 
 export default function Appointments() {
   const store = useStore();
@@ -55,12 +55,12 @@ export default function Appointments() {
 
   const dayAppts = useMemo(() => appointmentsForDate(store.appointments, date, doctorId), [store.appointments, date, doctorId]);
   const board = useMemo(
-    () => buildDayBoard({ doctors: doctorsShown, appointments: store.appointments, iso: date }),
+    () => buildDayBoard({ doctors: doctorsShown, appointments: store.appointments, iso: date, duration: store.clinic?.slot_minutes ?? 15 }),
     [doctorsShown, store.appointments, date, store.clinic],
   );
 
   const filtered = useMemo(() => {
-    const base = status === 'all' ? dayAppts : dayAppts.filter((a) => a.status === status);
+    const base = status === 'all' ? dayAppts : dayAppts.filter((a) => status === 'checked-in' ? LIVE_STATUSES.includes(a.status) : a.status === status);
     return base.filter((a) => appointmentMatchesQuery(a, store.patients, query));
   }, [dayAppts, status, query, store.patients]);
 
@@ -73,7 +73,7 @@ export default function Appointments() {
   const patientOf = (id) => store.patients.find((p) => p.id === id);
   const doctorOf = (id) => store.doctors.find((d) => d.id === id);
   const nextFree = useMemo(
-    () => suggestNext({ doctors: doctorsShown, appointments: store.appointments, iso: date, clinic: store.clinic }),
+    () => date < today() ? null : suggestNext({ doctors: doctorsShown, appointments: store.appointments, iso: date, duration: store.clinic?.slot_minutes ?? 15, from: nowMinutes(date), clinic: store.clinic }),
     [doctorsShown, store.appointments, date, store.clinic],
   );
 
@@ -126,7 +126,7 @@ export default function Appointments() {
           <IconButton icon={ChevronRight} label="Next day" onClick={() => setDate(addDays(date, 1))} />
         </div>
 
-        <div className="row wrap appt-cmd-row" style={{ gap: 8, marginTop: 10 }}>
+        <div className="row wrap appt-cmd-row" style={{ gap: 8 }}>
           <Select value={doctorId} onChange={(e) => setDoctorId(e.target.value)} style={{ minWidth: 148, maxWidth: 200 }} aria-label="Filter by doctor">
             <option value="all">All doctors</option>
             {store.doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
@@ -140,7 +140,7 @@ export default function Appointments() {
               { value: 'list', label: 'List', icon: List },
             ]}
           />
-          <Button variant="primary" icon={CalendarPlus} onClick={() => openNew()} block>
+          <Button variant="primary" icon={CalendarPlus} onClick={() => openNew()}>
             New
           </Button>
         </div>
@@ -149,16 +149,19 @@ export default function Appointments() {
       {/* ── KPI strip ──────────────────────────────────────────────── */}
       <div className="sched-kpis">
         {[
-          { id: 'total', label: 'Scheduled', value: board.summary.total, tone: 'neutral', hint: `${board.summary.booked} still to arrive` },
-          { id: 'live', label: 'In clinic', value: board.summary.live, tone: 'brand', hint: 'checked in or in consult' },
-          { id: 'done', label: 'Completed', value: board.summary.done, tone: 'success', hint: 'notes closed' },
-          { id: 'free', label: 'Free slots', value: board.columns.reduce((n, c) => n + c.stats.free, 0), tone: 'warn', hint: `next at ${nextFree?.time ?? '—'}` },
-          { id: 'load', label: 'Utilisation', value: `${board.summary.utilization}%`, tone: 'neutral', hint: 'of booked clinic time' },
+          { id: 'total', label: 'Scheduled', value: board.summary.total, tone: 'neutral', hint: `${board.summary.booked} still to arrive`, icon: CalendarDays },
+          { id: 'live', label: 'In clinic', value: board.summary.live, tone: 'brand', hint: 'checked in or in consult', icon: UserPlus },
+          { id: 'done', label: 'Completed', value: board.summary.done, tone: 'success', hint: 'notes closed', icon: CheckCircle2 },
+          { id: 'free', label: 'Free slots', value: board.columns.reduce((n, c) => n + c.stats.free, 0), tone: 'warn', hint: `next at ${nextFree?.time ?? '—'}`, icon: CalendarCheck },
+          { id: 'load', label: 'Utilisation', value: `${board.summary.utilization}%`, tone: 'neutral', hint: 'of booked clinic time', icon: Clock },
         ].map((kpi) => (
           <div key={kpi.id} className="kpi-tile">
-            <span className="tiny faint">{kpi.label}</span>
-            <span className={`kpi-num tone-${kpi.tone}`}>{kpi.value}</span>
-            <span className="tiny faint truncate">{kpi.hint}</span>
+            <div className="sched-kpi-copy">
+              <span className="tiny faint">{kpi.label}</span>
+              <span className={`kpi-num tone-${kpi.tone}`}>{kpi.value}</span>
+              <span className="tiny faint truncate">{kpi.hint}</span>
+            </div>
+            <span className="sched-kpi-icon"><kpi.icon size={15} /></span>
           </div>
         ))}
       </div>
@@ -189,7 +192,7 @@ export default function Appointments() {
           <Tabs
             value={status} onChange={setStatus}
             tabs={[
-              { value: 'all', label: 'All', count: board.summary.total },
+              { value: 'all', label: 'All', count: dayAppts.length },
               { value: 'booked', label: 'Booked', count: board.summary.booked },
               { value: 'checked-in', label: 'In clinic', count: board.summary.live },
               { value: 'completed', label: 'Completed', count: board.summary.done },
@@ -263,40 +266,33 @@ export default function Appointments() {
               const meta = statusMeta(appt.status);
               const live = LIVE_STATUSES.includes(appt.status);
               return (
-                <div key={appt.id} className={`appt ${live ? 'live' : ''}`} style={{ position: 'relative', zIndex: 1, minWidth: 0 }}>
-                  <div className="when">
-                    <span className="mono strong">{appt.scheduled_at?.slice(0, 5)}</span>
-                    <span className="tiny faint">{formatSlotRange(appt.scheduled_at, appt.duration_minutes ?? 15)}</span>
+                <div key={appt.id} className={`appt-list-row ${live ? 'live' : ''}`}>
+                  <div className="appt-list-ident">
+                    <Avatar name={patient?.full_name} size="sm" tone={doctor?.color} />
+                    <span className="schedule-time mono" title={formatSlotRange(appt.scheduled_at, appt.duration_minutes ?? 15)}>{appt.scheduled_at?.slice(0, 5)}</span>
                   </div>
-                  <Avatar name={patient?.full_name} size="sm" tone={doctor?.color} />
-                  <button className="who" onClick={() => navigate(`/app/patients/${appt.patient_id}`)}>
+                  <button type="button" className="appt-list-details" onClick={() => navigate(`/app/patients/${appt.patient_id}`)}>
                     <b>{patient?.full_name ?? 'Patient'}</b>
-                    <span className="tiny muted truncate" style={{ display: 'block' }}>{appt.kind} · {doctor?.full_name} · {appt.reason || 'no reason noted'}</span>
+                    <span className="tiny muted">{appt.kind} · {doctor?.full_name} · {appt.reason || 'no reason noted'}</span>
                   </button>
-                  <Badge tone={meta.tone}>{meta.label}</Badge>
-                  <div className="appt-actions no-print row-actions">
-                    <IconButton
-                      icon={MessageSquare}
-                      label="Send the appointment on WhatsApp"
-                      size={15}
-                      onClick={() => setMsgFor({
-                        patient,
-                        message: appointmentMessage({ clinic: store.clinic, doctor, patient, appointment: appt }),
-                      })}
-                    />
-                    {appt.status === 'booked' ? (
-                      <>
-                        <IconButton icon={LogIn} label="Check in" size={15} onClick={() => setApptStatus(appt, 'checked-in', 'Patient checked in.')} />
-                        <IconButton icon={Pencil} label="Reschedule" size={15} onClick={() => { setEditing(appt); setFormOpen(true); }} />
-                        <IconButton icon={UserX} label="No-show" size={15} onClick={() => setApptStatus(appt, 'no-show', 'Marked as a no-show.')} />
-                      </>
-                    ) : null}
-                    {appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => setConsultFor(appt)}>Start</Button> : null}
-                    {appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => setConsultFor(appt)}>Resume</Button> : null}
-                    {appt.status === 'completed' ? <Button size="sm" variant="subtle" onClick={() => navigate(`/app/patients/${appt.patient_id}`)}>Chart</Button> : null}
-                    {['cancelled', 'no-show'].includes(appt.status) ? (
-                      <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => undoStatus(appt)}>Undo</Button>
-                    ) : null}
+                  <div className="appt-list-controls">
+                    <Badge tone={meta.tone}>{meta.label}</Badge>
+                    <div className="appt-list-actions no-print">
+                      {appt.status === 'booked' ? (
+                        <>
+                          <Button size="sm" variant="subtle" icon={LogIn} onClick={() => setApptStatus(appt, 'checked-in', 'Patient checked in.')}>Check in</Button>
+                          <IconButton icon={Pencil} label="Reschedule" size={15} onClick={() => { setEditing(appt); setFormOpen(true); }} />
+                          <IconButton icon={UserX} label="No-show" size={15} onClick={() => setApptStatus(appt, 'no-show', 'Marked as a no-show.')} />
+                        </>
+                      ) : null}
+                      {appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => setConsultFor(appt)}>Start</Button> : null}
+                      {appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => setConsultFor(appt)}>Resume</Button> : null}
+                      {appt.status === 'completed' ? <Button size="sm" variant="subtle" onClick={() => navigate(`/app/patients/${appt.patient_id}`)}>Chart</Button> : null}
+                      {['cancelled', 'no-show'].includes(appt.status) ? <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => undoStatus(appt)}>Undo</Button> : null}
+                      <IconButton icon={MessageSquare} label="Send the appointment on WhatsApp" size={15} onClick={() => setMsgFor({
+                        patient, message: appointmentMessage({ clinic: store.clinic, doctor, patient, appointment: appt }),
+                      })} />
+                    </div>
                   </div>
                 </div>
               );

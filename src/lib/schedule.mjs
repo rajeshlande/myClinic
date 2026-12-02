@@ -189,7 +189,7 @@ export function buildDayBoard({ doctors = [], appointments = [], iso, now = new 
       const passed = iso < nowIso || (iso === nowIso && slot.end <= nowM);
       const state = booked
         ? LIVE_STATUSES.includes(booked.status) ? 'live' : booked.status === 'completed' ? 'done' : 'booked'
-        : passed ? 'past' : 'free';
+        : passed ? 'past' : !slot.free ? 'occupied' : 'free';
       return { ...slot, state, appointment: booked ?? null };
     });
 
@@ -212,7 +212,7 @@ export function buildDayBoard({ doctors = [], appointments = [], iso, now = new 
         // free = still bookable today (not past); open = no appointment at all,
         // which is what the week grid reports for any date.
         free: slots.filter((s) => s.state === 'free').length,
-        open: slots.filter((s) => !s.appointment).length,
+        open: slots.filter((s) => s.free).length,
         utilisation: capacity ? Math.min(100, Math.round((bookedMinutes / capacity) * 100)) : 0,
       },
     };
@@ -224,9 +224,9 @@ export function buildDayBoard({ doctors = [], appointments = [], iso, now = new 
     booked: all.filter((a) => a.status === 'booked').length,
     live: all.filter((a) => LIVE_STATUSES.includes(a.status)).length,
     done: all.filter((a) => a.status === 'completed').length,
-    missed: all.filter((a) => DEAD_STATUSES.includes(a.status)).length,
+    missed: appointments.filter((a) => a.scheduled_on === iso && a.status === 'no-show' && columns.some((c) => c.doctor.id === a.doctor_id)).length,
     utilization: columns.length ? Math.round(columns.reduce((n, c) => n + c.stats.utilisation, 0) / columns.length) : 0,
-    nextFree: suggestNext({ doctors, appointments, iso, duration }),
+    nextFree: iso < isoDate(now) ? null : suggestNext({ doctors, appointments, iso, duration, from: nowM }),
   };
   return { columns, summary, nowMinutes: nowM };
 }
