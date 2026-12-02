@@ -75,7 +75,7 @@ export default function PrescriptionView() {
           <Button size="sm" variant="primary" icon={Printer} onClick={() => window.print()} disabled={!printSupported}>Print / PDF</Button>
         </div>
 
-        {!printSupported ? <p role="alert" className="small" style={{ marginTop: 10 }}>Prescription printing needs a browser with page-number support. Open this prescription in a current Chrome or Edge browser, then check every page in print preview.</p> : <p className="small muted" style={{ marginTop: 10 }}>Screen sections may differ from printed pages. In the print dialog, turn off browser headers and footers. Check every page, patient identity and page number in print preview.</p>}
+        {!printSupported ? <p role="alert" className="small" style={{ marginTop: 10 }}>Prescription printing needs a browser with page-number support. Open this prescription in a current desktop Chrome or Edge browser, then check every page in print preview.</p> : <p className="small muted" style={{ marginTop: 10 }}>Screen sections may differ from printed pages. In the print dialog, turn off browser headers and footers. Check every page, patient identity and page number in print preview.</p>}
 
         {/* language picker — the doctor picks the patient's language at the counter */}
         <Card className="pad" style={{ marginTop: 10, padding: 12 }}>
@@ -100,7 +100,7 @@ export default function PrescriptionView() {
         </Card>
       </div>
 
-      <div className="rx-print-unavailable" role="alert">Prescription not printed. This browser does not support the required physical page numbers. Open it in a current Chrome or Edge browser and check every page in print preview.</div>
+      <div className="rx-print-unavailable" role="alert">Prescription not printed. This browser does not support the required physical page numbers. Open it in a current desktop Chrome or Edge browser and check every page in print preview.</div>
       {/* Screen sections group rows. In print, a repeating table header carries identity
           on physical pages, and the browser paginates by actual content height. */}
       <table className="rx-print-flow" role="presentation">

@@ -41,6 +41,7 @@ test('prescription print uses physical counters, repeating identity and a safe u
   assert.match(css, /\.rx-print-unsupported \.rx-print-flow\s*\{\s*display: none/);
   assert.match(css, /\.rx-print-unsupported \.rx-print-unavailable\s*\{\s*display: block/);
   assert.match(view, /disabled=\{!printSupported\}/);
+  assert.match(view, /current desktop Chrome or Edge browser/);
   assert.match(view, /rx-print-identity/);
   assert.match(view, /Prescription section/);
   assert.doesNotMatch(view, /Page \{pageIndex \+ 1\} of \{pages\.length\}/);
