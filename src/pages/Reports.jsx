@@ -112,23 +112,23 @@ export default function Reports() {
       <div className="grid kpis kpi-compactable">
         {canSeeMoney ? (
           <>
-            <Kpi label="Collected" value={formatMoney(totals.collected, { compact: totals.collected >= 100000 })} icon={IndianRupee}
+            <Kpi quiet label="Collected" value={formatMoney(totals.collected, { compact: totals.collected >= 100000 })} icon={IndianRupee}
               trend={prev.collected ? { dir: delta >= 0 ? 'up' : 'down', label: `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}% on last month` } : null}
               meta={`${formatMoney(prev.collected, { compact: true })} last month`} accent />
-            <Kpi label="Billed" value={formatMoney(totals.billed, { compact: totals.billed >= 100000 })} icon={CreditCard} meta={`${totals.invoices} invoices`} />
+            <Kpi quiet label="Billed" value={formatMoney(totals.billed, { compact: totals.billed >= 100000 })} icon={CreditCard} meta={`${totals.invoices} invoices`} />
           </>
         ) : null}
-        <Kpi label="Visits" value={totals.visits} icon={Stethoscope} meta={`${totals.newPatients} new patients`} />
+        <Kpi quiet label="Visits" value={totals.visits} icon={Stethoscope} meta={`${totals.newPatients} new patients`} />
         {canSeeMoney
-          ? <Kpi label="Outstanding" value={formatMoney(totals.outstanding, { compact: totals.outstanding >= 100000 })} icon={Wallet} meta={`${apptStats.noShow} no-shows`} />
-          : <Kpi label="No-shows" value={apptStats.noShow} icon={CalendarRange} meta={`${apptStats.total} booked`} />}
+          ? <Kpi quiet label="Outstanding" value={formatMoney(totals.outstanding, { compact: totals.outstanding >= 100000 })} icon={Wallet} meta={`${apptStats.noShow} no-shows`} />
+          : <Kpi quiet label="No-shows" value={apptStats.noShow} icon={CalendarRange} meta={`${apptStats.total} booked`} />}
       </div>
 
       {canSeeMoney ? (
       <div className="split">
         <Card>
           <CardHead title="Revenue trend" sub="Six months · collected vs billed" icon={TrendingUp}
-            action={<div className="legend"><span><i className="swatch" style={{ background: 'var(--brand-500)' }} />Collected</span><span><i className="swatch" style={{ background: 'var(--secondary)' }} />Billed</span></div>} />
+            action={<div className="legend"><span><i className="swatch" style={{ background: 'var(--brand-500)' }} />Collected</span><span><i className="swatch" style={{ background: 'var(--chart-secondary)' }} />Billed</span></div>} />
           <div className="card-body"><TrendChart series={rev} height={220} /></div>
         </Card>
         <Card>

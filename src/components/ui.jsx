@@ -35,9 +35,9 @@ export function Spinner({ size = 18, color = 'currentColor' }) {
 export function Card({ children, className = '', ...rest }) {
   return <section className={`card ${className}`} {...rest}>{children}</section>;
 }
-export function CardHead({ title, sub, action, icon: Icon }) {
+export function CardHead({ title, sub, action, icon: Icon, className = '' }) {
   return (
-    <header className="card-head">
+    <header className={`card-head ${className}`.trim()}>
       {Icon ? <span className="kpi-icon" style={{ width: 30, height: 30 }}><Icon size={15} /></span> : null}
       <div style={{ minWidth: 0 }} className="spacer">
         <h3 className="truncate">{title}</h3>
@@ -112,11 +112,11 @@ export function EmptyState({ icon: Icon = Info, title, description, action }) {
   );
 }
 
-export function Kpi({ label, value, icon: Icon, trend, meta, accent = false }) {
+export function Kpi({ label, value, icon: Icon, trend, meta, accent = false, quiet = false }) {
   return (
-    <div className={`kpi ${accent ? 'accent' : ''}`}>
+    <div className={`kpi ${accent ? 'accent' : ''} ${quiet ? 'quiet' : ''}`}>
       <div className="kpi-top">
-        {Icon ? <span className="kpi-icon"><Icon size={20} /></span> : null}
+        {Icon && !quiet ? <span className="kpi-icon"><Icon size={20} /></span> : null}
         <span className="kpi-label">{label}</span>
       </div>
       <div className="kpi-value mono">{value}</div>

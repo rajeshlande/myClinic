@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
-  ArrowRight, BadgeCheck, BarChart3, BellRing, CalendarCheck, Check, ChevronRight, CreditCard, FileText, LayoutDashboard, Lock, MessageSquare, MoonStar, ShieldCheck, Smartphone, Sparkles, Stethoscope, Sun, Users, WifiOff, Zap, Ticket, CloudOff, Languages, KeyRound, Send, Sunset, Menu, X, Plus, Minus,
+  ArrowRight, BarChart3, BellRing, CalendarCheck, Check, ChevronRight, CreditCard, FileText, LayoutDashboard, Lock, MessageSquare, MoonStar, ShieldCheck, Smartphone, Stethoscope, Sun, Users, WifiOff, Zap, Ticket, CloudOff, Languages, KeyRound, Send, Sunset, Menu, X, Plus, Minus,
 } from 'lucide-react';
 import { PLANS, formatMoney } from '../lib/logic.mjs';
 import { useAuth } from '../lib/auth-context.jsx';
@@ -14,7 +14,7 @@ import { planNeedsSales } from '../lib/plans.mjs';
 
 const FEATURES = [
   { icon: Ticket, title: 'Token queue for walk-ins', body: 'The front desk taps once to issue the next token — no appointment, no patient record needed first. Doctors call numbers in order, and the lounge screen shows who is next.' },
-  { icon: CloudOff, title: 'Works without internet', body: 'Reception keeps registering patients through a power cut or a dead hotspot. Changes queue on the device and sync the moment the connection returns — with a real conflict policy, not silent overwrites.' },
+  { icon: CloudOff, title: 'Offline support', body: 'After the app and its screens have loaded, supported changes can be queued on the device and synced when the connection returns. Conflicts are surfaced for review.' },
   { icon: KeyRound, title: 'Roles that hold', body: 'Owner, doctor and front desk each see only what they run — enforced by row-level security in Postgres, not just hidden buttons. Front desk collects money; only owners void a paid bill.' },
   { icon: Languages, title: 'Prescriptions in 10 languages', body: 'Print directions in Hindi, Marathi, Tamil, Bengali and more, with medicine names left in English so the chemist reads exactly what you wrote.' },
   { icon: CalendarCheck, title: 'Appointments & booking', body: 'Slot-based booking per doctor. Booked patients and walk-ins share one queue, so the doctor sees a single ordered list instead of two registers.' },
@@ -28,7 +28,7 @@ const FEATURES = [
 ];
 
 const WORKFLOW = [
-  { step: '01', title: 'Front desk books the slot', body: 'Search an existing patient or register a new one in 20 seconds. The doctor’s free slots are the only ones offered, so double bookings stop.' },
+  { step: '01', title: 'Front desk books the slot', body: 'Search for a patient or register a new one, then choose an available slot for the doctor.' },
   { step: '02', title: 'Doctor sees the chart', body: 'Check in, then open the consultation with vitals, last visit, allergies and diagnoses already in view.' },
   { step: '03', title: 'Reception collects payment', body: 'The fee is pre-filled from the visit type and doctor. Raise the invoice, take a part payment, print or WhatsApp it.' },
   { step: '04', title: 'Follow-up comes back', body: 'A follow-up date is set during the consult and appears on the recall list exactly when it is due.' },
@@ -125,35 +125,16 @@ export default function Landing({ anchor }) {
 
       <header className="mk-hero">
         <div className="stack" style={{ gap: 20 }}>
-          <div className="row wrap" style={{ gap: 6 }}>
-            <Badge tone="brand" dot>Built for single & multi-doctor OPDs</Badge>
-            <Badge tone="neutral"><Sparkles size={11} /> v{APP_VERSION}</Badge>
-          </div>
-          <h1 className="mk-h1">
-            Everything you need for{' '}<br className="mk-br" />
-            <span style={{ color: 'var(--brand-500)' }}>smarter OPD</span> clinic management
-          </h1>
+          <span className="eyebrow">For single- and multi-doctor OPDs</span>
+          <h1 className="mk-h1">Your clinic day, from first token to final bill</h1>
           <p className="mk-sub">
-            myClinic is OPD management software that helps clinics deliver faster care — appointments,
-            token queues for walk-ins, patient records, consultations, billing and follow-ups in one calm
-            platform. No paper registers, no lost case sheets, and no guessing what today collected — the
-            day ends with the drawer counted and a snapshot you can hand to your accountant.
+            Manage appointments, walk-in queues, consultations and billing in one workspace
+            for the front desk and the doctor.
           </p>
           <div className="mk-cta">
             <Button variant="primary" size="lg" icon={ArrowRight} onClick={startFree}>
               {configured ? 'Start free' : 'See plans & pricing'}
             </Button>
-          </div>
-          <div className="row wrap tiny muted" style={{ gap: 14 }}>
-            <span className="row" style={{ gap: 5 }}><Check size={13} style={{ color: 'var(--success)' }} /> No card required</span>
-            <span className="row" style={{ gap: 5 }}><Check size={13} style={{ color: 'var(--success)' }} /> Installs as an app</span>
-            <span className="row" style={{ gap: 5 }}><Check size={13} style={{ color: 'var(--success)' }} /> Works on clinic wifi or offline</span>
-            <span className="row" style={{ gap: 5 }}><Check size={13} style={{ color: 'var(--success)' }} /> Patients book their own slot</span>
-          </div>
-          <div className="mk-proof">
-            <div><b>4.2 min</b><span>median consult-to-bill time</span></div>
-            <div><b>₹0</b><span>for the first 30 patients / mo</span></div>
-            <div><b>1 screen</b><span>front desk to doctor to cash</span></div>
           </div>
         </div>
 
@@ -162,7 +143,7 @@ export default function Landing({ anchor }) {
 
       <div className="mk-strip">
         {['Token queue', 'Appointments', 'Online booking', 'Patient records', 'Consultations', 'GST invoices', 'Day close', 'Follow-up recalls', 'Offline PWA', 'Installable app'].map((chip) => (
-          <span key={chip} className="badge neutral" style={{ padding: '6px 12px', fontSize: '0.78rem' }}><BadgeCheck size={12} style={{ color: 'var(--brand-500)' }} /> {chip}</span>
+          <span key={chip} className="mk-feature-label">{chip}</span>
         ))}
       </div>
 
@@ -275,7 +256,7 @@ export default function Landing({ anchor }) {
           {[
             { icon: ShieldCheck, title: 'Your clinic is isolated', body: 'Every row belongs to a clinic and is protected by row-level security. A second clinic can never query your patients, even with a crafted request.' },
             { icon: Lock, title: 'No PHI in the URL', body: 'Patients, notes and invoices live behind authenticated sessions. Sample data is fictional and clearly labelled.' },
-            { icon: WifiOff, title: 'Offline-friendly shell', body: 'The app shell is cached by a service worker, so a dropped connection never blanks the front desk screen.' },
+            { icon: WifiOff, title: 'Offline-friendly shell', body: 'The service worker caches the app shell for use after it has loaded. Offline access depends on what has been cached.' },
             { icon: Smartphone, title: 'Installable everywhere', body: 'Add myClinic to the home screen on Android, iOS, or a clinic tablet. Works in portrait at the reception desk.' },
             { icon: MessageSquare, title: 'Reminders that respect privacy', body: 'Reminder templates carry the time and doctor only — never the diagnosis.' },
             { icon: FileText, title: 'Audit-friendly records', body: 'Immutable invoice numbers, GST lines and created/updated timestamps on every clinical record.' },
@@ -342,7 +323,7 @@ export default function Landing({ anchor }) {
           <span>© {new Date().getFullYear()} myClinic · OPD management software</span>
           <span className="mk-footer-ver">v{APP_VERSION}</span>
           <span className="spacer" />
-          <span className="tiny faint">Made for Indian OPDs · GST-ready · Works offline</span>
+          <span className="tiny faint">Made for Indian OPDs · GST-ready · Offline support</span>
         </div>
       </footer>
     </div>
@@ -381,44 +362,17 @@ function FeatureCard({ feature, compact }) {
 
 function ProductPreview() {
   return (
-    <div className="preview-frame" aria-hidden="true">
-      <div className="preview-bar">
-        <span className="preview-dot" /><span className="preview-dot" /><span className="preview-dot" />
-        <span className="tiny faint" style={{ marginLeft: 8 }}>myclinic.app/app/dashboard</span>
-      </div>
-      <div className="preview-body">
-        <div className="preview-nav">
-          <span className="on" /><span /><span /><span /><span style={{ marginTop: 'auto' }} />
-        </div>
-        <div className="preview-content">
-          <div className="row" style={{ gap: 8 }}>
-            <div style={{ width: 26, height: 26, borderRadius: 8, background: 'linear-gradient(145deg, var(--brand-500), var(--brand-700))' }} />
-            <div style={{ flex: 1 }}>
-              <div style={{ height: 8, width: '46%', borderRadius: 4, background: 'var(--surface-3)' }} />
-              <div style={{ height: 6, width: '30%', borderRadius: 4, background: 'var(--surface-2)', marginTop: 4 }} />
-            </div>
+    <div className="preview-frame" aria-label="Example clinic queue with fictional patients">
+      <div className="preview-bar"><span className="preview-mark"><Ticket size={16} /></span><strong>Today's token queue</strong><span className="spacer" /><span className="tiny muted">Example</span></div>
+      <div className="preview-agenda">
+        <div className="preview-summary"><div><span className="tiny muted">Now in the room</span><strong className="preview-token mono">T-03</strong></div><div><b>Neha Desai</b><span className="tiny muted">Dr Anita Rao · consultation</span></div><Badge tone="accent">In room</Badge></div>
+        <div className="preview-next"><strong>Up next</strong><span className="tiny muted">2 waiting</span></div>
+        {[['T-04', 'Karan Chopra', 'Follow-up'], ['T-05', 'Aditya Iyer', 'Consultation']].map(([token, patient, kind]) => (
+          <div className="preview-person" key={token}>
+            <span className="mono strong">{token}</span><div><b>{patient}</b><span className="tiny muted">{kind}</span></div><Badge tone="warn">Waiting</Badge>
           </div>
-          <div className="preview-kpis">
-            {[['Today', '42'], ['Collected', '₹18.4k'], ['Due', '₹6.1k']].map(([label, value]) => (
-              <div className="preview-kpi" key={label}><span>{label}</span><b>{value}</b></div>
-            ))}
-          </div>
-          <div style={{ border: '1px solid var(--border)', borderRadius: 5, padding: 10, display: 'grid', gap: 7 }}>
-            {[['09:00', 'Ananya Sharma', '#ecedf7'], ['09:15', 'Rohit Patel', '#dadcf0'], ['09:30', 'Meera Iyer', '#fefbf5'], ['09:45', 'Kabir Khan', '#edeff3']].map(([time, name, tint]) => (
-              <div key={time} className="row" style={{ gap: 8 }}>
-                <span className="tiny mono faint" style={{ width: 34 }}>{time}</span>
-                <span style={{ width: 18, height: 18, borderRadius: '50%', background: tint }} />
-                <span style={{ height: 7, width: `${40 + (name.length % 5) * 8}%`, borderRadius: 4, background: 'var(--surface-3)' }} />
-                <span style={{ marginLeft: 'auto', height: 14, width: 38, borderRadius: 4, background: tint }} />
-              </div>
-            ))}
-          </div>
-          <div className="row" style={{ gap: 6 }}>
-            <div style={{ flex: 1, height: 46, borderRadius: 5, background: 'linear-gradient(180deg, color-mix(in srgb, var(--brand-500) 30%, transparent), transparent)' }} />
-            <div style={{ flex: 1, height: 46, borderRadius: 5, background: 'linear-gradient(180deg, color-mix(in srgb, var(--violet) 22%, transparent), transparent)' }} />
-            <div style={{ flex: 1, height: 46, borderRadius: 5, background: 'linear-gradient(180deg, color-mix(in srgb, var(--amber) 22%, transparent), transparent)' }} />
-          </div>
-        </div>
+        ))}
+        <div className="preview-note tiny muted">Sample data · token numbers stay with the patient</div>
       </div>
     </div>
   );

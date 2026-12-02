@@ -84,9 +84,6 @@ export default function Dashboard() {
 
   const revenueDelta = prev.collected ? (totals.collected - prev.collected) / prev.collected : null;
   const collectedRate = totals.billed ? Math.round((totals.collected / totals.billed) * 100) : 0;
-  const name = (store.profile?.full_name ?? 'Doctor').replace(/^Dr\.?\s*/i, '').split(' ')[0];
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
   async function setStatus(appt, status, label) {
     try {
@@ -100,11 +97,11 @@ export default function Dashboard() {
 
   return (
     <div className="page stack" style={{ gap: 16 }}>
-      {/* greeting band */}
+      {/* day overview */}
       <div className="page-head">
         <div style={{ flex: 1, minWidth: 220 }}>
           <span className="eyebrow">{formatDate(t, { weekday: true })} · {monthLabel(month)}</span>
-          <h2 style={{ fontSize: 'clamp(1.25rem, 1.05rem + 0.7vw, 1.6rem)' }}>{greeting}, Dr. {name}</h2>
+          <h2 style={{ fontSize: 'clamp(1.25rem, 1.05rem + 0.7vw, 1.6rem)' }}>Today's clinic</h2>
           <div className="sub">
             {queue.length ? `${queue.length} patient${queue.length > 1 ? 's' : ''} still to be seen` : 'The queue is clear.'}
             {recalls.length ? ` · ${recalls.length} follow-up${recalls.length > 1 ? 's' : ''} due this week` : ''}
@@ -120,25 +117,25 @@ export default function Dashboard() {
 
       {/* KPIs */}
       <div className="grid kpis kpi-compactable">
-        <Kpi label="Today’s appointments" value={todayAppts.length} icon={CalendarPlus} meta={`${seenToday} seen · ${queue.length} waiting`} />
+        <Kpi quiet label="Today’s appointments" value={todayAppts.length} icon={CalendarPlus} meta={`${seenToday} seen · ${queue.length} waiting`} />
         {canSeeMoney ? (
           <>
-            <Kpi label="Collected this month" value={formatMoney(totals.collected, { compact: totals.collected >= 100000 })} icon={IndianRupee}
+            <Kpi quiet label="Collected this month" value={formatMoney(totals.collected, { compact: totals.collected >= 100000 })} icon={IndianRupee}
               trend={revenueDelta == null ? null : { dir: revenueDelta >= 0 ? 'up' : 'down', label: `${revenueDelta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(revenueDelta * 100))}% vs last month` }}
               meta={`${formatMoney(collectedToday, { compact: true })} today`} accent />
-            <Kpi label="Outstanding dues" value={formatMoney(dues, { compact: dues >= 100000 })} icon={Wallet} meta={`${duesCount} open invoice${duesCount === 1 ? '' : 's'}`} />
+            <Kpi quiet label="Outstanding dues" value={formatMoney(dues, { compact: dues >= 100000 })} icon={Wallet} meta={`${duesCount} open invoice${duesCount === 1 ? '' : 's'}`} />
           </>
         ) : (
-          <Kpi label="Waiting now" value={waited.length} icon={Users} meta={`${seenToday} seen today`} />
+          <Kpi quiet label="Waiting now" value={waited.length} icon={Users} meta={`${seenToday} seen today`} />
         )}
-        <Kpi label="Visits this month" value={totals.visits} icon={Stethoscope} meta={`${totals.newPatients} new patients`} />
+        <Kpi quiet label="Visits this month" value={totals.visits} icon={Stethoscope} meta={`${totals.newPatients} new patients`} />
       </div>
 
       {/* live token strip */}
-      <Card className="pad token-strip" style={{ background: 'linear-gradient(120deg, var(--brand-50), var(--surface) 62%)', borderColor: 'var(--brand-100)' }}>
+      <Card className="pad token-strip" style={{ background: 'var(--brand-50)', borderColor: 'var(--brand-100)' }}>
         <div className="row wrap" style={{ gap: 14 }}>
           <div className="row" style={{ gap: 9 }}>
-            <span className="kpi-icon" style={{ background: 'var(--brand-500)', color: '#fff' }}><Ticket size={16} /></span>
+            <span className="kpi-icon" style={{ background: 'var(--brand-500)', color: 'var(--brand-on-fill)' }}><Ticket size={16} /></span>
             <div>
               <div className="eyebrow">Token queue</div>
               <div className="small strong">{board.totals.waiting} waiting · {board.totals.serving} in the room · {board.totals.done} done</div>
@@ -146,14 +143,14 @@ export default function Dashboard() {
           </div>
           <span className="spacer" />
           {board.rows.filter((r) => r.inRoom.length || r.next).slice(0, 2).map((r) => (
-            <div key={r.doctor.id} className="row" style={{ gap: 8, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 5, padding: '7px 11px' }}>
-              <span className="tiny faint truncate" style={{ maxWidth: 92 }}>{r.doctor.full_name.replace(/^Dr\.?\s*/i, 'Dr ')}</span>
+            <div key={r.doctor.id} className="token-doctor row">
+              <span className="token-doctor-name small">{r.doctor.full_name.replace(/^Dr\.?\s*/i, 'Dr ')}</span>
               {/* Both people in the room, not just the first — the count above counts them all. */}
-              <span className="mono strong small">{r.inRoom.length ? r.inRoom.map((a) => tokenLabel(a.token_no)).join(' · ') : tokenLabel(r.next?.token_no)}</span>
+              <span className="token-number mono strong small">{r.inRoom.length ? r.inRoom.map((a) => tokenLabel(a.token_no)).join(' · ') : tokenLabel(r.next?.token_no)}</span>
               <Badge tone={r.inRoom.length ? 'accent' : 'warn'}>{r.inRoom.length ? 'In room' : 'Next'}</Badge>
             </div>
           ))}
-          <div className="row wrap" style={{ gap: 6, minWidth: 0 }}>
+          <div className="token-strip-actions row wrap" style={{ gap: 6, minWidth: 0 }}>
             <Badge tone="neutral">Avg wait {avgWait == null ? '—' : humanWait(avgWait)}</Badge>
             <Button size="sm" variant="subtle" icon={Volume2} onClick={() => navigate('/app/queue')}>Open queue</Button>
             <Button size="sm" variant="primary" icon={Ticket} onClick={() => setTokenOpen(true)}>Issue token</Button>
@@ -217,7 +214,7 @@ export default function Dashboard() {
           {canSeeMoney ? (
           <Card>
             <CardHead title="Revenue vs billed" sub="Last six months · collected is what actually landed" icon={TrendingUp}
-              action={<div className="legend"><span><i className="swatch" style={{ background: 'var(--brand-500)' }} />Collected</span><span><i className="swatch" style={{ background: 'var(--secondary)' }} />Billed</span></div>} />
+              action={<div className="legend"><span><i className="swatch" style={{ background: 'var(--brand-500)' }} />Collected</span><span><i className="swatch" style={{ background: 'var(--chart-secondary)' }} />Billed</span></div>} />
             <div className="card-body">
               <TrendChart series={revSeries} valueKey="collected" secondaryKey="billed" height={190} />
               <div className="row wrap" style={{ gap: 18, marginTop: 6 }}>

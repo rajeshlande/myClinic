@@ -158,10 +158,10 @@ export default function Queue() {
       </div>
 
       <div className="grid kpis kpi-compactable no-print">
-        <Kpi label="Tokens issued" value={board.totals.issued} icon={Ticket} meta={`${board.totals.done} completed`} accent />
-        <Kpi label="Waiting now" value={board.totals.waiting} icon={Users} meta={`${board.totals.serving} in the room`} />
-        <Kpi label="Average wait" value={avg == null ? '—' : humanWait(avg)} icon={Timer} meta="issue → seen, today" />
-        <Kpi label="Next to issue" value={tokenLabel(nextTokenNo(store.appointments, doctorId === 'all' ? store.doctors[0]?.id : doctorId, date))} icon={Clock} meta={doctorId === 'all' ? store.doctors.find((d) => d.role !== 'frontdesk')?.full_name ?? '' : doctorOf(doctorId)?.full_name ?? ''} />
+        <Kpi quiet label="Tokens issued" value={board.totals.issued} icon={Ticket} meta={`${board.totals.done} completed`} accent />
+        <Kpi quiet label="Waiting now" value={board.totals.waiting} icon={Users} meta={`${board.totals.serving} in the room`} />
+        <Kpi quiet label="Average wait" value={avg == null ? '—' : humanWait(avg)} icon={Timer} meta="issue → seen, today" />
+        <Kpi quiet label="Next to issue" value={tokenLabel(nextTokenNo(store.appointments, doctorId === 'all' ? store.doctors[0]?.id : doctorId, date))} icon={Clock} meta={doctorId === 'all' ? store.doctors.find((d) => d.role !== 'frontdesk')?.full_name ?? '' : doctorOf(doctorId)?.full_name ?? ''} />
       </div>
 
       <AttendanceSummary counts={counts} />
@@ -169,9 +169,10 @@ export default function Queue() {
       {board.rows.length ? board.rows.map((row) => (
         <Card key={row.doctor.id} className="no-break">
           <CardHead
+            className="queue-doctor-head"
             title={row.doctor.full_name} icon={Ticket}
             sub={`${row.doctor.specialty} · next token ${tokenLabel(row.nextToken)} · ${row.issued} issued today`}
-            action={<div className="row no-print" style={{ gap: 6 }}>
+            action={<div className="row wrap no-print queue-doctor-counts" style={{ gap: 6 }}>
               <Badge tone={row.waiting.length ? 'warn' : 'success'}>{row.waiting.length} waiting</Badge>
               {row.notArrived ? <Badge tone="info">{row.notArrived} not arrived</Badge> : null}
               {row.missed.length ? <Badge tone="danger">{row.missed.length} no show</Badge> : null}
@@ -181,7 +182,7 @@ export default function Queue() {
           <div className="card-body stack" style={{ gap: 12, paddingTop: 12 }}>
             {/* now serving + next up */}
             <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 10 }}>
-              <div className="card pad" style={{ padding: 13, background: row.roomCount ? 'linear-gradient(140deg, var(--brand-50), var(--surface) 75%)' : 'var(--surface-2)', borderColor: row.roomCount ? 'var(--brand-300)' : 'var(--border)', boxShadow: 'none' }}>
+              <div className="card pad" style={{ padding: 12, background: row.roomCount ? 'var(--brand-50)' : 'var(--surface-2)', borderColor: row.roomCount ? 'var(--brand-300)' : 'var(--border)', boxShadow: 'none' }}>
                 <div className="row" style={{ gap: 8, marginBottom: 6 }}>
                   <span className="eyebrow">Now in the room</span>
                   <span className="spacer" />

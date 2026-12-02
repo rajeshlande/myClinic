@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
-  CalendarCheck, CalendarDays, CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Clock, LayoutGrid, List, LogIn, MessageSquare, Pencil, PlayCircle, RotateCcw, Search, UserPlus, UserX, X,
+  CalendarDays, CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, LayoutGrid, List, LogIn, MessageSquare, Pencil, PlayCircle, RotateCcw, Search, UserX, X,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import {
@@ -149,11 +149,11 @@ export default function Appointments() {
       {/* ── KPI strip ──────────────────────────────────────────────── */}
       <div className="sched-kpis">
         {[
-          { id: 'total', label: 'Scheduled', value: board.summary.total, tone: 'neutral', hint: `${board.summary.booked} still to arrive`, icon: CalendarDays },
-          { id: 'live', label: 'In clinic', value: board.summary.live, tone: 'brand', hint: 'checked in or in consult', icon: UserPlus },
-          { id: 'done', label: 'Completed', value: board.summary.done, tone: 'success', hint: 'notes closed', icon: CheckCircle2 },
-          { id: 'free', label: 'Free slots', value: board.columns.reduce((n, c) => n + c.stats.free, 0), tone: 'warn', hint: `next at ${nextFree?.time ?? '—'}`, icon: CalendarCheck },
-          { id: 'load', label: 'Utilisation', value: `${board.summary.utilization}%`, tone: 'neutral', hint: 'of booked clinic time', icon: Clock },
+          { id: 'total', label: 'Scheduled', value: board.summary.total, tone: 'neutral', hint: `${board.summary.booked} still to arrive` },
+          { id: 'live', label: 'In clinic', value: board.summary.live, tone: 'brand', hint: 'checked in or in consult' },
+          { id: 'done', label: 'Completed', value: board.summary.done, tone: 'success', hint: 'notes closed' },
+          { id: 'free', label: 'Free slots', value: board.columns.reduce((n, c) => n + c.stats.free, 0), tone: 'warn', hint: `next at ${nextFree?.time ?? '—'}` },
+          { id: 'load', label: 'Utilisation', value: `${board.summary.utilization}%`, tone: 'neutral', hint: 'of booked clinic time' },
         ].map((kpi) => (
           <div key={kpi.id} className="kpi-tile">
             <div className="sched-kpi-copy">
@@ -161,7 +161,6 @@ export default function Appointments() {
               <span className={`kpi-num tone-${kpi.tone}`}>{kpi.value}</span>
               <span className="tiny faint truncate">{kpi.hint}</span>
             </div>
-            <span className="sched-kpi-icon"><kpi.icon size={15} /></span>
           </div>
         ))}
       </div>

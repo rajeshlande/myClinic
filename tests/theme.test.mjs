@@ -39,3 +39,19 @@ test('default accent is clinic teal and saved choices are respected', () => {
     assert.equal(readAccent(), 'teal');
   } finally { delete globalThis.localStorage; }
 });
+
+test('muted and faint text remain readable on the standard light surfaces', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const root = css.slice(0, css.indexOf(":root[data-theme='dark']"));
+  const token = (name) => {
+    const match = root.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})\\s*;`, 'i'));
+    assert.ok(match, `missing ${name}`);
+    return match[1];
+  };
+  for (const text of ['muted', 'faint']) for (const surface of ['surface', 'surface-2', 'surface-3']) {
+    const a = luminance(token(text));
+    const b = luminance(token(surface));
+    assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${text} on ${surface}`);
+  }
+});

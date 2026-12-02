@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { formatMoney } from '../lib/logic.mjs';
 
 /* Area + line chart, responsive via viewBox. */
-export function TrendChart({ series, height = 180, valueKey = 'collected', secondaryKey = 'billed', format = (v) => formatMoney(v, { compact: true }), palette = ['var(--brand-500)', 'var(--secondary)'] }) {
+export function TrendChart({ series, height = 180, valueKey = 'collected', secondaryKey = 'billed', format = (v) => formatMoney(v, { compact: true }), palette = ['var(--brand-500)', 'var(--chart-secondary)'] }) {
   const gid = useId().replace(/:/g, '');
   const w = 560;
   const pad = { top: 14, right: 8, bottom: 22, left: 8 };
