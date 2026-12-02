@@ -12,8 +12,7 @@ import { TrendChart, BarList, Donut, WeekStrip, Columns } from '../components/Ch
 import AppointmentForm from '../components/AppointmentForm.jsx';
 import TokenForm from '../components/TokenForm.jsx';
 import PatientForm from '../components/PatientForm.jsx';
-import ConsultationForm from '../components/ConsultationForm.jsx';
-import VisitNextSteps from '../components/VisitNextSteps.jsx';
+import { useStartConsultation } from '../lib/consultation-navigation.js';
 import {
   addDays, appointmentsForDate, categoryRevenue, currentMonth, formatMoney, formatTime, followUpDue, monthTotals, monthLabel, revenueSeries, relativeDay, statusMeta, today, doctorPerformance, footfallSeries, outstandingByPatient, shiftMonth, formatDate, queueBoard, tokenLabel, humanWait, averageWait,
 } from '../lib/logic.mjs';
@@ -24,9 +23,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const [apptOpen, setApptOpen] = useState(false);
   const [patientOpen, setPatientOpen] = useState(false);
-  const [consultFor, setConsultFor] = useState(null);
-  // Saving a note opens the next-step sheet: the visit is not over at the signature.
-  const [savedVisit, setSavedVisit] = useState(null);
+  const startConsultation = useStartConsultation();
   const [tokenOpen, setTokenOpen] = useState(false);
   const t = today();
   const month = currentMonth();
@@ -35,6 +32,7 @@ export default function Dashboard() {
   // the front desk sees its money. Both see today's diary.
   const role = store.role ?? 'owner';
   const canReadConsults = can(role, 'consultation:read');
+  const canWriteConsults = can(role, 'consultation:write');
   const canSeeMoney = can(role, 'clinic:reports:money');
 
   const totals = useMemo(() => monthTotals({
@@ -191,8 +189,8 @@ export default function Dashboard() {
                         <Badge tone={meta.tone}>{meta.label}</Badge>
                         <div className="appt-actions no-print">
                           {appt.status === 'booked' ? <Button size="sm" variant="subtle" icon={LogIn} onClick={() => setStatus(appt, 'checked-in', 'checked in')}>Check in</Button> : null}
-                          {appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => setConsultFor(appt)}>Start</Button> : null}
-                          {appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => setConsultFor(appt)}>Resume</Button> : null}
+                          {canWriteConsults && appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Start</Button> : null}
+                          {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Resume</Button> : null}
                         </div>
                       </div>
                     );
@@ -327,24 +325,7 @@ export default function Dashboard() {
       <TokenForm open={tokenOpen} onClose={() => setTokenOpen(false)} />
       <AppointmentForm open={apptOpen} onClose={() => setApptOpen(false)} onRegisterPatient={() => { setApptOpen(false); setPatientOpen(true); }} />
       <PatientForm open={patientOpen} onClose={() => setPatientOpen(false)} onCreated={(p) => { setPatientOpen(false); setApptOpen(true); navigate(`/app/patients/${p.id}`); }} />
-      {consultFor ? (
-        <ConsultationForm
-          open={Boolean(consultFor)} onClose={() => setConsultFor(null)}
-          appointment={consultFor} patient={patientOf(consultFor.patient_id)}
-          onSaved={(saved, raised) => {
-            setSavedVisit({ visit: saved, invoice: raised ?? null, tokenNo: consultFor?.token_no ?? null });
-            setConsultFor(null);
-          }}
-        />
-      ) : null}
 
-      <VisitNextSteps
-        open={Boolean(savedVisit)}
-        onClose={() => setSavedVisit(null)}
-        visit={savedVisit?.visit ?? null}
-        invoice={savedVisit?.invoice ?? null}
-        tokenNo={savedVisit?.tokenNo ?? null}
-      />
     </div>
   );
 }

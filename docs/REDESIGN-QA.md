@@ -33,3 +33,40 @@ Practical procedures and safety precautions are in [`REDESIGN-MANUAL-CHECKLIST.m
 5. Merge and deployment remain separate actions; this branch has not been merged or deployed by this QA pass.
 
 Unsupported marketing claims remain removed or qualified. They should only be restored with owner-provided evidence and applicable conditions.
+
+## Standalone consultation workspace
+
+The consultation editor now uses `/#/app/consultations/new` rather than a modal.
+The route requires `consultation:write`; navigation retains only patient and
+appointment IDs, rejects missing or mismatched records, and returns to the
+originating screen when possible. While this screen is open, changing branch
+view and signing out are disabled; return from the workspace first so the
+unsaved-changes guard can run. Unsaved notes are not persisted as drafts.
+
+Fictional demo-mode browser checks in `scripts/qa/consultation-workspace.mjs`
+cover all five entry points, return navigation, duplicate-name patient
+selection, patient changes, unsaved changes, validation and safety
+acknowledgements, keyboard save, appointment completion, Save & bill, role
+guards and scoped accessibility. Chromium 145 passed at 390px and 1440px.
+Firefox 146 passed the earlier full browser suite before the final UI permission
+and branch-lock additions; a final rerun passed through invalid-link checks but timed out at the
+front-desk route check. Linux WebKit 26 passed entry points, unsaved
+navigation and patient switching in an earlier run but did not complete its
+full suite. These headless browser checks are not actual Safari or human
+accessibility testing. Beforeunload prompt behavior was directly exercised in
+Chromium; headless Firefox may suppress native prompts.
+
+Run against a local, **unconfigured demo server only** (uses isolated browser
+contexts with fictional data): `MYCLINIC_QA_URL=http://localhost:4173
+MYCLINIC_PLAYWRIGHT=/absolute/path/to/playwright/index.mjs
+MYCLINIC_AXE_JS=/absolute/path/to/axe.min.js node
+scripts/qa/consultation-workspace.mjs`. The optional engine variable is
+`MYCLINIC_QA_ENGINE=chromium|firefox|webkit`; axe is optional. Do not point it
+at a real clinic or configured Supabase environment.
+
+Limitations: no live Supabase, real device/printer, clinician or screen-reader
+review was performed. The existing save sequence creates the consultation,
+then completes the appointment and optionally creates an invoice as separate
+operations. A failure after the first operation can leave a partially completed
+visit; reconcile the chart and invoice before retrying. This change does not
+make those pre-existing operations atomic.

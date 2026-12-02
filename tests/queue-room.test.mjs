@@ -204,15 +204,15 @@ test('each seat renders its own Consult and Done on its own appointment', () => 
   const q = code('src/pages/Queue.jsx');
   assert.match(q, /seat\.consultLabel/, 'Consult labels come from roomSeats()');
   assert.match(q, /seat\.doneLabel/, 'Done labels come from roomSeats()');
-  assert.match(q, /setConsultFor\(seat\.appt\)/, 'Consult opens this seat, not seats[0]');
+  assert.match(q, /startConsultation\(\{ appointment: seat\.appt \}\)/, 'Consult opens this seat, not seats[0]');
   assert.match(q, /markDone\(seat\.appt\)/, 'Done completes this seat, not seats[0]');
-  assert.doesNotMatch(q, /setConsultFor\(row\.seats\[0\]\)/, 'no shared Consult for the first seat only');
+  assert.doesNotMatch(q, /startConsultation\(\{ appointment: row\.seats\[0\] \}\)/, 'no shared Consult for the first seat only');
   assert.doesNotMatch(q, /row\.seats\.length > 1 \? `Done/, 'no token-naming rule left inline in JSX');
   // Both buttons live inside the seat map, not in a row beneath it.
   const mapAt = q.indexOf('row.seats.map((seat) => (');
   const callAt = q.indexOf('onClick={() => callIn(row)}');
   assert.ok(mapAt > -1 && callAt > mapAt, 'the seats map comes before the shared call-in button');
-  assert.ok(q.indexOf('setConsultFor(seat.appt)') > mapAt && q.indexOf('setConsultFor(seat.appt)') < callAt,
+  assert.ok(q.indexOf('startConsultation({ appointment: seat.appt })') > mapAt && q.indexOf('startConsultation({ appointment: seat.appt })') < callAt,
     'the per-seat Consult is inside the seats block');
 });
 

@@ -4,11 +4,11 @@ import {
   CheckCircle2, Clock, CreditCard, HandCoins, MessageSquare, PlayCircle, Ticket, Timer, UserPlus, Users, Volume2, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
+import { can } from '../lib/permissions.js';
 import { useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Kpi, Modal, Segmented } from '../components/ui.jsx';
 import TokenForm from '../components/TokenForm.jsx';
 import PatientForm from '../components/PatientForm.jsx';
-import ConsultationForm from '../components/ConsultationForm.jsx';
-import VisitNextSteps from '../components/VisitNextSteps.jsx';
+import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
 import { invoiceForVisit } from '../lib/visit-flow.mjs';
 import MessageSheet from '../components/MessageSheet.jsx';
@@ -27,8 +27,8 @@ export default function Queue() {
   const [date, setDate] = useState(today());
   const [tokenOpen, setTokenOpen] = useState(false);
   const [patientOpen, setPatientOpen] = useState(false);
-  const [consultFor, setConsultFor] = useState(null);
-  const [savedVisit, setSavedVisit] = useState(null);
+  const startConsultation = useStartConsultation();
+  const canWriteConsults = can(store.role ?? 'owner', 'consultation:write');
   const [payFor, setPayFor] = useState(null);
   const [msgFor, setMsgFor] = useState(null); // { patient, message }
   const [displayOpen, setDisplayOpen] = useState(false);
@@ -215,11 +215,11 @@ export default function Queue() {
                           <Badge tone={seat.tone}>{seat.label}</Badge>
                         </div>
                         <div className="row no-print" style={{ gap: 6, flexWrap: 'wrap' }}>
-                          <Button
+                          {canWriteConsults ? <Button
                             size="sm" variant={seat.primary ? 'primary' : 'subtle'} icon={PlayCircle}
                             aria-label={`Consult ${seat.token}`}
-                            onClick={() => setConsultFor(seat.appt)}
-                          >{seat.consultLabel}</Button>
+                            onClick={() => startConsultation({ appointment: seat.appt })}
+                          >{seat.consultLabel}</Button> : null}
                           <Button
                             size="sm" variant="subtle" icon={CheckCircle2}
                             aria-label={`Mark ${seat.token} done`}
@@ -318,7 +318,7 @@ export default function Queue() {
                               <AttendanceActions appt={appt} onArrived={markArrived}
                                 onArrivedLate={markArrivedLate} onNoShow={markNoShow} />
                               {appt.status === 'checked-in' ? <Button size="sm" variant="primary" onClick={() => callIn(row, appt)}>Call in</Button> : null}
-                              {appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => setConsultFor(appt)}>Consult</Button> : null}
+                              {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Consult</Button> : null}
                               {appt.status === 'completed' ? (billFor(appt)
                                 ? <Button size="sm" variant="ghost" icon={HandCoins} onClick={() => setPayFor(billFor(appt))}>Collect {formatMoney(invoiceBalance(billFor(appt)))}</Button>
                                 : <Button size="sm" variant="ghost" icon={CreditCard} onClick={() => setFeeFor(appt)}>Bill</Button>) : null}
@@ -397,24 +397,7 @@ export default function Queue() {
 
       <TokenForm open={tokenOpen} onClose={() => setTokenOpen(false)} defaults={{ doctor_id: doctorId !== 'all' ? doctorId : undefined }} />
       <PatientForm open={patientOpen} onClose={() => setPatientOpen(false)} onCreated={() => { setPatientOpen(false); setTokenOpen(true); }} />
-      {consultFor ? (
-        <ConsultationForm
-          open onClose={() => setConsultFor(null)}
-          appointment={consultFor} patient={patientOf(consultFor.patient_id)}
-          onSaved={(saved, raised) => {
-            setSavedVisit({ visit: saved, invoice: raised ?? null, tokenNo: consultFor?.token_no ?? null });
-            setConsultFor(null);
-          }}
-        />
-      ) : null}
 
-      <VisitNextSteps
-        open={Boolean(savedVisit)}
-        onClose={() => setSavedVisit(null)}
-        visit={savedVisit?.visit ?? null}
-        invoice={savedVisit?.invoice ?? null}
-        tokenNo={savedVisit?.tokenNo ?? null}
-      />
 
       <Modal open={Boolean(feeFor)} onClose={() => setFeeFor(null)} title="Raise the fee" sub={feeFor ? `${tokenLabel(feeFor.token_no)} · ${patientOf(feeFor.patient_id)?.full_name}` : ''}
         footer={<>

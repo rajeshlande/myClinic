@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { WifiOff } from 'lucide-react';
 import { createRoot } from 'react-dom/client';
-import { HashRouter } from 'react-router';
+import { createHashRouter, RouterProvider } from 'react-router';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/manrope';
 import './styles.css';
@@ -48,21 +48,24 @@ function Boot() {
   );
 }
 
+// A data-aware hash router supports blocking in-app navigation while an
+// unsaved consultation is open, without changing public or Pages URLs.
+const router = createHashRouter([{
+  path: '*',
+  element: (
+    <AuthProvider>
+      <PWAProvider>
+        <ToastProvider>
+          <ErrorBoundary><App /></ErrorBoundary>
+          <PWAWidgets />
+          <Boot />
+        </ToastProvider>
+      </PWAProvider>
+    </AuthProvider>
+  ),
+}]);
+
 createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <HashRouter>
-      <AuthProvider>
-        <PWAProvider>
-          <ToastProvider>
-            <ErrorBoundary>
-              <App />
-            </ErrorBoundary>
-            <PWAWidgets />
-            <Boot />
-          </ToastProvider>
-        </PWAProvider>
-      </AuthProvider>
-    </HashRouter>
-  </React.StrictMode>,
+  <React.StrictMode><RouterProvider router={router} /></React.StrictMode>,
 );
 

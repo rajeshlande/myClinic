@@ -2768,3 +2768,19 @@ button.slot:hover .slot-icon { opacity: 1; }
   .rx-document[data-rx-template='classic'] .rx-table th { border-bottom: 1px solid #80928d; }
   .rx-document[data-rx-template='classic'] .rx-table td { border-bottom: 1px solid #bac8c4; }
 }
+
+/* Consultation is a route, not a modal: allow the document to scroll naturally. */
+.consultation-workspace { max-width: 1160px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.consultation-workspace-head { display: flex; align-items: flex-start; gap: 12px; }
+.consultation-workspace-head h1 { margin: 0; font-size: 1.35rem; }
+.consultation-workspace-head p { margin: 3px 0 0; }
+.consultation-workspace-body { min-width: 0; gap: 14px; }
+.consultation-workspace-actions { position: sticky; bottom: 0; z-index: 10; display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 -5px 20px #0b292013; }
+.consultation-shortcut { margin-right: auto; }
+@media (max-width: 760px) {
+  .consultation-workspace-actions { bottom: 66px; }
+  .consultation-shortcut { display: none; }
+}
+@media (max-width: 420px) {
+  .consultation-workspace-actions > button { flex: 1 1 auto; }
+}

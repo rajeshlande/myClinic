@@ -93,7 +93,7 @@ test('the sidebar has a sign-out control, and only when there is a session', () 
   assert.match(foot, /<IconButton/, 'the desktop sidebar still has no sign-out control');
   assert.match(foot, /label="Sign out"/, 'the control needs an accessible name');
   assert.match(foot, /icon=\{LogOut\}/);
-  assert.match(foot, /disabled=\{signingOut\}/, 'the button must show it is working');
+  assert.match(foot, /disabled=\{signingOut \|\| consultationWorkspace\}/, 'the button must show it is working');
   // gated: a demo workspace has no session to end, so the control is absent, not dead
   assert.match(foot, /\{configured \? \(/, 'sign-out must be gated on a configured session');
   // the account row still opens Settings, and the two share a line

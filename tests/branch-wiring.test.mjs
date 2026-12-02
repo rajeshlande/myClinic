@@ -78,11 +78,12 @@ test('Branches and the assignment modal use the pure rules, not inline policies'
 
 test('an owner gets one sidebar/topbar switcher; a non-owner gets a static label', () => {
   assert.match(layout, /import BranchSwitcher from '\.\/BranchSwitcher\.jsx'/);
-  assert.match(layout, /<BranchSwitcher \/>/, 'the sidebar and drawer share one switcher');
-  assert.match(layout, /<BranchSwitcher compact \/>/, 'the desktop topbar carries the same control');
+  assert.match(layout, /<BranchSwitcher locked=\{consultationWorkspace\} \/>/, 'the sidebar and drawer share one switcher');
+  assert.match(layout, /<BranchSwitcher compact locked=\{consultationWorkspace\} \/>/, 'the desktop topbar carries the same control');
   assert.match(switcher, /store\.canSwitchBranches/);
   assert.match(switcher, /store\.branchOptions/);
   assert.match(switcher, /store\.setBranchScope/);
+  assert.match(switcher, /disabled=\{locked\}/);
   assert.match(switcher, /aria-label="Branch view"/);
   assert.match(switcher, /<select aria-label="Branch view"/);
   assert.match(switcher, /branch-static truncate/, 'a front desk has no selector');

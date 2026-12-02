@@ -4,13 +4,13 @@ import {
   CalendarDays, CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, LayoutGrid, List, LogIn, MessageSquare, Pencil, PlayCircle, RotateCcw, Search, UserX, X,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
+import { can } from '../lib/permissions.js';
 import {
   useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, IconButton, Modal,
   SearchInput, Segmented, Select, Tabs,
 } from '../components/ui.jsx';
 import AppointmentForm from '../components/AppointmentForm.jsx';
-import ConsultationForm from '../components/ConsultationForm.jsx';
-import VisitNextSteps from '../components/VisitNextSteps.jsx';
+import { useStartConsultation } from '../lib/consultation-navigation.js';
 import PatientForm from '../components/PatientForm.jsx';
 import { DayBoard, WeekGrid } from '../components/DayBoard.jsx';
 import MessageSheet from '../components/MessageSheet.jsx';
@@ -35,8 +35,8 @@ export default function Appointments() {
   const [formOpen, setFormOpen] = useState(params.get('new') === '1');
   const [editing, setEditing] = useState(null);
   const [patientOpen, setPatientOpen] = useState(false);
-  const [consultFor, setConsultFor] = useState(null);
-  const [savedVisit, setSavedVisit] = useState(null);
+  const startConsultation = useStartConsultation();
+  const canWriteConsults = can(store.role ?? 'owner', 'consultation:write');
   const [cancelFor, setCancelFor] = useState(null);
   const [lastCleared, setLastCleared] = useState(null);
 
@@ -231,7 +231,7 @@ export default function Appointments() {
           onNew={openNew}
           onEdit={(a) => { setEditing(a); setFormOpen(true); }}
           onStatus={setApptStatus}
-          onConsult={(a) => setConsultFor(a)}
+          onConsult={canWriteConsults ? (a) => startConsultation({ appointment: a }) : null}
           onCancel={(a) => setCancelFor(a)}
           onPatient={(id) => navigate(`/app/patients/${id}`)}
           onMessage={(a) => setMsgFor({
@@ -286,8 +286,8 @@ export default function Appointments() {
                           <IconButton icon={UserX} label="No-show" size={15} onClick={() => setApptStatus(appt, 'no-show', 'Marked as a no-show.')} />
                         </>
                       ) : null}
-                      {appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => setConsultFor(appt)}>Start</Button> : null}
-                      {appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => setConsultFor(appt)}>Resume</Button> : null}
+                      {canWriteConsults && appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Start</Button> : null}
+                      {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Resume</Button> : null}
                       {appt.status === 'completed' ? <Button size="sm" variant="subtle" onClick={() => navigate(`/app/patients/${appt.patient_id}`)}>Chart</Button> : null}
                       {['cancelled', 'no-show'].includes(appt.status) ? <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => undoStatus(appt)}>Undo</Button> : null}
                       <IconButton icon={MessageSquare} label="Send the appointment on WhatsApp" size={15} onClick={() => setMsgFor({
@@ -317,24 +317,7 @@ export default function Appointments() {
         onRegisterPatient={() => { setFormOpen(false); setPatientOpen(true); }}
       />
       <PatientForm open={patientOpen} onClose={() => setPatientOpen(false)} onCreated={(p) => { setEditing({ patient_id: p.id, scheduled_on: date }); setFormOpen(true); }} />
-      {consultFor ? (
-        <ConsultationForm
-          open onClose={() => setConsultFor(null)}
-          appointment={consultFor} patient={patientOf(consultFor.patient_id)}
-          onSaved={(saved, raised) => {
-            setSavedVisit({ visit: saved, invoice: raised ?? null, tokenNo: consultFor?.token_no ?? null });
-            setConsultFor(null);
-          }}
-        />
-      ) : null}
 
-      <VisitNextSteps
-        open={Boolean(savedVisit)}
-        onClose={() => setSavedVisit(null)}
-        visit={savedVisit?.visit ?? null}
-        invoice={savedVisit?.invoice ?? null}
-        tokenNo={savedVisit?.tokenNo ?? null}
-      />
 
       <MessageSheet
         open={Boolean(msgFor)}

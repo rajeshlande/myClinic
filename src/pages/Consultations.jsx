@@ -4,8 +4,7 @@ import { Activity, Plus, Stethoscope, MoreHorizontal, Printer, FileText, Clock a
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { Avatar, Badge, Button, Card, CardHead, EmptyState, SearchInput, Select, Segmented, Kpi } from '../components/ui.jsx';
-import ConsultationForm from '../components/ConsultationForm.jsx';
-import VisitNextSteps from '../components/VisitNextSteps.jsx';
+import { useStartConsultation } from '../lib/consultation-navigation.js';
 import {
   appointmentsForDate, currentMonth, formatDate, monthLabel, today, patientVisits, followUpDue,
 } from '../lib/logic.mjs';
@@ -24,10 +23,8 @@ export default function Consultations() {
   const [range, setRange] = useState('month');
   const [doctorId, setDoctorId] = useState('all');
   const [page, setPage] = useState(1);
-  const [formOpen, setFormOpen] = useState(false);
-  const [presetPatient, setPresetPatient] = useState(null);
+  const startConsultation = useStartConsultation();
   const [historyFor, setHistoryFor] = useState(null);
-  const [savedVisit, setSavedVisit] = useState(null);
 
   const from = range === 'today' ? today() : range === 'week' ? new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10) : `${currentMonth()}-01`;
 
@@ -58,8 +55,7 @@ export default function Consultations() {
 
   // Never silently fall back to store.patients[0] — require an explicit patient.
   function openForm(patient, appointment) {
-    setPresetPatient({ patient, appointment });
-    setFormOpen(true);
+    startConsultation({ patient, appointment });
   }
 
   function handlePrint(visit) {
@@ -203,28 +199,6 @@ export default function Consultations() {
           )}
         </div>
       </Card>
-
-      {formOpen ? (
-        <ConsultationForm
-          open onClose={() => setFormOpen(false)}
-          patient={presetPatient?.patient ?? null}
-          appointment={presetPatient?.appt ?? null}
-          onSaved={(saved, raised) => {
-            setFormOpen(false);
-            // One ending everywhere: the sheet offers the slip, the money and the
-            // return date, instead of jumping to the invoice and hiding the slip.
-            setSavedVisit({ visit: saved, invoice: raised ?? null, tokenNo: presetPatient?.appt?.token_no ?? null });
-          }}
-        />
-      ) : null}
-
-      <VisitNextSteps
-        open={Boolean(savedVisit)}
-        onClose={() => setSavedVisit(null)}
-        visit={savedVisit?.visit ?? null}
-        invoice={savedVisit?.invoice ?? null}
-        tokenNo={savedVisit?.tokenNo ?? null}
-      />
 
       {/* Patient-history preview drawer */}
       {historyFor ? (

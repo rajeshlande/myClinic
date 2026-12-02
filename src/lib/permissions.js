@@ -108,6 +108,7 @@ export function can(role, capability) {
  */
 export const ROUTE_CAPABILITY = {
   '/app/consultations': 'consultation:read',
+  '/app/consultations/new': 'consultation:write',
   '/app/follow-ups': 'consultation:read',
   '/app/reports': 'clinic:reports',
   '/app/billing': 'invoice:read',

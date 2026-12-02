@@ -10,8 +10,7 @@ import {
 } from '../components/ui.jsx';
 import PatientForm from '../components/PatientForm.jsx';
 import AppointmentForm from '../components/AppointmentForm.jsx';
-import ConsultationForm from '../components/ConsultationForm.jsx';
-import VisitNextSteps from '../components/VisitNextSteps.jsx';
+import { useStartConsultation } from '../lib/consultation-navigation.js';
 import InvoiceForm from '../components/InvoiceForm.jsx';
 import CollectPayment from '../components/CollectPayment.jsx';
 import {
@@ -27,10 +26,9 @@ export default function PatientDetail() {
   const [tab, setTab] = useState('overview');
   const [editOpen, setEditOpen] = useState(false);
   const [apptOpen, setApptOpen] = useState(false);
-  const [consultOpen, setConsultOpen] = useState(false);
+  const startConsultation = useStartConsultation();
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [payFor, setPayFor] = useState(null);
-  const [savedVisit, setSavedVisit] = useState(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   // What this member may see of the chart. The clinical half and the money half
@@ -89,7 +87,7 @@ export default function PatientDetail() {
         <Button size="sm" variant="ghost" icon={Printer} onClick={() => window.print()}>Print chart</Button>
         <Button size="sm" variant="subtle" icon={Pencil} onClick={() => setEditOpen(true)}>Edit</Button>
         {canWriteConsults ? (
-          <Button size="sm" variant="primary" icon={Stethoscope} onClick={() => setConsultOpen(true)}>New consultation</Button>
+          <Button size="sm" variant="primary" icon={Stethoscope} onClick={() => startConsultation({ patient, appointment: upcoming[0] ?? null })}>New consultation</Button>
         ) : null}
       </div>
 
@@ -244,7 +242,7 @@ export default function PatientDetail() {
                 </div>
               ) : (
                 <EmptyState icon={Stethoscope} title="No consultations yet" description="Start the first consultation — vitals, notes and prescription in one screen."
-                  action={<Button size="sm" variant="primary" icon={Stethoscope} onClick={() => setConsultOpen(true)}>Start consultation</Button>} />
+                  action={<Button size="sm" variant="primary" icon={Stethoscope} onClick={() => startConsultation({ patient, appointment: upcoming[0] ?? null })}>Start consultation</Button>} />
               )}
             </div>
           </Card>
@@ -429,23 +427,7 @@ export default function PatientDetail() {
 
       <PatientForm open={editOpen} onClose={() => setEditOpen(false)} patient={patient} />
       <AppointmentForm open={apptOpen} onClose={() => setApptOpen(false)} defaults={{ patient_id: patient.id }} />
-      <ConsultationForm
-        open={consultOpen}
-        onClose={() => setConsultOpen(false)}
-        patient={patient}
-        appointment={upcoming[0] ?? null}
-        onSaved={(saved, raised) => {
-          setConsultOpen(false);
-          setSavedVisit({ visit: saved, invoice: raised ?? null, tokenNo: upcoming[0]?.token_no ?? null });
-        }}
-      />
-      <VisitNextSteps
-        open={Boolean(savedVisit)}
-        onClose={() => setSavedVisit(null)}
-        visit={savedVisit?.visit ?? null}
-        invoice={savedVisit?.invoice ?? null}
-        tokenNo={savedVisit?.tokenNo ?? null}
-      />
+
       <InvoiceForm open={invoiceOpen} onClose={() => setInvoiceOpen(false)} patient={patient} />
       <CollectPayment
         invoice={payFor}

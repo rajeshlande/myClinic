@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
+import { useBlocker } from 'react-router';
 import {
-  HeartPulse, Languages, Pill, Plus, Stethoscope, Trash2, FileText, ShieldAlert, Save, History, X, AlertTriangle, Info, CheckCircle2, Sparkles,
+  ArrowLeft, HeartPulse, Languages, Pill, Plus, Stethoscope, Trash2, FileText, ShieldAlert, Save, History, X, AlertTriangle, Info, CheckCircle2, Sparkles,
 } from 'lucide-react';
 import MedicinePicker from './MedicinePicker.jsx';
 import {
@@ -8,7 +9,7 @@ import {
 } from '../lib/medicines.mjs';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
-import { useToast, Button, Field, Input, Select, Textarea, Modal, Badge, IconButton } from './ui.jsx';
+import { useToast, Button, Field, Input, Select, Textarea, Badge, IconButton } from './ui.jsx';
 import { addDays, ageLabel, formatDate, formatMoney, nextRxNumber, today, validateConsultation } from '../lib/logic.mjs';
 import {
   FREQUENCIES, FREQUENCY_SHORTHAND, PATTERN_PRESETS, RELATIONS, RX_LANGUAGES,
@@ -38,11 +39,12 @@ const VITAL_RANGE = {
 };
 
 
-export default function ConsultationForm({ open, onClose, appointment, patient, onSaved }) {
+export default function ConsultationForm({ onClose, appointment, patient, onSaved }) {
   const store = useStore();
   const toast = useToast();
   const formRef = useRef(null);
   const dirtyRef = useRef(false);
+  const savingRef = useRef(false);
 
   const initialDraft = () => ({
     complaint: appointment?.reason ?? '',
@@ -105,37 +107,45 @@ export default function ConsultationForm({ open, onClose, appointment, patient, 
     }),
   }));
 
-  // ---- unsaved-changes guard ----
+  // Protect both browser unload and in-app navigation (including browser Back).
+  // The router blocks navigation before the consultation component unmounts.
+  dirtyRef.current = JSON.stringify(initialDraft()) !== JSON.stringify(draft);
+  const blocker = useBlocker(() => dirtyRef.current || savingRef.current);
   useEffect(() => {
-    const prev = JSON.stringify(initialDraft());
-    const curr = JSON.stringify(draft);
-    dirtyRef.current = prev !== curr;
     const onBeforeUnload = (e) => {
-      if (dirtyRef.current) { e.preventDefault(); e.returnValue = ''; }
+      if (dirtyRef.current || savingRef.current) { e.preventDefault(); e.returnValue = ''; }
     };
-    document.addEventListener('beforeunload', onBeforeUnload);
-    return () => document.removeEventListener('beforeunload', onBeforeUnload);
-  }, [draft]);
-
-  // Cmd/Ctrl + Enter saves
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
   useEffect(() => {
-    if (!open || !formRef.current) return;
+    if (blocker.state !== 'blocked') return;
+    if (savingRef.current) {
+      window.alert('Please wait for the consultation to finish saving before leaving.');
+      blocker.reset();
+    } else if (window.confirm('You have unsaved consultation notes. Discard them?')) {
+      blocker.proceed();
+    } else {
+      blocker.reset();
+    }
+  }, [blocker]);
+
+  // Cmd/Ctrl + Enter saves from anywhere inside the consultation workspace.
+  useEffect(() => {
+    const node = formRef.current;
+    if (!node) return undefined;
     const onKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault();
         submit(false);
       }
     };
-    formRef.current?.addEventListener('keydown', onKey);
-    return () => formRef.current?.removeEventListener('keydown', onKey);
-  }, [open, draft]);
-
-  const requestClose = () => {
-    if (dirtyRef.current && !window.confirm('You have unsaved consultation notes. Discard them?')) return;
-    onClose();
-  };
+    node.addEventListener('keydown', onKey);
+    return () => node.removeEventListener('keydown', onKey);
+  }, [draft, activePatient, safety, acked]);
 
   async function submit(createInvoice = false) {
+    if (savingRef.current) return;
     if (!activePatient) { toast.error('Choose a patient first.'); return; }
     const found = validateConsultation({ ...draft, complaint: draft.complaint });
     // A pattern the slip cannot read is a pattern the chemist cannot follow: refuse
@@ -151,6 +161,7 @@ export default function ConsultationForm({ open, onClose, appointment, patient, 
       toast.error(`Review ${blockers.length} safety alert${blockers.length === 1 ? '' : 's'} before saving.`);
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       const vitals = Object.fromEntries(Object.entries(draft.vitals).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, Number(v)]));
@@ -212,10 +223,10 @@ export default function ConsultationForm({ open, onClose, appointment, patient, 
       // The caller gets both records: the chart shows the consultation, the
       // counter continues straight into collecting on the invoice it raised.
       onSaved?.(saved, raised);
-      onClose();
     } catch (e) {
       toast.error(e.message ?? 'Could not save the consultation.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -228,16 +239,20 @@ export default function ConsultationForm({ open, onClose, appointment, patient, 
       <Select
         value={patientQuery}
         onChange={(e) => {
-          setPatientQuery(e.target.value);
-          const picked = store.patients.find((p) => p.full_name === e.target.value || p.code === e.target.value);
-          if (picked) { setLocalPatient(picked); setDraft((d) => ({ ...d, rx_language: picked.preferred_language ?? 'en' })); }
+          const nextId = e.target.value;
+          if (nextId !== patientQuery && dirtyRef.current && !window.confirm('Changing patients will discard the unsaved consultation. Continue?')) return;
+          const picked = store.patients.find((p) => p.id === nextId) ?? null;
+          setPatientQuery(nextId);
+          setLocalPatient(picked);
+          setDraft({ ...initialDraft(), rx_language: picked?.preferred_language ?? 'en' });
+          setAcked({});
+          setErrors({});
         }}
-        style={{ minWidth: 260 }}
+        style={{ minWidth: 0 }}
       >
         <option value="">Choose a patient…</option>
-        {store.patients.map((p) => <option key={p.id} value={p.full_name}>{p.full_name} · {p.code}</option>)}
+        {store.patients.map((p) => <option key={p.id} value={p.id}>{p.full_name} · {p.code}</option>)}
       </Select>
-      {patientQuery && !store.patients.find((p) => p.full_name === patientQuery || p.code === patientQuery) ? <span className="err">Not found</span> : null}
     </Field>
   ) : null;
 
@@ -252,23 +267,16 @@ export default function ConsultationForm({ open, onClose, appointment, patient, 
   ) : null;
 
   return (
-    <Modal
-      open={open} onClose={requestClose} wide
-      title="Consultation notes"
-      sub={activePatient ? `${activePatient.full_name} · ${activePatient.code}` : 'Select a patient first'}
-      ref={formRef}
-      footer={<>
-        <kbd style={{ fontSize: 11, opacity: 0.6, marginRight: 8 }}>⌘/Ctrl + Enter to save</kbd>
-        <Button variant="ghost" onClick={requestClose} type="button">Cancel</Button>
-        <Button variant="subtle" onClick={() => submit(false)} loading={saving} disabled={!activePatient} type="button">
-          <Save size={14} /> Save notes
-        </Button>
-        {canBill ? (
-          <Button variant="primary" onClick={() => submit(true)} loading={saving} disabled={!activePatient} type="button" icon={Plus}>Save &amp; bill {formatMoney(fee)}</Button>
-        ) : null}
-      </>}
-    >
-      <div className="stack" ref={formRef}>
+    <div className="page consultation-workspace" ref={formRef}>
+      <header className="consultation-workspace-head">
+        <Button variant="ghost" icon={ArrowLeft} onClick={onClose} type="button">Back</Button>
+        <div>
+          <h1>Consultation notes</h1>
+          <p className="small muted">{activePatient ? `${activePatient.full_name} · ${activePatient.code}` : 'Select a patient first'}</p>
+        </div>
+      </header>
+      <div className="consultation-workspace-body card pad stack">
+      <div className="stack">
         {patientSelector}
 
         {activePatient ? (
@@ -437,6 +445,7 @@ export default function ConsultationForm({ open, onClose, appointment, patient, 
             <span className="spacer" />
             <span className="row tiny muted" style={{ gap: 5 }}><Languages size={12} /> Instructions in</span>
             <Select
+              aria-label="Prescription instruction language"
               value={draft.rx_language}
               onChange={(e) => setDraft((d) => ({ ...d, rx_language: e.target.value }))}
               style={{ width: 'auto', minWidth: 130 }}
@@ -603,7 +612,7 @@ export default function ConsultationForm({ open, onClose, appointment, patient, 
                     ) : (
                       <p className="tiny faint" style={{ marginTop: 4 }}>Morning–afternoon–night. Leave blank to use the words.</p>
                     )}
-                    <Select value={rx.frequency} onChange={setDrug(i, 'frequency')} style={{ marginTop: 6 }}>
+                    <Select aria-label={`Frequency for drug ${i + 1}`} value={rx.frequency} onChange={setDrug(i, 'frequency')} style={{ marginTop: 6 }}>
                       {FREQUENCIES.map((f) => (
                         <option key={f.value} value={f.value}>
                           {f.value}{FREQUENCY_SHORTHAND[f.key] ? ` (${FREQUENCY_SHORTHAND[f.key]})` : ''}
@@ -677,6 +686,17 @@ export default function ConsultationForm({ open, onClose, appointment, patient, 
 
         <p className="tiny faint"><Stethoscope size={11} /> Saved to this patient’s chart. The printed slip shows these directions in {RX_LANGUAGES.find((l) => l.code === draft.rx_language)?.native} — medicine names stay in English for the chemist.</p>
       </div>
-    </Modal>
+      </div>
+      <div className="consultation-workspace-actions">
+        <span className="tiny muted consultation-shortcut">⌘/Ctrl + Enter to save</span>
+        <Button variant="ghost" onClick={onClose} disabled={saving} type="button">Cancel</Button>
+        <Button variant="subtle" onClick={() => submit(false)} loading={saving} disabled={!activePatient} type="button">
+          <Save size={14} /> Save notes
+        </Button>
+        {canBill ? (
+          <Button variant="primary" onClick={() => submit(true)} loading={saving} disabled={!activePatient} type="button" icon={Plus}>Save &amp; bill {formatMoney(fee)}</Button>
+        ) : null}
+      </div>
+    </div>
   );
 }

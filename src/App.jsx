@@ -19,6 +19,7 @@ import Appointments from './pages/Appointments.jsx';
 import Patients from './pages/Patients.jsx';
 import PatientDetail from './pages/PatientDetail.jsx';
 import Consultations from './pages/Consultations.jsx';
+import ConsultationWorkspace from './pages/ConsultationWorkspace.jsx';
 import Billing from './pages/Billing.jsx';
 import FollowUps from './pages/FollowUps.jsx';
 import DayClose from './pages/DayClose.jsx';
@@ -121,6 +122,7 @@ function ClinicApp() {
           <Route path="patients" element={<Patients />} />
           <Route path="patients/:id" element={<PatientDetail />} />
           <Route path="consultations" element={<RequireCapability capability="consultation:read"><Consultations /></RequireCapability>} />
+          <Route path="consultations/new" element={<RequireCapability capability="consultation:write"><ConsultationWorkspace /></RequireCapability>} />
           <Route path="billing" element={<RequireCapability capability="invoice:read"><Billing /></RequireCapability>} />
           <Route path="day-close" element={<RequireCapability capability="day:close"><DayClose /></RequireCapability>} />
           <Route path="follow-ups" element={<RequireCapability capability="consultation:read"><FollowUps /></RequireCapability>} />
