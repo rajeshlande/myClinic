@@ -6,7 +6,8 @@ import { Badge, Button, Card, EmptyState } from '../components/ui.jsx';
 import { ageLabel, formatDate } from '../lib/logic.mjs';
 import { RX_LANGUAGES, dosePattern, patientInstruction, quantityToDispense, rxSheet, fontStackFor } from '../lib/rx-language.js';
 import { DocumentHeader } from '../components/Branding.jsx';
-import { logoOnDocuments } from '../lib/branding.mjs';
+import { logoFor, logoOnDocuments } from '../lib/branding.mjs';
+import { safeColor } from '../lib/token-slip.mjs';
 import { prescriptionMessage } from '../lib/messages.mjs';
 import { paginateRows, pageOffsets } from '../lib/paginate.mjs';
 import { supportsPrintPageNumbers } from '../lib/print-support.js';
@@ -43,6 +44,7 @@ export default function PrescriptionView() {
   const pages = useMemo(() => paginateRows(visit?.prescription ?? []), [visit?.prescription]);
   const offsets = useMemo(() => pageOffsets(pages), [pages]);
   const clinicLine = [clinic?.phone, clinic?.email].filter(Boolean).join(' · ');
+  const documentLogo = logoOnDocuments(clinic) ? (logoFor(clinic, 'wide') ?? logoFor(clinic, 'square')) : null;
 
   if (!visit) {
     return <div className="page"><Card><div className="card-body"><EmptyState icon={Stethoscope} title="Prescription not found" action={<Button variant="primary" onClick={() => navigate('/app/consultations')}>Back</Button>} /></div></Card></div>;
@@ -66,7 +68,7 @@ export default function PrescriptionView() {
   });
 
   return (
-    <div className={`doc-page rx-document ${printSupported ? '' : 'rx-print-unsupported'}`}>
+    <div className={`doc-page rx-document ${printSupported ? '' : 'rx-print-unsupported'}`} style={{ '--rx-pad-accent': safeColor(clinic.brand_color) }}>
       <div className="no-print" style={{ maxWidth: '210mm', margin: '0 auto 14px' }}>
         <div className="row wrap" style={{ gap: 8 }}>
           <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => navigate(`/app/patients/${visit.patient_id}`)}>Patient chart</Button>
@@ -120,23 +122,45 @@ export default function PrescriptionView() {
             aria-label={`Prescription section ${pageIndex + 1} of ${pages.length}`}
           >
             {isFirstPage ? (
-              <DocumentHeader
-                clinic={clinic}
-                showGstin={false}
-                logo={logoOnDocuments(clinic)}
-                accent={clinic.brand_color}
-                right={(
-                  <div className="doc-title-block">
-                    <div className="doc-kind">Prescription</div>
-                    {visit.rx_number ? <div className="doc-number mono">{visit.rx_number}</div> : null}
-                    <div className="doc-number">{doctor?.full_name ?? 'Consulting doctor'}</div>
-                    <div className="doc-date">
-                      {[doctor?.qualification, doctor?.specialty].filter(Boolean).join(' · ')}
-                      {doctor?.registration_no ? <><br />Reg. {doctor.registration_no}</> : null}
-                    </div>
+              <>
+                <div className="rx-screen-letterhead">
+                  <DocumentHeader
+                    clinic={clinic}
+                    showGstin={false}
+                    logo={logoOnDocuments(clinic)}
+                    accent={clinic.brand_color}
+                    right={(
+                      <div className="doc-title-block">
+                        <div className="doc-kind">Prescription</div>
+                        {visit.rx_number ? <div className="doc-number mono">{visit.rx_number}</div> : null}
+                        <div className="doc-number">{doctor?.full_name ?? 'Consulting doctor'}</div>
+                        <div className="doc-date">
+                          {[doctor?.qualification, doctor?.specialty].filter(Boolean).join(' · ')}
+                          {doctor?.registration_no ? <><br />Reg. {doctor.registration_no}</> : null}
+                        </div>
+                      </div>
+                    )}
+                  />
+                </div>
+                {/* Print-only pad letterhead: retain every identity field and the
+                    clinic's document-logo preference; never invent clinic hours. */}
+                <header className="rx-pad-letterhead">
+                  <div className="rx-pad-doctor">
+                    <div className="rx-pad-doctor-name">{doctor?.full_name ?? 'Consulting doctor'}</div>
+                    {doctor?.qualification ? <div>{doctor.qualification}</div> : null}
+                    {doctor?.specialty ? <div>{doctor.specialty}</div> : null}
+                    {doctor?.registration_no ? <div>Reg. {doctor.registration_no}</div> : null}
+                    <div className="rx-pad-reference">Prescription{visit.rx_number ? ` · ${visit.rx_number}` : ''}</div>
                   </div>
-                )}
-              />
+                  <div className="rx-pad-clinic">
+                    {documentLogo ? <img className="rx-pad-logo" src={documentLogo} alt={clinic?.name ? `${clinic.name} logo` : 'Clinic logo'} /> : null}
+                    <div className="rx-pad-clinic-name">{clinic?.name ?? 'Clinic'}</div>
+                    {clinic?.tagline ? <div>{clinic.tagline}</div> : null}
+                    {clinic?.address ? <div>{clinic.address}</div> : null}
+                    {clinicLine ? <div>{clinicLine}</div> : null}
+                  </div>
+                </header>
+              </>
             ) : (
               /* Screen continuation section. Print has its own repeated physical-page identity. */
               <div className="page-cont">

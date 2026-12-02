@@ -46,3 +46,25 @@ test('prescription print uses physical counters, repeating identity and a safe u
   assert.match(view, /Prescription section/);
   assert.doesNotMatch(view, /Page \{pageIndex \+ 1\} of \{pages\.length\}/);
 });
+
+
+test('prescription pad styling preserves document identity, clinical content and logo preference', async () => {
+  const [css, view] = await Promise.all([
+    readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
+    readFile(new URL('../src/pages/PrescriptionView.jsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(view, /logoOnDocuments\(clinic\).*logoFor\(clinic, 'wide'\).*logoFor\(clinic, 'square'\)/);
+  assert.match(view, /safeColor\(clinic.brand_color\)/);
+  assert.match(view, /rx-pad-letterhead/);
+  assert.match(view, /rx\.notes/);
+  assert.match(view, /rx\.schedule === 'H1'/);
+  assert.match(view, /patientInstruction\(rx, lang\)/);
+  assert.match(view, /patientInstruction\(rx, 'en'\)/);
+  assert.match(view, /visit\.complaint/);
+  assert.match(view, /visit\.diagnoses/);
+  assert.match(view, /visit\.investigations/);
+  assert.match(view, /visit\.follow_up_on/);
+  assert.doesNotMatch(view, /Mon–Sat: 9:00 am/);
+  assert.match(css, /\.rx-pad-letterhead\s*\{\s*display: none/);
+  assert.match(css, /html:has\(\.rx-document\)\s*\{\s*background: #fff !important/);
+});

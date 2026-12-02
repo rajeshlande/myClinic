@@ -35,6 +35,18 @@ for case in manifest:
         for marker in ['END-COMPLAINT', 'END-ADVICE']:
             if marker not in ''.join(text.split()):
                 errors.append((case['file'], 'missing text', marker))
+        for marker in case.get('markers', []):
+            if marker not in ''.join(text.split()):
+                errors.append((case['file'], 'missing long-header marker', marker))
+        if case.get('detailed'):
+            for marker in ['QA-ALLERGY', 'QA-DIAGNOSIS', 'QA-TEST', 'QA-NOTE',
+                           'SCHEDULE H1', '1 tablet', '10 tablets', '25 Dec 2026']:
+                if marker not in text:
+                    errors.append((case['file'], 'missing clinical detail', marker))
+            pix = document[-1].get_pixmap(alpha=False)
+            offset = ((pix.height - 50) * pix.width + pix.width // 2) * 3
+            if any(value < 250 for value in pix.samples[offset:offset + 3]):
+                errors.append((case['file'], 'paper backdrop is not white'))
         if case.get('extreme'):
             for token, expected_count in [('ComplaintWord', 180), ('AdviceWord', 600), ('NoteWord', 650)]:
                 if text.count(token) != expected_count:

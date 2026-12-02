@@ -2694,3 +2694,34 @@ button.slot:hover .slot-icon { opacity: 1; }
     .invoice-sheet, .invoice-sheet * { font-family: Arial, Helvetica, sans-serif !important; }
   }
 }
+
+/* Prescription-pad PDF styling adapted from the supplied reference. Screen
+   sections and physical-page identity/numbering remain independently managed. */
+.rx-pad-letterhead { display: none; }
+@media print {
+  html:has(.rx-document) { background: #fff !important; }
+  .rx-document .rx-screen-letterhead { display: none; }
+  .rx-document .rx-pad-letterhead {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    gap: 7mm; padding: 4mm 0 3mm;
+    border-top: 5mm solid var(--rx-pad-accent, #0f766e);
+    border-bottom: 2px solid var(--rx-pad-accent, #0f766e);
+    color: #334155; font-size: 8.3pt; line-height: 1.4;
+    break-inside: avoid; page-break-inside: avoid;
+    break-after: avoid; page-break-after: avoid;
+  }
+  .rx-document .rx-pad-doctor, .rx-document .rx-pad-clinic {
+    flex: 1 1 0; min-width: 0; overflow-wrap: anywhere;
+  }
+  .rx-document .rx-pad-doctor-name { color: var(--rx-pad-accent, #0f766e); font-size: 15pt; font-weight: 700; line-height: 1.2; }
+  .rx-document .rx-pad-reference { color: #475569; margin-top: 2mm; font-weight: 600; }
+  .rx-document .rx-pad-clinic { text-align: right; }
+  .rx-document .rx-pad-clinic-name { color: var(--rx-pad-accent, #0f766e); font-size: 12pt; font-weight: 700; line-height: 1.2; }
+  .rx-document .rx-pad-logo { float: right; max-width: 26mm !important; max-height: 9mm !important; width: auto; height: auto; margin: 0 0 1mm 2mm; object-fit: contain; }
+  .rx-document .rx-patient { margin: 4mm 0 2mm; gap: 2mm 5mm; }
+  .rx-document .rx-patient > div { border-bottom: 1px solid #cbd5e1; padding-bottom: 1mm; overflow-wrap: anywhere; }
+  .rx-document .rx-table td { border-bottom: 1px solid #dce4ea; }
+  .rx-document .rx-head-row { border-color: var(--rx-pad-accent, #0f766e); }
+  .rx-document .rx-symbol { color: var(--rx-pad-accent, #0f766e); font-family: Georgia, serif; font-size: 22pt; }
+  .rx-document .page-foot { border-top-color: var(--rx-pad-accent, #0f766e); }
+}

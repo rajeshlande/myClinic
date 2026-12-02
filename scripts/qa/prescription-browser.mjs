@@ -19,6 +19,9 @@ await first.goto(`${base.origin}/#/app/dashboard`, { waitUntil: 'networkidle' })
 const seed = await first.evaluate(() => JSON.parse(localStorage.getItem('myclinic.demo.v1')));
 await setup.close();
 assert.equal(seed?.mode, 'demo', 'Start an unconfigured demo server; never use live clinic data.');
+seed.clinic.logo_square_url = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="purple"/></svg>')}`;
+seed.clinic.logo_on_documents = false;
+seed.clinic.brand_color = '#6840b4';
 const sample = structuredClone(seed.consultations[0]);
 sample.id = 'browser-qa-rx';
 sample.rx_number = 'QA-BROWSER-RX';
@@ -49,11 +52,15 @@ for (const [name, engine] of Object.entries({ chromium, firefox, webkit })) {
       assert.equal(enabled, name === 'chromium', `${name}: changed support requires physical PDF review`);
       assert.equal(await page.locator('.rx-sheet').count(), 2);
       assert.equal(await page.locator('.rx-table tbody tr').count(), 9);
+      assert.equal(await page.locator('.rx-pad-letterhead').isVisible(), false);
+      assert.equal(await page.locator('.rx-pad-logo').count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false);
       if (!enabled) assert.match(await page.getByRole('alert').first().innerText(), /desktop Chrome or Edge/);
       await page.emulateMedia({ media: 'print' });
       assert.equal(await page.locator('.rx-print-flow').isVisible(), enabled);
       assert.equal(await page.locator('.rx-print-unavailable').isVisible(), !enabled);
+      assert.equal(await page.locator('.rx-pad-letterhead').isVisible(), enabled);
+      if (enabled) assert.equal(await page.locator('.rx-pad-letterhead').evaluate((el) => getComputedStyle(el).borderTopColor), 'rgb(104, 64, 180)');
       assert.deepEqual(pageErrors, []);
       console.log(`${name} ${browser.version()} · ${theme} · ${width}px · print ${enabled ? 'enabled' : 'warning'} · PASS`);
       await context.close();

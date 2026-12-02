@@ -44,6 +44,7 @@ for (const logo of ['none', 'square', 'wide']) {
   s.clinic.logo_on_documents = true;
   const person = s.patients.find((p) => p.id === s.consultations[0].patient_id);
   assert.ok(person.code);
+  person.allergies = 'Fictional Allergy QA-ALLERGY';
   for (const count of [0, 1, 9, 25]) {
     const c = structuredClone(s.consultations[0]);
     c.id = `test-${count}`;
@@ -54,6 +55,11 @@ for (const logo of ['none', 'square', 'wide']) {
             15,
           ) + 'END-COMPLAINT'
         : 'Fictional complaint END-COMPLAINT';
+    if (count === 1) {
+      c.diagnoses = ['Fictional diagnosis QA-DIAGNOSIS'];
+      c.investigations = ['Fictional investigation QA-TEST'];
+      c.follow_up_on = '2026-12-25';
+    }
     c.advice =
       count === 25
         ? 'Fictional advice text for layout testing with deliberately longer sentences. '.repeat(
@@ -71,10 +77,13 @@ for (const logo of ['none', 'square', 'wide']) {
       frequency: 'Twice a day',
       duration: '5 days',
       instructions: 'After food',
+      schedule: count === 1 ? 'H1' : undefined,
       notes:
         count === 25
           ? 'Fictional note for print layout and wrapping checks.'
-          : '',
+          : count === 1
+            ? 'Fictional medicine note QA-NOTE'
+            : '',
     }));
     s.consultations.unshift(c);
   }
@@ -97,6 +106,11 @@ for (const logo of ['none', 'square', 'wide']) {
       true,
     );
     assert.equal(await p.locator('.rx-table tbody tr').count(), count);
+    assert.equal(await p.locator('.rx-pad-letterhead').isVisible(), false);
+    assert.equal(
+      await p.locator('.rx-pad-logo').count(),
+      logo === 'none' ? 0 : 1,
+    );
     assert.ok(
       await p
         .getByText('Screen sections may differ from printed pages.', {
@@ -111,6 +125,8 @@ for (const logo of ['none', 'square', 'wide']) {
       await p.locator(`.lang-chip[lang="${lang}"]`).click();
       await p.emulateMedia({ media: 'print' });
       await p.evaluate(() => document.fonts.ready);
+      assert.equal(await p.locator('.rx-pad-letterhead').isVisible(), true);
+      assert.equal(await p.locator('.rx-screen-letterhead').isVisible(), false);
       const file = `${logo}-${count}-${lang}.pdf`;
       await p.pdf({
         path: `${out}/${file}`,
@@ -125,6 +141,7 @@ for (const logo of ['none', 'square', 'wide']) {
         patient: person.full_name,
         code: person.code,
         rx: `TEST-${count}`,
+        detailed: count === 1,
       });
     }
   }
@@ -182,6 +199,89 @@ manifest.push({
   rx: 'TEST-EXTREME',
 });
 await extremeContext.close();
+// Exercise a long but plausible branded pad header without real patient data.
+const headerSeed = structuredClone(seed);
+const headerVisit = structuredClone(headerSeed.consultations[0]);
+headerVisit.id = 'test-pad-header';
+headerVisit.rx_number = 'TEST-PAD-HEADER';
+headerVisit.complaint = 'Fictional complaint END-COMPLAINT';
+headerVisit.advice = 'Fictional advice END-ADVICE';
+headerVisit.prescription = [
+  {
+    drug: 'Fictional medicine 01',
+    dose: '1 tablet',
+    frequency: 'Twice a day',
+    duration: '5 days',
+    instructions: 'After food',
+  },
+];
+headerSeed.consultations.unshift(headerVisit);
+headerSeed.clinic.name =
+  'Fictional Clinic Multispecialty Family Health and Wellness Centre QA-CLINIC-END';
+headerSeed.clinic.address =
+  'Fictional street address and regional building information for layout testing QA-ADDRESS-END';
+headerSeed.clinic.logo_wide_url = svg(true);
+headerSeed.clinic.logo_on_documents = true;
+const headerDoctor = headerSeed.staff.find(
+  (staff) => staff.id === headerVisit.doctor_id,
+);
+assert.ok(headerDoctor);
+headerDoctor.full_name =
+  'Dr. Fictional Medical Practitioner Extended Name QA-DOCTOR-END';
+const headerPerson = headerSeed.patients.find(
+  (patient) => patient.id === headerVisit.patient_id,
+);
+const headerContext = await b.newContext({
+  viewport: { width: 390, height: 844 },
+  colorScheme: 'dark',
+});
+await headerContext.addInitScript((v) => {
+  localStorage.setItem('myclinic.demo.v1', JSON.stringify(v));
+  localStorage.setItem('myclinic.theme', 'dark');
+}, headerSeed);
+const headerPage = await headerContext.newPage();
+await headerPage.goto(`${base.origin}/#/prescription/test-pad-header`, {
+  waitUntil: 'networkidle',
+});
+await headerPage.locator('.rx-sheet').first().waitFor();
+await headerPage.emulateMedia({ media: 'print' });
+await headerPage.evaluate(() => document.fonts.ready);
+const positions = await headerPage
+  .locator('.rx-pad-letterhead')
+  .evaluate((element) => {
+    const box = (node) => {
+      const r = node.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    };
+    return {
+      header: box(element),
+      doctor: box(element.querySelector('.rx-pad-doctor')),
+      clinic: box(element.querySelector('.rx-pad-clinic')),
+    };
+  });
+assert.ok(
+  positions.doctor.right <= positions.clinic.left,
+  'doctor and clinic blocks overlap',
+);
+assert.ok(
+  positions.doctor.bottom <= positions.header.bottom &&
+    positions.clinic.bottom <= positions.header.bottom,
+  'header content escapes header',
+);
+await headerPage.pdf({
+  path: `${out}/pad-long-header.pdf`,
+  format: 'A4',
+  printBackground: true,
+});
+manifest.push({
+  file: 'pad-long-header.pdf',
+  count: 1,
+  patient: headerPerson.full_name,
+  code: headerPerson.code,
+  rx: 'TEST-PAD-HEADER',
+  markers: ['QA-DOCTOR-END', 'QA-ADDRESS-END', 'QA-CLINIC-END'],
+});
+await headerContext.close();
 const unsupported = await b.newContext({
   viewport: { width: 390, height: 844 },
 });
