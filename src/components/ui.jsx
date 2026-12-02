@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useInsertionEffect, useMemo, useRef, useState } from 'react';
+import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useInsertionEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, Info, X } from 'lucide-react';
 import { initials } from '../lib/logic.mjs';
 
@@ -58,11 +58,23 @@ export function Avatar({ name, size = '', tone }) {
 }
 
 export function Field({ label, htmlFor, error, hint, children, className = '' }) {
+  const fieldId = useId();
+  // Associate the common single-control field automatically. Composite fields
+  // retain their own labels/ARIA instead of guessing which child to target.
+  const simple = isValidElement(children) && [Input, Select, Textarea, 'input', 'select', 'textarea'].includes(children.type);
+  const inputId = simple ? (children.props.id ?? htmlFor ?? fieldId) : htmlFor;
+  const messageId = `${fieldId}-message`;
+  const describedBy = simple ? [children.props['aria-describedby'], error || hint ? messageId : null].filter(Boolean).join(' ') || undefined : undefined;
+  const control = simple ? cloneElement(children, {
+    id: inputId,
+    'aria-describedby': describedBy,
+    'aria-invalid': error ? true : children.props['aria-invalid'],
+  }) : children;
   return (
     <div className={`field ${className}`}>
-      {label ? <label htmlFor={htmlFor}>{label}</label> : null}
-      {children}
-      {error ? <span className="err">{error}</span> : hint ? <span className="hint">{hint}</span> : null}
+      {label ? <label htmlFor={inputId}>{label}</label> : null}
+      {control}
+      {error ? <span id={messageId} className="err">{error}</span> : hint ? <span id={messageId} className="hint">{hint}</span> : null}
     </div>
   );
 }

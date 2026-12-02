@@ -218,7 +218,7 @@ export default function DayClose() {
                     </thead>
                     <tbody>
                       {money.rows.map((row) => (
-                        <tr key={row.method} style={{ opacity: row.count ? 1 : 0.45 }}>
+                        <tr key={row.method}>
                           <td><strong className="small">{row.label}</strong></td>
                           <td className="num mono small">{row.count}</td>
                           <td className="num mono small">{amount(row.amount)}</td>

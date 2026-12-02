@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, Ticket, UserPlus } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useToast, Avatar, Badge, Button, Field, Input, Modal, Select, Textarea, Segmented } from './ui.jsx';
@@ -27,6 +27,7 @@ function hhmm(now = new Date()) {
 export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
   const store = useStore();
   const toast = useToast();
+  const patientSearchId = useId();
   // A click can come from a board a few seconds old, or from a second desk: the
   // one-token-per-day decision is re-taken from the freshest store at click time.
   const storeRef = useRef(store);
@@ -199,7 +200,7 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
           />
         ) : (
           <div className="stack">
-            <Field label="Patient *">
+            <Field label="Patient *" htmlFor={patient ? undefined : patientSearchId}>
               {patient ? (
                 <div className="appt" style={{ background: 'var(--surface-2)' }}>
                   <Avatar name={patient.full_name} />
@@ -212,7 +213,7 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
                 </div>
               ) : (
                 <>
-                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Phone number, name or patient ID" autoFocus />
+                  <Input id={patientSearchId} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Phone number, name or patient ID" autoFocus />
                   <div className="stack" style={{ gap: 2, maxHeight: 190, overflowY: 'auto', marginTop: 4 }}>
                     {matches.map((p) => (
                       <button key={p.id} type="button" className="list-item" onClick={() => setPatientId(p.id)}>
@@ -256,7 +257,7 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
                 </Select>
               </Field>
               <Field label="Priority" hint="Urgent tokens are still numbered in order" className="span-2">
-                <Segmented value={priority} onChange={setPriority} options={[{ value: 'normal', label: 'Normal' }, { value: 'urgent', label: 'Urgent / senior citizen' }]} />
+                <Segmented value={priority} onChange={setPriority} ariaLabel="Priority" options={[{ value: 'normal', label: 'Normal' }, { value: 'urgent', label: 'Urgent / senior citizen' }]} />
               </Field>
               <Field label="Reason (optional)" className="span-2">
                 <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Fever since 2 days · BP review · report follow-up" />
