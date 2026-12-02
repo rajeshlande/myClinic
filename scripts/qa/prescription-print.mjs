@@ -15,6 +15,8 @@ if (
   base.protocol !== 'http:'
 )
   throw new Error('Use an unconfigured demo server on loopback only.');
+const template = process.env.MYCLINIC_QA_TEMPLATE || 'pad';
+assert.ok(['pad', 'clean', 'classic'].includes(template), 'Unknown template');
 const out =
   process.env.MYCLINIC_QA_OUTPUT ||
   path.join(os.tmpdir(), 'myclinic-prescription-print-qa');
@@ -89,8 +91,11 @@ for (const logo of ['none', 'square', 'wide']) {
   }
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.addInitScript(
-    (v) => localStorage.setItem('myclinic.demo.v1', JSON.stringify(v)),
-    s,
+    ([v, chosen]) => {
+      localStorage.setItem('myclinic.demo.v1', JSON.stringify(v));
+      localStorage.setItem('myclinic.prescription-template', chosen);
+    },
+    [s, template],
   );
   const p = await ctx.newPage();
   let errors = [];
@@ -106,6 +111,16 @@ for (const logo of ['none', 'square', 'wide']) {
       true,
     );
     assert.equal(await p.locator('.rx-table tbody tr').count(), count);
+    assert.equal(
+      await p.locator('.rx-document').getAttribute('data-rx-template'),
+      template,
+    );
+    assert.equal(
+      await p
+        .locator(`input[name="prescription-template"][value="${template}"]`)
+        .isChecked(),
+      true,
+    );
     assert.equal(await p.locator('.rx-pad-letterhead').isVisible(), false);
     assert.equal(
       await p.locator('.rx-pad-logo').count(),
@@ -175,14 +190,21 @@ const extremeContext = await b.newContext({
   viewport: { width: 1440, height: 900 },
 });
 await extremeContext.addInitScript(
-  (v) => localStorage.setItem('myclinic.demo.v1', JSON.stringify(v)),
-  extremeSeed,
+  ([v, chosen]) => {
+    localStorage.setItem('myclinic.demo.v1', JSON.stringify(v));
+    localStorage.setItem('myclinic.prescription-template', chosen);
+  },
+  [extremeSeed, template],
 );
 const extremePage = await extremeContext.newPage();
 await extremePage.goto(`${base.origin}/#/prescription/test-extreme`, {
   waitUntil: 'networkidle',
 });
 await extremePage.locator('.rx-sheet').waitFor();
+assert.equal(
+  await extremePage.locator('.rx-document').getAttribute('data-rx-template'),
+  template,
+);
 await extremePage.emulateMedia({ media: 'print' });
 await extremePage.evaluate(() => document.fonts.ready);
 await extremePage.pdf({
@@ -235,15 +257,23 @@ const headerContext = await b.newContext({
   viewport: { width: 390, height: 844 },
   colorScheme: 'dark',
 });
-await headerContext.addInitScript((v) => {
-  localStorage.setItem('myclinic.demo.v1', JSON.stringify(v));
-  localStorage.setItem('myclinic.theme', 'dark');
-}, headerSeed);
+await headerContext.addInitScript(
+  ([v, chosen]) => {
+    localStorage.setItem('myclinic.demo.v1', JSON.stringify(v));
+    localStorage.setItem('myclinic.theme', 'dark');
+    localStorage.setItem('myclinic.prescription-template', chosen);
+  },
+  [headerSeed, template],
+);
 const headerPage = await headerContext.newPage();
 await headerPage.goto(`${base.origin}/#/prescription/test-pad-header`, {
   waitUntil: 'networkidle',
 });
 await headerPage.locator('.rx-sheet').first().waitFor();
+assert.equal(
+  await headerPage.locator('.rx-document').getAttribute('data-rx-template'),
+  template,
+);
 await headerPage.emulateMedia({ media: 'print' });
 await headerPage.evaluate(() => document.fonts.ready);
 const positions = await headerPage
@@ -260,7 +290,8 @@ const positions = await headerPage
     };
   });
 assert.ok(
-  positions.doctor.right <= positions.clinic.left,
+  positions.doctor.right <= positions.clinic.left ||
+    positions.clinic.right <= positions.doctor.left,
   'doctor and clinic blocks overlap',
 );
 assert.ok(
@@ -285,15 +316,19 @@ await headerContext.close();
 const unsupported = await b.newContext({
   viewport: { width: 390, height: 844 },
 });
-await unsupported.addInitScript((v) => {
-  localStorage.setItem('myclinic.demo.v1', JSON.stringify(v));
-  const original = CSSStyleSheet.prototype.insertRule;
-  CSSStyleSheet.prototype.insertRule = function (rule, ...args) {
-    if (rule.includes('@page myclinic-probe'))
-      throw new Error('Simulated unsupported browser');
-    return original.call(this, rule, ...args);
-  };
-}, seed);
+await unsupported.addInitScript(
+  ([v, chosen]) => {
+    localStorage.setItem('myclinic.demo.v1', JSON.stringify(v));
+    localStorage.setItem('myclinic.prescription-template', chosen);
+    const original = CSSStyleSheet.prototype.insertRule;
+    CSSStyleSheet.prototype.insertRule = function (rule, ...args) {
+      if (rule.includes('@page myclinic-probe'))
+        throw new Error('Simulated unsupported browser');
+      return original.call(this, rule, ...args);
+    };
+  },
+  [seed, template],
+);
 const fallback = await unsupported.newPage();
 await fallback.goto(
   `${base.origin}/#/prescription/${seed.consultations[0].id}`,

@@ -2725,3 +2725,46 @@ button.slot:hover .slot-icon { opacity: 1; }
   .rx-document .rx-symbol { color: var(--rx-pad-accent, #0f766e); font-family: Georgia, serif; font-size: 22pt; }
   .rx-document .page-foot { border-top-color: var(--rx-pad-accent, #0f766e); }
 }
+
+/* PDF template selection is a screen-only preference; the miniature graphics
+   are schematic and the real output is reviewed in the browser print preview. */
+@media screen {
+  .rx-template-fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+  .rx-template-fieldset legend { padding: 0; font-size: .83rem; font-weight: 700; color: var(--text); }
+  .rx-template-fieldset p { margin: 4px 0 10px; }
+  .rx-template-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .rx-template-option { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 9px; border: 1px solid var(--border); border-radius: 9px; cursor: pointer; background: var(--surface); }
+  .rx-template-option.selected { border-color: var(--brand-500); background: var(--brand-50); }
+  .rx-template-option:focus-within { outline: 2px solid var(--brand-500); outline-offset: 2px; }
+  .rx-template-option input { margin: 0; flex: none; accent-color: var(--brand-600); }
+  .rx-template-copy { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+  .rx-template-copy strong { color: var(--text); font-size: .78rem; }
+  .rx-template-copy span { color: var(--text-2); font-size: .69rem; line-height: 1.3; }
+  .rx-template-thumbnail { width: 36px; height: 45px; flex: none; padding: 5px 4px; background: #fff; border: 1px solid #c9d6d2; border-radius: 2px; display: flex; flex-direction: column; gap: 4px; }
+  .rx-template-thumbnail i { display: block; height: 2px; background: #c5d4d0; }
+  .rx-template-thumbnail i:first-child { height: 5px; background: #0f766e; }
+  .rx-template-thumbnail i:nth-child(2) { width: 62%; background: #54726b; }
+  .rx-template-thumbnail-clean i:first-child { height: 2px; background: #0f766e; }
+  .rx-template-thumbnail-classic { border-top: 3px double #0f766e; }
+  .rx-template-thumbnail-classic i:first-child { height: 2px; width: 65%; background: #536d68; }
+  @media (max-width: 640px) { .rx-template-options { grid-template-columns: 1fr; } }
+}
+
+/* All templates use the same content tree, repeated identity and page counters. */
+@media print {
+  .rx-document[data-rx-template='clean'] .rx-pad-letterhead { border-top: 0; border-bottom: 1px solid #b7c8c2; padding-top: 1mm; }
+  .rx-document[data-rx-template='clean'] .rx-pad-doctor-name { font-size: 14pt; }
+  .rx-document[data-rx-template='clean'] .rx-patient > div { border: 0; }
+  .rx-document[data-rx-template='clean'] .rx-head-row { border-bottom-width: 1px; }
+  .rx-document[data-rx-template='clean'] .rx-table td { border-bottom: 1px solid #e7edeb; }
+  .rx-document[data-rx-template='classic'] .rx-pad-letterhead { flex-direction: row-reverse; border-top: 3px double var(--rx-pad-accent, #0f766e); border-bottom: 3px double var(--rx-pad-accent, #0f766e); }
+  .rx-document[data-rx-template='classic'] .rx-pad-doctor { text-align: right; }
+  .rx-document[data-rx-template='classic'] .rx-pad-clinic { text-align: left; }
+  .rx-document[data-rx-template='classic'] .rx-pad-logo { float: left; margin: 0 2mm 1mm 0; }
+  .rx-document[data-rx-template='classic'] .rx-pad-doctor-name,
+  .rx-document[data-rx-template='classic'] .rx-pad-clinic-name { font-family: Georgia, 'Times New Roman', serif; }
+  .rx-document[data-rx-template='classic'] .rx-patient > div { border-bottom-color: #95a6a2; }
+  .rx-document[data-rx-template='classic'] .rx-head-row { border-bottom: 1px solid #576d67; }
+  .rx-document[data-rx-template='classic'] .rx-table th { border-bottom: 1px solid #80928d; }
+  .rx-document[data-rx-template='classic'] .rx-table td { border-bottom: 1px solid #bac8c4; }
+}

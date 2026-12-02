@@ -11,6 +11,7 @@ import { safeColor } from '../lib/token-slip.mjs';
 import { prescriptionMessage } from '../lib/messages.mjs';
 import { paginateRows, pageOffsets } from '../lib/paginate.mjs';
 import { supportsPrintPageNumbers } from '../lib/print-support.js';
+import { PRESCRIPTION_TEMPLATES, readPrescriptionTemplate, savePrescriptionTemplate } from '../lib/prescription-templates.mjs';
 import MessageSheet from '../components/MessageSheet.jsx';
 
 export default function PrescriptionView() {
@@ -20,6 +21,8 @@ export default function PrescriptionView() {
   const visit = store.consultations.find((c) => c.id === id);
   const [lang, setLang] = useState(visit?.rx_language ?? 'en');
   const [msgOpen, setMsgOpen] = useState(false);
+  const [template, setTemplate] = useState(readPrescriptionTemplate);
+  const chooseTemplate = (value) => { setTemplate(value); savePrescriptionTemplate(value); };
   const [printSupported] = useState(() => supportsPrintPageNumbers());
 
   // A print sheet is the whole screen: hide the install prompt and sync bar so
@@ -68,7 +71,7 @@ export default function PrescriptionView() {
   });
 
   return (
-    <div className={`doc-page rx-document ${printSupported ? '' : 'rx-print-unsupported'}`} style={{ '--rx-pad-accent': safeColor(clinic.brand_color) }}>
+    <div className={`doc-page rx-document ${printSupported ? '' : 'rx-print-unsupported'}`} style={{ '--rx-pad-accent': safeColor(clinic.brand_color) }} data-rx-template={template}>
       <div className="no-print" style={{ maxWidth: '210mm', margin: '0 auto 14px' }}>
         <div className="row wrap" style={{ gap: 8 }}>
           <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => navigate(`/app/patients/${visit.patient_id}`)}>Patient chart</Button>
@@ -78,6 +81,22 @@ export default function PrescriptionView() {
         </div>
 
         {!printSupported ? <p role="alert" className="small" style={{ marginTop: 10 }}>Prescription printing needs a browser with page-number support. Open this prescription in a current desktop Chrome or Edge browser, then check every page in print preview.</p> : <p className="small muted" style={{ marginTop: 10 }}>Screen sections may differ from printed pages. In the print dialog, turn off browser headers and footers. Check every page, patient identity and page number in print preview.</p>}
+
+        <Card className="pad rx-template-card" style={{ marginTop: 10, padding: 12 }}>
+          <fieldset className="rx-template-fieldset" aria-describedby="rx-template-help">
+            <legend>Prescription PDF template</legend>
+            <p id="rx-template-help" className="tiny muted">Changes the print / PDF design; the screen view stays the same. Remembered on this browser when storage is available.</p>
+            <div className="rx-template-options">
+              {PRESCRIPTION_TEMPLATES.map((item) => (
+                <label className={`rx-template-option ${template === item.id ? 'selected' : ''}`} key={item.id}>
+                  <input type="radio" name="prescription-template" value={item.id} checked={template === item.id} onChange={() => chooseTemplate(item.id)} />
+                  <span className={`rx-template-thumbnail rx-template-thumbnail-${item.id}`} aria-hidden="true"><i /><i /><i /><i /></span>
+                  <span className="rx-template-copy"><strong>{item.label}</strong><span>{item.description}</span></span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </Card>
 
         {/* language picker — the doctor picks the patient's language at the counter */}
         <Card className="pad" style={{ marginTop: 10, padding: 12 }}>
