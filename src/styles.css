@@ -2666,3 +2666,23 @@ button.slot:hover .slot-icon { opacity: 1; }
   .rx-print-unsupported .rx-print-flow { display: none; }
   .rx-print-unsupported .rx-print-unavailable { display: block; font: 12pt sans-serif; }
 }
+
+/* The invoice totals are a vertical ledger, never flex-wrapped into columns.
+   Keep the paper backdrop white without changing other document themes. */
+@media print {
+  html:has(.invoice-sheet), html:has(body[data-token-print='true']) { background: #fff !important; }
+  .invoice-sheet .doc-table-wrap { display: block !important; width: 100%; margin: 0; padding: 0; overflow: visible; }
+  .invoice-sheet .doc-lines { display: none !important; }
+  .invoice-sheet .doc-table { width: 100%; min-width: 0; table-layout: fixed; font-size: 8pt; }
+  .invoice-sheet .doc-table th:nth-child(1) { width: 34% !important; }
+  .invoice-sheet .doc-table th:nth-child(2) { width: 7%; }
+  .invoice-sheet .doc-table th:nth-child(3) { width: 17%; }
+  .invoice-sheet .doc-table th:nth-child(4) { width: 14%; }
+  .invoice-sheet .doc-table th:nth-child(5) { width: 8%; }
+  .invoice-sheet .doc-table th:nth-child(6) { width: 20%; }
+  .invoice-sheet .doc-table td, .invoice-sheet .doc-table th { overflow-wrap: anywhere; }
+  .invoice-sheet .inv-totals { display: block !important; width: auto; order: 0; }
+  .invoice-sheet .inv-total-row { display: flex; flex-wrap: wrap; gap: 2mm; }
+  .invoice-sheet .inv-total-row > span:first-child { flex: 1 1 30%; min-width: 0; overflow-wrap: anywhere; }
+  .invoice-sheet .inv-total-row > span:last-child { flex: 0 1 auto; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+}

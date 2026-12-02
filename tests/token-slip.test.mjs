@@ -49,6 +49,9 @@ test('text is collapsed and clipped so a long name cannot overflow the slip', ()
   assert.equal(clipText('', 30), '—');
   assert.equal(clipText('A'.repeat(80), 26).length, 26);
   assert.ok(clipText('A'.repeat(80), 26).endsWith('…'));
+  assert.equal(clipText('🧑'.repeat(30), 26), `${'🧑'.repeat(25)}…`);
+  assert.doesNotThrow(() => tokenSlipDataUrl(tokenSlipModel({ patient: { full_name: '🧑'.repeat(30) } })));
+  if (typeof Intl.Segmenter === 'function') assert.equal(clipText('कि'.repeat(30), 26), `${'कि'.repeat(25)}…`);
   assert.equal(xmlEscape(`A & B <clinic> "hi" 'bye'`), 'A &amp; B &lt;clinic&gt; &quot;hi&quot; &#39;bye&#39;');
 });
 
@@ -72,6 +75,7 @@ test('the model reads the domain helpers, not the clock', () => {
   assert.equal(tokenSlipModel({ ahead: 0 }).queueLabel, 'You are next — please wait here');
   assert.equal(tokenSlipModel({}).queueLabel, 'Please wait for your number');
   assert.equal(tokenSlipModel({ feePaise: null }).feeLabel, '—');
+  assert.equal(tokenSlipModel({ feePaise: 9999999999 }).feeLabel, '₹9,99,99,999.99', 'a token never drops paise digits');
 });
 
 test('the SVG is standalone: no external font, image, stylesheet or script', () => {
@@ -84,6 +88,7 @@ test('the SVG is standalone: no external font, image, stylesheet or script', () 
   const body = svg.replace('xmlns="http://www.w3.org/2000/svg"', 'xmlns=""');
   assert.doesNotMatch(body, /<image|@import|<style|<script|url\(|https?:\/\/|href=/i);
   assert.ok(svg.endsWith('</svg>'));
+  assert.match(svg, /y="75"[^>]*>TOKEN<\/text>/, 'the TOKEN label has its own header line');
   for (const text of ['T-14', 'Aarav Sharma', 'Dr. Anita Rao', 'Sunrise Clinic', '₹500', 'YOUR NUMBER', 'Show this slip at the desk']) {
     assert.ok(svg.includes(text), `the slip shows ${text}`);
   }

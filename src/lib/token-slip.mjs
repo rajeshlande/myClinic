@@ -44,11 +44,14 @@ export function tint(hex, amount = 0.88) {
   return `#${ch.join('')}`;
 }
 
-/** One line, no surprises: collapse whitespace and refuse to overflow the box. */
+/** One line, clipped at grapheme boundaries when available (code-point fallback). */
 export function clipText(value, max = 30) {
   const s = String(value ?? '').replace(/\s+/g, ' ').trim();
   if (!s) return '—';
-  return s.length <= max ? s : `${s.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+  const characters = typeof Intl.Segmenter === 'function'
+    ? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s), (part) => part.segment)
+    : Array.from(s);
+  return characters.length <= max ? s : `${characters.slice(0, Math.max(1, max - 1)).join('').trimEnd()}…`;
 }
 
 /** XML escaping, including quotes: a name like `A & B "Clinic"` is still a text node. */
@@ -97,7 +100,7 @@ export function tokenSlipModel({
     patientCode: clipText(patient?.code, 16),
     doctorName: clipText(doctor?.full_name, 24),
     visitKind: clipText(kind || appointment?.kind || 'Consultation', 22),
-    feeLabel: feePaise === null || feePaise === undefined ? '—' : clipText(formatMoney(feePaise), 14),
+    feeLabel: feePaise === null || feePaise === undefined ? '—' : formatMoney(feePaise),
     queueLabel: queueLine(ahead, etaMinutes),
     footline1: 'Please wait in the lounge. Your number will be',
     footline2: 'called on the display or by name.',
@@ -130,9 +133,31 @@ function txt(x, y, value, attrs = '') {
   return `<text x="${x}" y="${y}" ${attrs}>${xmlEscape(value)}</text>`;
 }
 
+/**
+ * Reserve a real horizontal box for variable-width text. Character-count
+ * clipping alone is not enough: 26 wide W glyphs are much wider than 26 i's.
+ * SVG textLength caps the advance width when the text could fill its box.
+ * The estimate avoids needlessly stretching ordinary mixed-case names while
+ * keeping this renderer pure and shared by preview, print and PNG export.
+ */
+function fitAttrs(value, maxWidth, fontSize, bold = false) {
+  const chars = Array.from(String(value ?? ''));
+  if (chars.length * fontSize * 1.5 <= maxWidth) return '';
+  const units = chars.reduce((total, char) => {
+    if (/\s/u.test(char)) return total + 0.28;
+    if (/[MW@%]/u.test(char)) return total + 0.96;
+    if (/[ilI1.,:;!'|]/u.test(char)) return total + 0.30;
+    if (/[A-Z]/u.test(char)) return total + 0.70;
+    if (/[a-z0-9]/u.test(char)) return total + 0.56;
+    return total + 1.0;
+  }, 0);
+  const target = Math.max(1, Math.min(maxWidth - 2, units * fontSize * (bold ? 1.06 : 1)));
+  return ` textLength="${target.toFixed(1)}" lengthAdjust="spacingAndGlyphs"`;
+}
+
 function row(y, label, value) {
   return txt(20, y, label, `font-size="9" fill="${MUTED}" letter-spacing="0.8"`)
-    + txt(300, y, value, `font-size="11.5" font-weight="600" fill="${INK}" text-anchor="end"`);
+    + txt(300, y, value, `font-size="11.5" font-weight="600" fill="${INK}" text-anchor="end"${fitAttrs(value, 210, 11.5, true)}`);
 }
 
 /**
@@ -165,9 +190,9 @@ export function tokenSlipSvg(model = {}) {
     `<rect x="20" y="20" width="48" height="48" rx="10" fill="#ffffff" fill-opacity="0.16"/>`,
     `<rect x="20" y="20" width="48" height="48" rx="10" fill="none" stroke="#ffffff" stroke-opacity="0.6"/>`,
     txt(44, 51, m.initials, 'text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff"'),
-    txt(80, 39, m.clinicName, 'font-size="16" font-weight="700" fill="#ffffff"'),
-    txt(80, 57, m.clinicLine, 'font-size="9" fill="#ffffff" fill-opacity="0.88"'),
-    txt(300, 39, 'TOKEN', `text-anchor="end" font-size="9" font-weight="700" letter-spacing="2" fill="#ffffff" fill-opacity="0.8"`),
+    txt(80, 39, m.clinicName, `font-size="16" font-weight="700" fill="#ffffff"${fitAttrs(m.clinicName, 220, 16, true)}`),
+    txt(80, 57, m.clinicLine, `font-size="9" fill="#ffffff" fill-opacity="0.88"${fitAttrs(m.clinicLine, 220, 9)}`),
+    txt(300, 75, 'TOKEN', `text-anchor="end" font-size="9" font-weight="700" letter-spacing="2" fill="#ffffff" fill-opacity="0.8"`),
 
     // --- the number ----------------------------------------------------------
     txt(20, 112, 'YOUR NUMBER', `font-size="9" font-weight="700" letter-spacing="1.8" fill="${MUTED}"`),
@@ -178,12 +203,12 @@ export function tokenSlipSvg(model = {}) {
 
     // --- where they are in the queue ----------------------------------------
     `<rect x="20" y="202" width="280" height="46" rx="10" fill="${t}"/>`,
-    txt(32, 230, m.queueLabel, `font-size="12" font-weight="700" fill="${a}"`),
+    txt(32, 230, m.queueLabel, `font-size="12" font-weight="700" fill="${a}"${fitAttrs(m.queueLabel, 256, 12, true)}`),
 
     // --- patient -------------------------------------------------------------
     txt(20, 274, 'PATIENT', `font-size="8.5" font-weight="700" letter-spacing="1.6" fill="${MUTED}"`),
-    txt(20, 299, m.patientName, `font-size="19" font-weight="700" fill="${INK}"`),
-    txt(20, 316, m.patientCode, `font-size="9.5" fill="${MUTED}"`),
+    txt(20, 299, m.patientName, `font-size="19" font-weight="700" fill="${INK}"${fitAttrs(m.patientName, 280, 19, true)}`),
+    txt(20, 316, m.patientCode, `font-size="9.5" fill="${MUTED}"${fitAttrs(m.patientCode, 280, 9.5)}`),
 
     // --- details -------------------------------------------------------------
     row(344, 'DOCTOR', m.doctorName),
