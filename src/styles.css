@@ -2686,3 +2686,11 @@ button.slot:hover .slot-icon { opacity: 1; }
   .invoice-sheet .inv-total-row > span:first-child { flex: 1 1 30%; min-width: 0; overflow-wrap: anywhere; }
   .invoice-sheet .inv-total-row > span:last-child { flex: 0 1 auto; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 }
+
+/* Firefox's headless PDF writer can omit mappings for some variable-font glyphs,
+   making visible invoice text unsearchable. Use a system font in Firefox print. */
+@media print {
+  @supports (-moz-appearance: none) {
+    .invoice-sheet, .invoice-sheet * { font-family: Arial, Helvetica, sans-serif !important; }
+  }
+}

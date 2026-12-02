@@ -68,24 +68,25 @@ for case in cases:
                 else:
                     qr_passed += 1
 
-with pymupdf.open(os.path.join(root, 'token.pdf')) as document:
-    if len(document) != 1:
-        errors.append(('token.pdf', 'expected one page'))
-    else:
-        page = document[0]
-        if abs(page.rect.width - 80 * 72 / 25.4) > 1 or abs(page.rect.height - 170 * 72 / 25.4) > 1:
-            errors.append(('token.pdf', 'wrong paper dimensions'))
-        pix = page.get_pixmap(alpha=False)
-        offset = ((pix.height - 15) * pix.width + pix.width // 2) * 3
-        if any(value < 250 for value in pix.samples[offset:offset + 3]):
-            errors.append(('token.pdf', 'bottom paper backdrop is not white'))
-image = pymupdf.Pixmap(os.path.join(root, 'token.png'))
-if (image.width, image.height) != (960, 1560):
-    errors.append(('token.png', 'wrong image dimensions', image.width, image.height))
-print(f'{len(cases)} invoice PDFs, page counts {dict(pages)}; token PDF and PNG checked.')
+if '--invoices-only' not in sys.argv:
+    with pymupdf.open(os.path.join(root, 'token.pdf')) as document:
+        if len(document) != 1:
+            errors.append(('token.pdf', 'expected one page'))
+        else:
+            page = document[0]
+            if abs(page.rect.width - 80 * 72 / 25.4) > 1 or abs(page.rect.height - 170 * 72 / 25.4) > 1:
+                errors.append(('token.pdf', 'wrong paper dimensions'))
+            pix = page.get_pixmap(alpha=False)
+            offset = ((pix.height - 15) * pix.width + pix.width // 2) * 3
+            if any(value < 250 for value in pix.samples[offset:offset + 3]):
+                errors.append(('token.pdf', 'bottom paper backdrop is not white'))
+    image = pymupdf.Pixmap(os.path.join(root, 'token.png'))
+    if (image.width, image.height) != (960, 1560):
+        errors.append(('token.png', 'wrong image dimensions', image.width, image.height))
+print(f'{len(cases)} invoice PDFs, page counts {dict(pages)}; ' + ('token checks skipped.' if '--invoices-only' in sys.argv else 'token PDF and PNG checked.'))
 print(f'UPI QR decoding: {qr_passed} checked.' if check_qr else 'UPI QR decoding: skipped (pass --qr with OpenCV and NumPy).')
 if errors:
     for error in errors:
         print('FAIL', error)
     sys.exit(1)
-print('Invoice content, page bounds, backdrop and token dimensions passed.')
+print('Invoice content, page bounds and backdrop checks passed; token dimensions checked unless skipped.')
