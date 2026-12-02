@@ -2594,3 +2594,37 @@ button.slot:hover .slot-icon { opacity: 1; }
   .queue-summary .kpi-value { grid-area: value; }
   .queue-summary .kpi-meta { grid-area: meta; }
 }
+
+/* Preserve the pre-reskin document appearance when shared screen tokens change.
+   Brand colours remain inherited from the clinic's selected accent. */
+@media print {
+  html { background: #f4f7f6; }
+  body {
+    --bg: #f4f7f6;
+    --surface: #ffffff; --surface-2: #f2f6f4; --surface-3: #eaf1ee;
+    --border: #dfe8e4; --border-strong: #cbd8d3;
+    --text: #0e1b18; --text-2: #374a45; --muted: #61736e; --faint: #8b9c97;
+    --success: #0f7d63; --success-bg: #e3f4ee; --warn: #9a6a12; --warn-bg: #fbf1db;
+    --danger: #b23b4e; --danger-bg: #fbe8ec; --info: #2f6ea8; --info-bg: #e6eff9;
+    --radius-sm: 9px; --radius: 14px; --radius-lg: 20px; --radius-xl: 28px;
+    --font-display: 'Manrope Variable', 'Manrope', var(--font);
+    font-size: 15px;
+  }
+  body[data-density='compact'] { font-size: 14px; }
+  :root[data-theme='dark'] body {
+    --bg: #060e0d;
+    --surface: #0c1716; --surface-2: #111f1d; --surface-3: #162825;
+    --border: #1d312e; --border-strong: #2a423e;
+    --text: #e9f2ef; --text-2: #c3d4cf; --muted: #8ba09a; --faint: #6c827c;
+    --success: #4ecfa8; --success-bg: #0f2b26; --warn: #e2b25f; --warn-bg: #2a2214;
+    --danger: #f08093; --danger-bg: #2b1219; --info: #86b9e6; --info-bg: #10202e;
+  }
+  h1, h2, h3, h4 { letter-spacing: -0.02em; font-weight: 700; line-height: 1.2; }
+  h1 { font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem); }
+  h2 { font-size: 1.32rem; }
+  h3 { font-size: 1.06rem; }
+  h4 { font-size: 0.95rem; }
+  .small { font-size: 0.83rem; }
+  .eyebrow { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.11em; font-weight: 700; color: var(--faint); }
+}
+@media print and (prefers-color-scheme: dark) { html { background: #060e0d; } }
