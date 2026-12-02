@@ -2628,3 +2628,41 @@ button.slot:hover .slot-icon { opacity: 1; }
   .eyebrow { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.11em; font-weight: 700; color: var(--faint); }
 }
 @media print and (prefers-color-scheme: dark) { html { background: #060e0d; } }
+
+/* Prescription sections are screen groupings, not physical page boundaries.
+   Printing uses normal browser fragmentation with a repeating identity header.
+   The page counter is generated in the physical page's margin, never from a row
+   count. Unsupported engines print a warning instead of a misnumbered document. */
+.rx-print-unavailable, .rx-print-identity { display: none; }
+@media screen {
+  .rx-print-flow, .rx-print-flow > tbody, .rx-print-flow > tbody > tr,
+  .rx-print-flow > tbody > tr > td { display: contents; }
+  /* The paper preview remains readable on screen; printed colors are unchanged. */
+  .rx-sheet .rx-patient b, .rx-sheet .rx-eyebrow, .rx-sheet .rx-lang,
+  .rx-sheet .rx-salt, .rx-sheet .rx-pattern-cell, .rx-sheet .rx-table th, .rx-sheet .rx-table td:first-child,
+  .rx-sheet .page-foot, .rx-sheet .page-foot-fine { color: #50635e; }
+}
+@page myclinic-prescription {
+  size: A4;
+  margin: 16mm 12mm 14mm;
+  @top-right { content: "Page " counter(page) " of " counter(pages); font: 8pt sans-serif; }
+}
+@media print {
+  .rx-document { page: myclinic-prescription; }
+  .rx-print-flow { width: 100%; border-collapse: collapse; }
+  .rx-print-flow > thead { display: table-header-group; }
+  .rx-print-identity > tr > td { padding: 2mm 0; border-bottom: 1px solid #ccd8d4; font: 8pt sans-serif; overflow-wrap: anywhere; }
+  .rx-print-flow > tbody > tr { break-inside: auto; page-break-inside: auto; }
+  .rx-print-flow > tbody > tr > td { padding: 0; }
+  .rx-document .rx-sheet {
+    display: block; height: auto !important; min-height: 0 !important; width: 100% !important;
+    overflow-wrap: anywhere;
+    break-inside: auto; page-break-inside: auto; break-after: auto; page-break-after: auto;
+  }
+  .rx-document .rx-table { table-layout: fixed; }
+  .rx-document .page-cont, .rx-document .page-foot, .rx-document .rx-section-number { display: none; }
+  .rx-document .rx-sheet:last-of-type .page-foot { display: flex; margin-top: 5mm; }
+  .rx-document .rx-head-row { break-after: avoid; page-break-after: avoid; }
+  .rx-print-unsupported .rx-print-flow { display: none; }
+  .rx-print-unsupported .rx-print-unavailable { display: block; font: 12pt sans-serif; }
+}

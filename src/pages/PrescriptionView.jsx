@@ -9,6 +9,7 @@ import { DocumentHeader } from '../components/Branding.jsx';
 import { logoOnDocuments } from '../lib/branding.mjs';
 import { prescriptionMessage } from '../lib/messages.mjs';
 import { paginateRows, pageOffsets } from '../lib/paginate.mjs';
+import { supportsPrintPageNumbers } from '../lib/print-support.js';
 import MessageSheet from '../components/MessageSheet.jsx';
 
 export default function PrescriptionView() {
@@ -18,6 +19,7 @@ export default function PrescriptionView() {
   const visit = store.consultations.find((c) => c.id === id);
   const [lang, setLang] = useState(visit?.rx_language ?? 'en');
   const [msgOpen, setMsgOpen] = useState(false);
+  const [printSupported] = useState(() => supportsPrintPageNumbers());
 
   // A print sheet is the whole screen: hide the install prompt and sync bar so
   // they never sit on top of a patient's prescription.
@@ -36,8 +38,8 @@ export default function PrescriptionView() {
     [visit, lang, patient, doctor, clinic],
   );
 
-  // The document is paginated here, not by the browser: every page carries the
-  // clinic's identity at the bottom, and a page cannot overflow without us knowing.
+  // These are screen sections only. Printed pages are fragmented by content
+  // height and labelled by the browser; a row count cannot predict paper pages.
   const pages = useMemo(() => paginateRows(visit?.prescription ?? []), [visit?.prescription]);
   const offsets = useMemo(() => pageOffsets(pages), [pages]);
   const clinicLine = [clinic?.phone, clinic?.email].filter(Boolean).join(' · ');
@@ -64,14 +66,16 @@ export default function PrescriptionView() {
   });
 
   return (
-    <div className="doc-page">
+    <div className={`doc-page rx-document ${printSupported ? '' : 'rx-print-unsupported'}`}>
       <div className="no-print" style={{ maxWidth: '210mm', margin: '0 auto 14px' }}>
         <div className="row wrap" style={{ gap: 8 }}>
           <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => navigate(`/app/patients/${visit.patient_id}`)}>Patient chart</Button>
           <span className="spacer" />
           <Button size="sm" variant="subtle" icon={MessageSquare} onClick={() => setMsgOpen(true)}>WhatsApp</Button>
-          <Button size="sm" variant="primary" icon={Printer} onClick={() => window.print()}>Print / PDF</Button>
+          <Button size="sm" variant="primary" icon={Printer} onClick={() => window.print()} disabled={!printSupported}>Print / PDF</Button>
         </div>
+
+        {!printSupported ? <p role="alert" className="small" style={{ marginTop: 10 }}>Prescription printing needs a browser with page-number support. Open this prescription in a current Chrome or Edge browser, then check every page in print preview.</p> : <p className="small muted" style={{ marginTop: 10 }}>Screen sections may differ from printed pages. In the print dialog, turn off browser headers and footers. Check every page, patient identity and page number in print preview.</p>}
 
         {/* language picker — the doctor picks the patient's language at the counter */}
         <Card className="pad" style={{ marginTop: 10, padding: 12 }}>
@@ -96,8 +100,14 @@ export default function PrescriptionView() {
         </Card>
       </div>
 
-      {/* One block per sheet of paper. The pages are decided in paginate.mjs, so the
-          footer can sit at the bottom of every page and say which page it is. */}
+      <div className="rx-print-unavailable" role="alert">Prescription not printed. This browser does not support the required physical page numbers. Open it in a current Chrome or Edge browser and check every page in print preview.</div>
+      {/* Screen sections group rows. In print, a repeating table header carries identity
+          on physical pages, and the browser paginates by actual content height. */}
+      <table className="rx-print-flow" role="presentation">
+        <thead className="rx-print-identity" aria-hidden="true"><tr><td>
+          <strong>{clinic?.name ?? 'Clinic'}</strong> · Patient: {patient?.full_name ?? 'Patient'} · ID: {patient?.code ?? patient?.id ?? '—'} · Prescription: {visit.rx_number ?? visit.id} · Date: {formatDate(visit.visited_on)}
+        </td></tr></thead>
+        <tbody><tr><td>
       {pages.map((rows, pageIndex) => {
         const isFirstPage = pageIndex === 0;
         const isLast = pageIndex === pages.length - 1;
@@ -107,7 +117,7 @@ export default function PrescriptionView() {
             key={pageIndex}
             className="print-page rx-sheet"
             style={{ fontFamily: localised ? fontStackFor(lang) : 'var(--font)' }}
-            aria-label={`Prescription page ${pageIndex + 1} of ${pages.length}`}
+            aria-label={`Prescription section ${pageIndex + 1} of ${pages.length}`}
           >
             {isFirstPage ? (
               <DocumentHeader
@@ -128,12 +138,11 @@ export default function PrescriptionView() {
                 )}
               />
             ) : (
-              /* Continuation sheet: who the patient is, whose prescription this is,
-                 and which page — the three things a loose sheet needs to be filed. */
+              /* Screen continuation section. Print has its own repeated physical-page identity. */
               <div className="page-cont">
                 <span className="strong">{clinic?.name ?? 'Clinic'}</span>
                 <span>{patient?.full_name} · {visit.rx_number ?? formatDate(visit.visited_on)}</span>
-                <span className="page-cont-no">Page {pageIndex + 1} of {pages.length}</span>
+                <span className="page-cont-no">Section {pageIndex + 1} of {pages.length}</span>
               </div>
             )}
 
@@ -273,10 +282,8 @@ export default function PrescriptionView() {
               </>
             ) : null}
 
-            {/* The footer is the bottom of the page, whatever is above it: the page
-                is a flex column and this block is pushed down by `margin-top: auto`.
-                Two blocks of the same width — the clinic on the left, the document
-                on the right — so the line reads the same on every page. */}
+            {/* Screen section footer. In print, the final footer follows the last section;
+                physical pages use a repeated identity header and browser page counter. */}
             <footer className="page-foot">
               <div>
                 <strong>{clinic?.name ?? 'Clinic'}</strong>
@@ -288,12 +295,14 @@ export default function PrescriptionView() {
                 <span>Prescription · {patient?.full_name ?? 'Patient'} · {formatDate(visit.visited_on)}</span>
                 <span className="page-foot-fine">Computer-generated e-prescription · valid only with the prescriber’s signature and clinic seal</span>
                 <span className="page-foot-fine">Bring this sheet to your next visit</span>
-                <span className="page-foot-fine">Page {pageIndex + 1} of {pages.length} · myClinic</span>
+                <span className="page-foot-fine rx-section-number">Section {pageIndex + 1} of {pages.length} · myClinic</span>
               </div>
             </footer>
           </section>
         );
       })}
+        </td></tr></tbody>
+      </table>
 
       <div className="no-print" style={{ maxWidth: '210mm', margin: '14px auto 0' }}>
         <div className="row wrap small muted" style={{ gap: 8 }}>

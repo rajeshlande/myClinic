@@ -1,14 +1,14 @@
 # Prescription print pagination: long-content finding
 
-**Status:** Open, pre-existing; not fixed in the reskin-only scope. **Observed:** 2 December 2026. **Baseline:** `8953d43`; branch under review: `feature/redesign-preclinic` at `8b31c38`.
+**Status:** Fix implemented after explicit approval; independent clinical and printer/browser validation remain open. **Observed:** 2 December 2026. **Baseline:** `8953d43`; the documented pre-fix result was recorded at `8b31c38` on `feature/redesign-preclinic`.
 
 ## Finding
 
-A deliberately demanding, fictional prescription with 25 medicine rows, long wrapped medicine names and notes, a long complaint and a long advice section produced **four physical A4 PDF pages**, although the application generated and labelled **three logical sheets**. On the first physical PDF page no page-number footer appeared; the next physical pages contained page labels from adjacent logical sheets. This was observed in Chromium for English and Marathi, with both square and wide fictional logos. The same behavior and raster output occurred at the pre-reskin baseline, so this is not a newly introduced reskin regression.
+Before the repair, a deliberately demanding, fictional prescription with 25 medicine rows, long wrapped medicine names and notes, a long complaint and a long advice section produced **four physical A4 PDF pages**, although the application generated and labelled **three logical sheets**. On the first physical PDF page no page-number footer appeared; the next physical pages contained page labels from adjacent logical sheets. This was observed in Chromium for English and Marathi, with both square and wide fictional logos. The same behavior and raster output occurred at the pre-reskin baseline, so this is not a newly introduced reskin regression.
 
-All 25 medicine names and the end markers for the complaint and advice were present in extracted PDF text in this particular test. **That does not establish that the layout is safe or readable for other records.** Page identity and ordering matter for clinical documents: matching the old output does not make this acceptable. Do not rely on page numbering for affected long prescriptions; review the actual print preview and every physical page before any clinical use. Escalate to the product owner for a print-layout fix and clinical review.
+All 25 medicine names and the end markers for the complaint and advice were present in extracted PDF text in this particular test. **That does not establish that the layout is safe or readable for other records.** Page identity and ordering matter for clinical documents: matching the old output does not make this acceptable. The repaired output must still be reviewed in the actual print preview and on every physical page before any clinical use; clinical and printer validation remain open.
 
-The app paginates by medicine row count (`src/lib/paginate.mjs`) rather than measured content height. The test's generated sheet elements had a fixed height of about 1,020 CSS pixels, while their scroll heights ranged from about 1,358 to 1,857 pixels. This is a likely contributor; it is not a complete root-cause analysis or a proposed fix. Font, browser and record content can affect the threshold.
+The pre-fix app paginated printed pages by medicine row count (`src/lib/paginate.mjs`) rather than measured content height. The test's generated sheet elements had a fixed height of about 1,020 CSS pixels, while their scroll heights ranged from about 1,358 to 1,857 pixels. Font, browser and record content can affect the threshold.
 
 ## Reproduce safely
 
@@ -44,9 +44,31 @@ location.hash = '#/prescription/qa-long-rx';
 location.reload();
 ```
 
-In Chromium, choose English or Marathi, open **Print / PDF**, select A4 and inspect physical page count and footer labels. Allow fonts to load. The exact fragmentation may differ by environment. Record browser, OS, printer/PDF settings, screenshots and whether content or page identity is lost; use no real data. Dispose of the test profile when finished.
+In Chromium, choose English or Marathi, open **Print / PDF**, select A4, turn off browser-generated headers and footers, and inspect the physical page count, page labels and repeated identity. Allow fonts to load. Before the fix, the test produced four physical pages with wrong labels; after the fix in the tested Chromium environment, it produced six pages correctly numbered one through six. Exact fragmentation may differ by environment. Record browser, OS, printer/PDF settings, screenshots and whether content or page identity is lost; use no real data. Dispose of the test profile when finished.
 
-## Acceptance criteria for separately approved repair
+## Implemented repair and evidence
+
+- Screen row groups are labelled **sections**, not physical pages. Printed content flows by available space instead of forcing those groups into fixed-height sheets. A repeating print-table header includes clinic, patient name and ID, prescription reference and date; the print page margin carries the browser's physical page counter. The final document footer remains after the last content. Print output intentionally no longer has strict pre-reskin pixel parity.
+- A CSS parser feature check disables the Print / PDF button when the required margin rules cannot be parsed. A browser-level print shortcut in that condition prints a warning rather than the prescription. This is a conservative fallback; parser detection does **not** prove a browser or printer rendered the counters correctly. Turn off browser-generated headers and footers in the print dialog: in a Chromium test they added the document URL and an extra page count. The document’s own page counter remains. Always inspect the actual print preview and all physical pages.
+- On one Chromium/Linux environment, 67 fictional production-build PDF cases were checked: zero, one, nine and 25 medicines; no logo, square logo and wide logo; the nine- and 25-row samples in all ten instruction languages; plus an exceptionally tall single row and unbroken word. The checker verified physical numbering and patient/document identity on every page, medicine markers, selected long-text markers/counts, and extracted-word page bounds. The former failure reproduced as six correctly numbered physical pages. A simulated unsupported parser produced the warning rather than the prescription. Screen axe and horizontal-overflow checks passed at 390 and 1440 pixels in light and dark for the sampled prescription. A separate one- and 30-line invoice in light/dark matched baseline pixels and text.
+- These are **not** clinical, translation, actual-printer or cross-browser certification. Firefox and WebKit could not be run in this environment due missing system libraries; Safari, Edge and real print dialogs/printers were not tested. Extreme header or field content, different fonts and paper settings may behave differently. Clinical review and representative device/printer validation are required before release. Continue to inspect every page; do not use an output with missing content or identity.
+
+## Repeat the automated PDF checks
+
+Use an unconfigured demo server on loopback and a disposable browser context, never a clinic with real data. The optional tools below are installed outside the repository and are not application dependencies. With Node 26 and Python 3 available:
+
+```bash
+npm install --prefix /tmp/myclinic-print-tools playwright@1.58.2
+/tmp/myclinic-print-tools/node_modules/.bin/playwright install chromium
+python3 -m pip install --target /tmp/myclinic-print-python pymupdf
+# In another terminal, start the unconfigured demo app: npm run dev
+MYCLINIC_PLAYWRIGHT=/tmp/myclinic-print-tools/node_modules/playwright/index.mjs node scripts/qa/prescription-print.mjs
+PYTHONPATH=/tmp/myclinic-print-python python3 scripts/qa/prescription-print-check.py
+```
+
+The browser script defaults to `http://localhost:5173`, rejects non-loopback URLs, and verifies that its snapshot is demo mode. Optionally set `MYCLINIC_QA_URL` to another loopback HTTP origin and `MYCLINIC_QA_OUTPUT` to a disposable directory. It writes fictional PDFs and a manifest to the output directory. The checks compare extracted text and geometry, not medical meaning or visual overlap; review selected pages visually as well.
+
+## Acceptance criteria for release review
 
 - All medicine rows, patient identity, relevant instructions and signature/follow-up content remain visible and in order, without overlapping or clipping, for long and short records.
 - Each physical page carries correct patient/document identity and an accurate physical page number and total. The test must inspect actual generated pages, not just the DOM's logical page labels.
