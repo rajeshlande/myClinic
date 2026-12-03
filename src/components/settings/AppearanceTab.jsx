@@ -42,15 +42,12 @@ export default function AppearanceTab({ theme, setTheme, changeTheme, accent, se
                     {[1, 2, 4, 12, 24, 48].map((h) => <option key={h} value={h}>{h} hours before</option>)}
                   </Select>
                 </Field>
-                <Field label="Quiet hours" hint="No reminders are drafted in this window">
+                <Field label="Quiet hours" hint="Drafts remain visible and are marked held during this window; nothing sends automatically">
                   <Input value={prefs.quiet_hours} onChange={(e) => setPrefs((p) => ({ ...p, quiet_hours: e.target.value }))} placeholder="21:00-08:00" />
                 </Field>
               </div>
-              <label className="check">
-                <input type="checkbox" checked={prefs.send_review_request} onChange={(e) => setPrefs((p) => ({ ...p, send_review_request: e.target.checked }))} />
-                <span><strong className="small">Ask for a review after a completed visit</strong><span className="tiny muted" style={{ display: 'block' }}>Adds a review link to the invoice footer template.</span></span>
-              </label>
-              <Button variant="subtle" icon={Save} onClick={saveProfile} loading={saving}>Save preferences</Button>
+              <p className="tiny muted">Review-request automation is not available in this build.</p>
+              <Button variant="subtle" icon={Save} onClick={() => saveProfile('preferences')} loading={saving}>Save preferences</Button>
             </div>
           </Card>
 

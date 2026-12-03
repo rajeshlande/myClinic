@@ -13,7 +13,7 @@
  */
 
 import { minutesToTime, timeToMinutes, today } from './logic.mjs';
-import { clinicClosed, doctorClosed, doctorSessions, minutesOf, normaliseSessions, prettyTime } from './hours.mjs';
+import { clinicClosed, clinicSessions, doctorClosed, doctorSessions, minutesOf, normaliseSessions, prettyTime } from './hours.mjs';
 
 export const LIVE_STATUSES = ['checked-in', 'in-consult'];
 export const DEAD_STATUSES = ['cancelled', 'no-show'];
@@ -51,6 +51,23 @@ export function detectClashes(appointments, draft, fallback = 15) {
   );
 }
 
+/** Clip a doctor's own sessions to the clinic's currently configured sessions. */
+export function bookableSessions(doctor, clinic, supplied = null) {
+  const own = supplied?.length ? normaliseSessions(supplied) : doctorSessions(doctor, clinic);
+  // Old callers without clinic hours retain their legacy doctor-only behavior.
+  const hasHours = clinic && (Array.isArray(clinic.sessions) && clinic.sessions.length > 0 || clinic.open_time || clinic.close_time);
+  if (!hasHours) return own;
+  const clinicHours = clinicSessions(clinic);
+  if (!clinicHours.length) return [];
+  const out = [];
+  for (const d of own) for (const c of clinicHours) {
+    const start = Math.max(mins(d.start), mins(c.start));
+    const end = Math.min(mins(d.end), mins(c.end));
+    if (end > start) out.push({ start: time(start), end: time(end) });
+  }
+  return out.sort((a, b) => mins(a.start) - mins(b.start));
+}
+
 /**
  * All slot start times for a doctor on a date, given a candidate duration.
  * A slot is offered only when the whole [start, start+duration) interval fits
@@ -69,9 +86,7 @@ export function availableSlots({
   sessions = null, closed = false, closedReason = '', clinic = null,
 }) {
   const stride = Math.max(5, Number(step) || Number(doctor?.slot_minutes) || duration || 15);
-  const hours = sessions?.length
-    ? normaliseSessions(sessions)
-    : doctorSessions(doctor, clinic);
+  const hours = bookableSessions(doctor, clinic, sessions);
 
   // A day off closes the diary for everyone: the clinic's closures apply to every
   // doctor, and a doctor's own leave closes only their column.
@@ -110,8 +125,8 @@ export function appointmentHoursError({ doctor, clinic, iso, start, duration }) 
   const startMinutes = minutesOf(start);
   const length = Number(duration);
   if (!Number.isFinite(length) || length <= 0 || startMinutes == null) return 'Choose a valid start time and duration.';
-  const fits = doctorSessions(doctor, clinic).some((session) => startMinutes >= mins(session.start) && startMinutes + length <= mins(session.end));
-  return fits ? '' : 'The whole visit must fit within the doctor’s working session.';
+  const fits = bookableSessions(doctor, clinic).some((session) => startMinutes >= mins(session.start) && startMinutes + length <= mins(session.end));
+  return fits ? '' : 'The whole visit must fit within both the clinic and doctor working sessions.';
 }
 
 /**

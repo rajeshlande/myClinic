@@ -19,7 +19,7 @@ export default function AccountTab({ profile, setProfile, pw, setPw, saveProfile
         <div className="stack" style={{ gap: 16 }}>
           <Card>
             <CardHead title="My account" sub={user?.email ?? 'Demo workspace — no live account'} icon={UserRound}
-              action={<Button size="sm" variant="primary" icon={Save} onClick={saveProfile} loading={saving}>Save</Button>} />
+              action={<Button size="sm" variant="primary" icon={Save} onClick={() => saveProfile('account')} loading={saving}>Save</Button>} />
             <div className="card-body">
               <div className="form-grid">
                 <Field label="Full name"><Input value={profile.full_name} onChange={(e) => setProfile((p) => ({ ...p, full_name: e.target.value }))} /></Field>

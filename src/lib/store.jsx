@@ -4,6 +4,7 @@ import { makeDemoWorkspace } from './demo-data.js';
 import { recallInviteToken, rememberInviteError } from './invites.mjs';
 import { nextId } from './logic.mjs';
 import { teamActor, assertDemoTeamOwner, validateStaffTransition } from './team-safety.mjs';
+import { affectedFutureAppointments } from './settings-safety.mjs';
 import { nextDemoInvoiceNumber } from './billing-safety.mjs';
 import { DEFAULT_PLAN, planLabel, planLimits } from './plans.mjs';
 import { currentPlan } from './current-plan.mjs';
@@ -31,15 +32,12 @@ import { medicineFromDirectoryRow } from './medicines.mjs';
 import { MIN_QUERY_LENGTH } from './drug-search.mjs';
 import {
   TABLES, mergeFields, readCache, writeCache, purgeExpiredCache, readOutbox, writeOutbox, enqueue,
-  newClientId, replayOutbox, readSyncMeta, writeSyncMeta, unknownColumn,
+  newClientId, replayOutbox, readSyncMeta, writeSyncMeta,
   assertFinalWriteAvailable, containsGuardedWrites, readConflicts, writeConflicts, mergeReplayedOutbox,
 } from './offline.js';
 import { FLUSH_INTERVAL_MS, flushGuard, syncStateAfterFlush, supabaseOutboxDb } from './offline-queue.js';
 import { mergeRemoteRow, mirrorState, readDemoSnapshot } from './offline-cache.js';
 
-/** A project that has not run schema 9 yet answers with this instead of a slug. */
-const missingFunction = (error) => error?.code === 'PGRST202' || error?.code === '42883'
-  || /could not find the function|function .* does not exist/i.test(error?.message ?? '');
 /**
  * Write the signed-in user's own profile row if it is missing.
  *
@@ -368,7 +366,7 @@ export function StoreProvider({ children, session }) {
     catch (e) { setError(e.message); setSyncState('error'); return; }
     if (containsGuardedWrites(ops)) {
       setSyncState('error');
-      setError('This device has older clinical, billing or staff changes that cannot be safely replayed. Do not clear browser data; arrange manual reconciliation before signing out.');
+      setError('This device has older clinical, billing, staff or clinic-settings changes that cannot be safely replayed. Do not clear browser data; arrange manual reconciliation before signing out.');
       return;
     }
     // Four guards, one answer, and the pill's value travels with it.
@@ -473,6 +471,11 @@ export function StoreProvider({ children, session }) {
     const baseRow = table === 'clinic' ? stateRef.current.clinic
       : table === 'profile' ? stateRef.current.profile
         : (stateRef.current[table] ?? []).find((r) => r.id === id);
+    if (mode === 'demo' && table === 'clinic') {
+      assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
+      const affected = affectedFutureAppointments({ clinic: baseRow, patch, staff: stateRef.current.staff, appointments: stateRef.current.appointments });
+      if (affected.length) throw new Error(`${affected.length} future appointment(s) would fall outside the new clinic hours or closures. Review and reschedule them first; no settings were saved.`);
+    }
 
     if (mode === 'demo' && table === 'staff') {
       assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
@@ -525,9 +528,8 @@ export function StoreProvider({ children, session }) {
    * turned red minutes later.
    *
    * This writes straight to PostgREST when the device is online, keeps the
-   * three-way merge so a second device is not silently overwritten, repairs a
-   * single unknown column against an older database, and throws the real error
-   * otherwise. Offline (or in the demo) it falls back to the queued write.
+   * three-way merge and a version check; missing columns fail without dropping data.
+   * Offline live saves fail rather than queue; demo saves remain local.
    */
   const updateNow = useCallback(async (table, id, patch) => {
     const target = table === 'clinic' ? 'clinics' : table === 'profile' ? 'profiles' : table;
@@ -536,10 +538,11 @@ export function StoreProvider({ children, session }) {
       : table === 'profile' ? stateRef.current.profile
         : (stateRef.current[table] ?? []).find((r) => r.id === id);
 
-    if (mode !== 'live' || !navigator.onLine || !supabase) {
+    if (mode !== 'live') {
       await update(table, id, patch);
-      return { queued: true };
+      return { demo: true };
     }
+    if (!navigator.onLine || !supabase) throw new Error('Settings require an online, server-confirmed save. Nothing was saved or queued.');
 
     const { data: current, error: readError } = await supabase.from(target).select('*').eq('id', id).maybeSingle();
     if (readError) throw readError;
@@ -547,26 +550,27 @@ export function StoreProvider({ children, session }) {
     if (!current && table === 'profile') {
       // First write for this account's profile: create the row with the edit in it.
       const { data: created, error: createError } = await supabase.from('profiles')
-        .upsert({ id, ...patch }, { onConflict: 'id' }).select().single();
+        .insert({ id, ...patch }).select().single();
       if (createError) throw createError;
       persistLocal((prev) => ({ ...prev, profile: { ...(prev.profile ?? {}), ...created } }));
       return { row: created, queued: false, created: true };
     }
     if (!current) throw new Error(`That record is no longer in the database — it may have been deleted on another device.`);
 
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const conflict = Object.keys(patch).some((key) => !same(patch[key], baseRow?.[key]) && !same(current[key], baseRow?.[key]) && !same(patch[key], current[key]));
+    if (conflict) throw new Error('Settings changed on another device. Reload and review before saving.');
     const merged = mergeFields({ table: target, base: baseRow ?? null, local: patch, remote: current });
-    const payload = { ...merged.patch, updated_at: new Date().toISOString() };
-    if (!Object.keys(merged.patch).length) { persistLocal({}); return { row: current, unchanged: true }; }
-
-    let result = await supabase.from(target).update(payload).eq('id', id).select().single();
-    const missing = result.error ? unknownColumn(result.error) : null;
-    if (missing && Object.prototype.hasOwnProperty.call(payload, missing)) {
-      // A database still on the previous schema: keep every column it does have.
-      const trimmed = { ...payload };
-      delete trimmed[missing];
-      result = await supabase.from(target).update(trimmed).eq('id', id).select().single();
+    if (merged.conflicts.length) throw new Error('Settings conflict with another device. Reload and review.');
+    if (!Object.keys(merged.patch).length) {
+      if (table === 'profile') persistLocal((prev) => ({ ...prev, profile: { ...(prev.profile ?? {}), ...current } }));
+      return { row: current, unchanged: true };
     }
+    if (!current.updated_at) throw new Error('Cannot safely confirm this settings version. No change was saved.');
+    const payload = { ...merged.patch, updated_at: new Date().toISOString() };
+    const result = await supabase.from(target).update(payload).eq('id', id).eq('updated_at', current.updated_at).select().maybeSingle();
     if (result.error) throw result.error;
+    if (!result.data) throw new Error('Settings changed on another device. Reload and review before saving.');
 
     const row = result.data;
     persistLocal((prev) => {
@@ -577,50 +581,18 @@ export function StoreProvider({ children, session }) {
     return { row, queued: false };
   }, [mode, update, persistLocal]);
 
-  /**
-   * Claim the clinic's public booking address.
-   *
-   * `slug` is not just another column: it is the last part of a link the owner is
-   * about to print, so it has to end up as *the* address the public page answers
-   * on. `set_clinic_slug()` (schema 9) normalises what was typed, steps aside if
-   * another clinic holds it, fills it from the clinic's name when the field is
-   * empty, and returns the address that is now live — so the caller can show the
-   * saved link instead of guessing at it.
-   *
-   * Two fallbacks keep older deployments and a flat network working: a database
-   * still on schema 8 has no such function, and a queue that is offline cannot
-   * call one, so both write the row the ordinary way (the offline queue replays it).
-   */
+  /** Demo-only slug helper. A live claim remains paused with clinic settings. */
   const saveBookingSlug = useCallback(async (desired) => {
+    assertFinalWriteAvailable(mode, 'clinics');
+    if (mode !== 'demo') throw new Error('Live booking-link changes are temporarily disabled.');
+    assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
     const clinic = stateRef.current.clinic;
     if (!clinic?.id) throw new Error('Open a clinic before setting a booking link.');
     const wanted = clinicSlug(desired || clinic.slug || clinic.name || '');
     if (!wanted) throw new Error('Give the clinic a name, or type a link name.');
-
-    const mirror = (slug) => persistLocal((prev) => (
-      prev.clinic ? { ...prev, clinic: { ...prev.clinic, slug } } : prev
-    ));
-
-    // Demo, or a queue with no network: the row write is the only honest answer.
-    if (mode === 'demo' || !navigator.onLine) {
-      mirror(wanted);
-      if (mode === 'demo') return wanted;
-      await update('clinic', clinic.id, { slug: wanted });
-      return wanted;
-    }
-
-    const { data, error: e } = await supabase.rpc('set_clinic_slug', { p_clinic: clinic.id, p_slug: wanted });
-    if (!e && typeof data === 'string' && data) {
-      mirror(data);
-      return data;
-    }
-    // PGRST202/42883 = this project has not run schema 9 yet. Anything else is a
-    // real refusal (not the owner, clinic gone) and belongs to the caller.
-    if (e && !missingFunction(e)) throw e;
-    mirror(wanted);
     await update('clinic', clinic.id, { slug: wanted });
     return wanted;
-  }, [mode, persistLocal, update]);
+  }, [mode, update, session]);
 
   const createClinic = useCallback(async ({ clinic, owner }) => {
     if (mode === 'demo') {
@@ -655,42 +627,36 @@ export function StoreProvider({ children, session }) {
     const clean = normaliseBranchName(name);
     if (!clean) throw new Error('Give the branch a name.');
     const current = stateRef.current;
-    const plan = currentPlan(current);
+    if (mode !== 'demo') throw new Error('Live branch creation is temporarily disabled pending server safeguards.');
+    assertDemoTeamOwner(current.staff, session?.user?.id);
+    const plan = currentPlan({ license: resolveLicense({ ...licenseInputRef.current, now: new Date() }), centralSync: { enabled: centralEnabled, ...centralState }, clinic: current.clinic });
     const cap = planLimits(plan).branches;
-    const activeCount = (current.branches ?? []).filter((b) => b.active).length;
+    const activeCount = (current.branches ?? []).filter((b) => b.active !== false).length;
     if (cap !== null && activeCount >= cap) {
       throw new Error(`The ${planLabel(plan)} plan allows ${cap} branch${cap === 1 ? '' : 'es'}. Upgrade to add another.`);
     }
     const code = uniqueBranchCode(clean, (current.branches ?? []).map((b) => b.code));
     const stamp = new Date().toISOString();
-    if (mode === 'demo') {
-      const row = {
-        id: `branch-${nextId()}`, clinic_id: current.clinic?.id, name: clean, code,
-        active: true, created_at: stamp, updated_at: stamp,
+    const row = {
+      id: `branch-${nextId()}`, clinic_id: current.clinic?.id, name: clean, code,
+      active: true, created_at: stamp, updated_at: stamp,
+    };
+    persistLocal((prev) => {
+      const owners = (prev.staff ?? []).filter((member) => member.role === ROLE_OWNER && member.active !== false);
+      return {
+        ...prev,
+        branches: [...(prev.branches ?? []), row],
+        staffBranches: [
+          ...(prev.staffBranches ?? []),
+          ...owners.map((owner) => ({
+            staff_id: owner.id, branch_id: row.id, active: true,
+            created_at: stamp, updated_at: stamp,
+          })),
+        ],
       };
-      persistLocal((prev) => {
-        const owners = (prev.staff ?? []).filter((member) => member.role === ROLE_OWNER && member.active);
-        return {
-          ...prev,
-          branches: [...(prev.branches ?? []), row],
-          staffBranches: [
-            ...(prev.staffBranches ?? []),
-            ...owners.map((owner) => ({
-              staff_id: owner.id, branch_id: row.id, active: true,
-              created_at: stamp, updated_at: stamp,
-            })),
-          ],
-        };
-      });
-      return row;
-    }
-    const { data, error } = await supabase.rpc('create_branch', {
-      p_clinic: current.clinic?.id, p_name: clean,
     });
-    if (error) throw error;
-    await loadLive({ quiet: true });
-    return data;
-  }, [mode, persistLocal, loadLive]);
+    return row;
+  }, [mode, persistLocal, session, centralEnabled, centralState]);
 
   /** Replace one staff row's assignments in the demo only. */
   const assignStaffBranches = useCallback(async (staffId, branchIds) => {

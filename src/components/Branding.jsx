@@ -220,14 +220,14 @@ export function LogoUploader({ kind, value, clinicName, color, onChange, disable
  * The whole branding section: both logos, the printing toggle and the clinic
  * name/accent that the documents use alongside them.
  */
-export function BrandingFields({ clinic, onChange, disabled }) {
+export function BrandingFields({ clinic, onChange, disabled, nameReadOnly = false }) {
   return (
     <div className="stack" style={{ gap: 12 }}>
-      <Field label="Clinic name on documents">
+      <Field label="Clinic name on documents" hint={nameReadOnly ? 'Change and save the clinic name on the Clinic tab.' : undefined}>
         <Input
           value={clinic.name ?? ''}
           onChange={(e) => onChange({ name: e.target.value })}
-          disabled={disabled}
+          disabled={disabled || nameReadOnly}
           placeholder="Sunrise Multispecialty OPD"
         />
       </Field>

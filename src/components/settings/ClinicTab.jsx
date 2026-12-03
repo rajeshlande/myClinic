@@ -17,16 +17,16 @@ import { useToast } from '../ui.jsx';
 
 export default function ClinicTab({ clinic, setClinic, saveClinic, saving, followUpError, nextClosedLine, profile, savedSlug, publicLink, slugPending }) {
   const store = useStore();
-  const role = store.role ?? 'owner';
-  const canEdit = can(role, 'clinic:settings');
-  const clinicState = store.clinic ?? {};
+  const role = store.role ?? null;
+  const canEdit = Boolean(store.currentStaff) && store.currentStaff.active !== false && can(role, 'clinic:settings');
+  const clinicState = clinic ?? {};
   const navigate = useNavigate();
   const toast = useToast();
   return (
     <>
         <Card>
           <CardHead title="Clinic profile" sub="Appears on invoices, prescriptions and reminders" icon={Building2}
-            action={<Button size="sm" variant="primary" icon={Save} onClick={saveClinic} loading={saving}>Save</Button>} />
+            action={<Button size="sm" variant="primary" icon={Save} onClick={() => saveClinic('clinic')} loading={saving} disabled={!canEdit || store.mode === 'live'}>Save</Button>} />
           <div className="card-body">
             <div className="form-grid">
               <Field label="Clinic name" className="span-2"><Input value={clinic.name ?? ''} onChange={(e) => setClinic((c) => ({ ...c, name: e.target.value }))} /></Field>
@@ -180,7 +180,7 @@ export default function ClinicTab({ clinic, setClinic, saveClinic, saving, follo
             </Field>
 
             <div className="row wrap" style={{ gap: 8 }}>
-              <Button variant="primary" icon={Save} onClick={saveClinic} loading={saving} disabled={!canEdit}>
+              <Button variant="primary" icon={Save} onClick={() => saveClinic('booking')} loading={saving} disabled={!canEdit || store.mode === 'live'}>
                 Save booking settings
               </Button>
               <Button variant="ghost" icon={ExternalLink} disabled={!savedSlug} onClick={() => navigate(`/book/${savedSlug}`)}>

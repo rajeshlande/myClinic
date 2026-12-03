@@ -115,20 +115,19 @@ test('Settings shows the saved link, not a guessed one', () => {
 test('saving the clinic no longer writes a made-up slug into the row', () => {
   const body = code(settings);
   // `slug: … || 'clinic'` on the update patch is what silently made the field and
-  // the database disagree; the address is written by store.saveBookingSlug() alone.
+  // the database disagree; live writes remain paused until an atomic claim is verified.
   assert.doesNotMatch(body, /slug: clinicState\.slug \|\|/);
-  assert.match(body, /store\.saveBookingSlug\(/);
-  assert.match(body, /setClinic\(\(c\) => \(\{ \.\.\.c, slug: live \}\)\)/);
+  assert.match(body, /store\.mode === 'live'[\s\S]*?temporarily disabled/);
+  assert.match(body, /section === 'booking'/);
+  assert.match(body, /patch = \{ slug, booking_enabled/);
 });
 
-test('saveBookingSlug writes through set_clinic_slug and survives an older database', () => {
+test('booking-link helper is demo-only while live clinic settings are paused', () => {
   const body = code(store);
-  assert.match(body, /rpc\('set_clinic_slug', \{ p_clinic: clinic\.id, p_slug: wanted \}\)/);
-  // schema 8 projects have no such function: the plain row write is the fallback,
-  // and every other error (not the owner, clinic gone) is re-thrown
-  assert.match(body, /missingFunction\(e\)/);
-  assert.match(body, /update\('clinic', clinic\.id, \{ slug: wanted \}\)/);
-  assert.match(body, /PGRST202/);
+  const helper = body.slice(body.indexOf('const saveBookingSlug'), body.indexOf('const createClinic'));
+  assert.match(helper, /assertFinalWriteAvailable\(mode, 'clinics'\)/);
+  assert.match(helper, /mode !== 'demo'/);
+  assert.doesNotMatch(helper, /supabase\.rpc/);
 });
 
 /* ------------------------------------------------- the public page itself */

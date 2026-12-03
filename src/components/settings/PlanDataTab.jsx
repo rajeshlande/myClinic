@@ -70,12 +70,12 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
             <div className="card-body stack">
               <div className="row wrap" style={{ gap: 8 }}>
                 <Button variant="subtle" icon={Download} onClick={exportAll}>Export patients (CSV)</Button>
-                <Button variant="subtle" icon={Download} onClick={() => { downloadFile(`myclinic-invoices-${today()}.csv`, toCSV(store.invoices, [{ label: 'Invoice', key: 'number' }, { label: 'Date', key: 'issued_on' }, { label: 'Total', value: (i) => (i.total_paise / 100).toFixed(2) }, { label: 'Paid', value: (i) => (i.paid_paise / 100).toFixed(2) }, { label: 'Method', key: 'method' }, { label: 'Status', key: 'status' }])); toast.success('Invoice export downloaded.'); }}>Export invoices (CSV)</Button>
+                <Button variant="subtle" icon={Download} onClick={() => { downloadFile(`myclinic-invoices-${today()}.csv`, toCSV(store.invoices, [{ label: 'Branch view', value: () => store.branchScopeLabel }, { label: 'Invoice', key: 'number' }, { label: 'Date', key: 'issued_on' }, { label: 'Total', value: (i) => (i.total_paise / 100).toFixed(2) }, { label: 'Paid', value: (i) => (i.paid_paise / 100).toFixed(2) }, { label: 'Method', key: 'method' }, { label: 'Status', key: 'status' }])); toast.success(`Invoice export downloaded for ${store.branchScopeLabel}.`); }}>Export invoices (CSV)</Button>
               </div>
-              <p className="tiny muted">Exports include only this clinic’s records. No patient data leaves your account unless you download it.</p>
+              <p className="tiny muted">Invoices and patient visit counts cover the current branch view: {store.branchScopeLabel}. The patient register includes the clinic’s visible patients. Downloaded files contain sensitive data; handle them securely.</p>
               {store.mode === 'demo' ? (
                 <div className="row" style={{ borderTop: '1px solid var(--border)', paddingTop: 12, gap: 8, flexWrap: 'wrap' }}>
-                  <Button variant="subtle" icon={RefreshCw} onClick={() => { store.resetDemo(); toast.success('Demo workspace reset.'); }}>Reset demo data</Button>
+                  <Button variant="subtle" icon={RefreshCw} onClick={() => setResetOpen(true)}>Reset demo data</Button>
                   <Button variant="danger" icon={Trash2} onClick={() => setResetOpen(true)}>Clear this browser’s demo</Button>
                 </div>
               ) : (

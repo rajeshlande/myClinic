@@ -12,8 +12,8 @@ import { useStore } from '../../lib/store.jsx';
 
 export default function BrandingTab({ clinic, setClinic, saveClinic, saving, profile }) {
   const store = useStore();
-  const role = store.role ?? 'owner';
-  const canEdit = can(role, 'clinic:settings');
+  const role = store.role ?? null;
+  const canEdit = Boolean(store.currentStaff) && store.currentStaff.active !== false && can(role, 'clinic:settings');
   return (
     <>
         <Card>
@@ -21,7 +21,7 @@ export default function BrandingTab({ clinic, setClinic, saveClinic, saving, pro
             title="Logos & branding"
             sub="Used on prescriptions, invoices, and ready for WhatsApp and email"
             icon={ImagePlus}
-            action={<Button size="sm" variant="primary" icon={Save} onClick={saveClinic} loading={saving}>Save</Button>}
+            action={<Button size="sm" variant="primary" icon={Save} onClick={() => saveClinic('branding')} loading={saving} disabled={!canEdit || store.mode === 'live'}>Save</Button>}
           />
           <div className="card-body stack" style={{ gap: 14 }}>
             {!can(role, 'clinic:settings') ? (
@@ -46,8 +46,9 @@ export default function BrandingTab({ clinic, setClinic, saveClinic, saving, pro
             </div>
 
             <BrandingFields
-              clinic={clinic}
-              disabled={!can(role, 'clinic:settings') || saving}
+              clinic={{ ...clinic, name: store.clinic?.name }}
+              nameReadOnly
+              disabled={!canEdit || saving || store.mode === 'live'}
               onChange={(patch) => setClinic((c) => ({ ...c, ...patch }))}
             />
 

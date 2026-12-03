@@ -15,7 +15,7 @@ import {
   addDays, daysBetween, followUpDue, formatDate, relativeDay, today,
 } from '../lib/logic.mjs';
 import {
-  reminderDrafts, reminderKind, reminderLog, reminderSuppressed, reminderText, whatsappLink,
+  inQuietHours, reminderDrafts, reminderKind, reminderLog, reminderSuppressed, reminderText, whatsappLink,
 } from '../lib/daybook.mjs';
 
 export default function FollowUps() {
@@ -101,6 +101,8 @@ export default function FollowUps() {
 
   function canAct(draft) {
     if (storeRef.current.mode === 'live') { toast.error('Reminder actions are temporarily disabled until logging is server-confirmed.'); return false; }
+    const now = new Date();
+    if (inQuietHours(storeRef.current.profile?.quiet_hours ?? '21:00-08:00', now.getHours() * 60 + now.getMinutes())) { toast.error('Reminder queue actions are held during quiet hours.'); return false; }
     if (reminderSuppressed(storeRef.current.reminders ?? [], draft.key, draft.kind, today())) { toast.error('This reminder was already marked sent or skipped. Review the log.'); return false; }
     const patient = storeRef.current.patients.find((p) => p.id === draft.patient_id);
     const permission = canMessage(patient);
@@ -256,7 +258,7 @@ export default function FollowUps() {
           {queue.held ? (
             <div className="notice warn">
               <strong className="small">Inside your quiet hours ({queue.quietHours})</strong>
-              <span className="tiny">Nothing is sent automatically here — but these are drafted to go out first thing in the morning.</span>
+              <span className="tiny">Queue copy, WhatsApp and sent actions are held until quiet hours end. Nothing is sent automatically; staff must review and act.</span>
             </div>
           ) : null}
 
@@ -274,9 +276,9 @@ export default function FollowUps() {
                       </div>
                       <Badge tone={kind.tone}>{kind.label}</Badge>
                       <div className="row-actions no-print">
-                        <Button size="sm" variant="ghost" icon={Copy} disabled={store.mode === 'live' || draft.possibleBooking} onClick={() => copyDraft(draft)}>Copy</Button>
-                        <Button size="sm" variant="subtle" icon={MessageSquare} disabled={store.mode === 'live' || draft.possibleBooking} onClick={() => openWhatsApp(draft)}>WhatsApp</Button>
-                        <Button size="sm" variant="ghost" icon={Check} disabled={store.mode === 'live' || draft.possibleBooking} onClick={() => markSent(draft)}>Sent</Button>
+                        <Button size="sm" variant="ghost" icon={Copy} disabled={store.mode === 'live' || draft.possibleBooking || draft.hold} onClick={() => copyDraft(draft)}>Copy</Button>
+                        <Button size="sm" variant="subtle" icon={MessageSquare} disabled={store.mode === 'live' || draft.possibleBooking || draft.hold} onClick={() => openWhatsApp(draft)}>WhatsApp</Button>
+                        <Button size="sm" variant="ghost" icon={Check} disabled={store.mode === 'live' || draft.possibleBooking || draft.hold} onClick={() => markSent(draft)}>Sent</Button>
                         <IconButton icon={X} label={`Skip ${draft.patient_name}`} disabled={store.mode === 'live'} className="plain sm" onClick={() => skipDraft(draft)} />
                       </div>
                     </div>

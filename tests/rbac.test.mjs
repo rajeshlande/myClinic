@@ -254,7 +254,7 @@ test('the settings page shows a seat only what it can act on', () => {
     const line = settings.split('\n').find((l) => l.includes(`{ value: ${owner_tab}`));
     assert.ok(line, `${owner_tab} tab exists`);
   }
-  assert.match(settings, /const canEdit = can\(role, 'clinic:settings'\)/);
+  assert.match(settings, /const canEdit = Boolean\(store\.currentStaff\) && store\.currentStaff\.active !== false && can\(role, 'clinic:settings'\)/);
 });
 
 test('the sidebar plan panel is absent for a seat that cannot open the plan', () => {

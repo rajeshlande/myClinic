@@ -18,7 +18,7 @@ export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
     <>
         <Card>
           <CardHead title="Billing & invoices" sub="GST treatment and invoice numbering" icon={CreditCard}
-            action={<Button size="sm" variant="primary" icon={Save} onClick={saveClinic} loading={saving}>Save</Button>} />
+            action={<Button size="sm" variant="primary" icon={Save} onClick={() => saveClinic('billing')} loading={saving} disabled={store.mode === 'live'}>Save</Button>} />
           <div className="card-body stack">
             <label className="check">
               <input type="checkbox" checked={Boolean(clinic.gst_enabled)} onChange={(e) => setClinic((c) => ({ ...c, gst_enabled: e.target.checked }))} />
@@ -33,8 +33,8 @@ export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
                   {[0, 5, 12, 18].map((r) => <option key={r} value={r}>{r}%</option>)}
                 </Select>
               </Field>
-              <Field label="Invoice prefix" hint="Example: INV/2526/0001">
-                <Input value={clinic.invoice_prefix ?? 'INV'} onChange={(e) => setClinic((c) => ({ ...c, invoice_prefix: e.target.value.toUpperCase().slice(0, 8) }))} />
+              <Field label="Invoice numbering" hint="Numbering is fixed to INV in the demo; live numbering requires server review.">
+                <Input value="INV" disabled />
               </Field>
             </div>
             <div className="row small" style={{ background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5, gap: 8 }}>
@@ -57,7 +57,7 @@ export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
         </Card>
         <Card>
           <CardHead title="Payments &amp; UPI" sub="How patients settle an unpaid invoice" icon={QrCode}
-            action={<Button size="sm" variant="primary" icon={Save} onClick={saveClinic} loading={saving}>Save</Button>} />
+            action={<Button size="sm" variant="primary" icon={Save} onClick={() => saveClinic('upi')} loading={saving} disabled={store.mode === 'live'}>Save</Button>} />
           <div className="card-body stack" style={{ gap: 14 }}>
             <div className="form-grid">
               <Field label="Clinic UPI ID (VPA)" hint={clinic.upi_id && !isValidUpiId(clinic.upi_id) ? 'Does not look like a UPI ID — expected something like clinic@okhdfcbank' : 'Printed as a QR on every unpaid invoice, e.g. sunrise.opd@okicici'}>
@@ -85,7 +85,7 @@ export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
               <input type="checkbox" checked={clinic.upi_qr_on_invoices !== false} onChange={(e) => setClinic((c) => ({ ...c, upi_qr_on_invoices: e.target.checked }))} />
               <span>
                 <strong className="small">Print a UPI QR on unpaid invoices</strong>
-                <span className="tiny muted" style={{ display: 'block' }}>The QR carries the invoice number and the exact balance, so the patient cannot pay the wrong amount.</span>
+                <span className="tiny muted" style={{ display: 'block' }}>The QR carries the invoice number and the exact balance, but payment amount and recipient must still be verified in the payment app.</span>
               </span>
             </label>
 

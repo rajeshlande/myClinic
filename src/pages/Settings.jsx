@@ -4,12 +4,13 @@ import { Save, ShieldCheck } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useAuth } from '../lib/auth-context.jsx';
 import { useToast, Select, Tabs } from '../components/ui.jsx';
-import { normaliseVpa } from '../lib/upi.mjs';
+import { isValidUpiId, normaliseVpa } from '../lib/upi.mjs';
 import { ACCENTS, applyDensity, applyTheme, readAccent, readTheme, saveAccent, saveTheme } from '../lib/theme.js';
 import { can, ROLE_BLURB, ROLE_LABEL } from '../lib/permissions.js';
 import { BOOKING_HORIZON_DAYS, bookingUrl, clinicSlug } from '../lib/public-booking.mjs';
 import { clinicSessions, closure, normaliseDates, normaliseWeekdays, validateFollowUpDays, validateSessions } from '../lib/hours.mjs';
 import { rememberError } from '../lib/errors.mjs';
+import { validQuietHours } from '../lib/settings-safety.mjs';
 import { DEFAULT_PREFERENCES, downloadFile, moneyToPaise, paiseToInput, addDays, profilePatch, today, toCSV } from '../lib/logic.mjs';
 import BrandingTab from '../components/settings/BrandingTab.jsx';
 import ClinicTab from '../components/settings/ClinicTab.jsx';
@@ -29,7 +30,7 @@ export default function Settings() {
   const [tab, setTab] = useState('clinic');
   const [accent, setAccent] = useState(readAccent());
   const [syncOpen, setSyncOpen] = useState(false);
-  const role = store.role ?? 'owner';
+  const role = store.role ?? null;
   const [saving, setSaving] = useState(false);
   const [theme, setTheme] = useState(readTheme());
   const [planOpen, setPlanOpen] = useState(false);
@@ -57,7 +58,7 @@ export default function Settings() {
 
   useEffect(() => { applyDensity(prefs.density); }, [prefs.density]);
 
-  const canEdit = can(role, 'clinic:settings');
+  const canEdit = Boolean(store.currentStaff) && store.currentStaff.active !== false && can(role, 'clinic:settings');
   // A seat only sees the settings it can act on: the clinic's identity, GST setup,
   // booking link and plan are the owner's screens, so a front-desk account gets its
   // own details, the look of the app and the sync status — nothing it would only be
@@ -104,64 +105,51 @@ export default function Settings() {
     return 'Open every day for the next two weeks.';
  })();
 
-  async function saveClinic() {
+  async function saveClinic(section) {
+    if (!canEdit) { toast.error('Only an active owner can change clinic settings.'); return; }
+    if (store.mode === 'live') { toast.error('Live clinic settings are temporarily disabled pending server-side safeguards. Nothing was saved.'); return; }
     setSaving(true);
     try {
-      let fee, followUp;
-      try { fee = moneyToPaise(clinic.fee); followUp = moneyToPaise(clinic.follow_up_fee); }
-      catch { toast.error('The consultation and follow-up fees must be plain rupee amounts, for example 500.'); setSaving(false); return; }
-
-      // Hours and the follow-up window are checked here as well as in Postgres, so
-      // a bad value is answered in the field's own words rather than as a 400.
-      const hours = validateSessions(clinic.sessions, { label: 'Clinic hours' });
-      if (!hours.ok) { toast.error(hours.error); setSaving(false); return; }
-      const followUpProblem = validateFollowUpDays(clinic.follow_up_days);
-      if (followUpProblem) { toast.error(followUpProblem); setSaving(false); return; }
-      await store.updateNow('clinic', store.clinic.id, {
-        name: clinic.name?.trim(), clinic_type: clinic.clinic_type, phone: clinic.phone, email: clinic.email,
-        address: clinic.address, gstin: clinic.gstin, brand_color: clinic.brand_color,
-        consultation_fee_paise: fee, follow_up_fee_paise: followUp,
-        follow_up_days: Number(clinic.follow_up_days),
-        slot_minutes: Number(clinic.slot_minutes) || 15,
-        // open_time/close_time stay written as the outer edges of the day, so any
-        // older screen (and the public booking page on a stale cache) still reads
-        // sane hours. The truth is `sessions`.
-        open_time: hours.sessions[0].start,
-        close_time: hours.sessions[hours.sessions.length - 1].end,
-        sessions: hours.sessions,
-        closed_weekdays: normaliseWeekdays(clinic.closed_weekdays),
-        closed_dates: normaliseDates(clinic.closed_dates),
-        gst_enabled: Boolean(clinic.gst_enabled), gst_rate: Number(clinic.gst_rate) || 0,
-        invoice_prefix: clinic.invoice_prefix || 'INV',
-        booking_enabled: clinicState.booking_enabled !== false,
-        booking_horizon_days: Number(clinicState.booking_horizon_days) || BOOKING_HORIZON_DAYS,
-        booking_note: (clinicState.booking_note ?? '').slice(0, 120),
-        // Branding travels with the clinic row so it survives offline and appears
-        // on every document without a second fetch.
-        logo_square_url: clinic.logo_square_url ?? null,
-        logo_wide_url: clinic.logo_wide_url ?? null,
-        logo_on_documents: clinic.logo_on_documents !== false,
-        // UPI collection — the VPA printed as a QR on unpaid invoices.
-        upi_id: normaliseVpa(clinic.upi_id),
-        upi_payee_name: String(clinic.upi_payee_name ?? '').trim(),
-        upi_qr_on_invoices: clinic.upi_qr_on_invoices !== false,
-     });
-      // `slug` is written separately: set_clinic_slug() normalises it, steps aside
-      // if another clinic holds the address and hands back the one that is live, so
-      // the field ends up showing exactly what a patient will open.
-      if (typedSlug !== savedSlug) {
-        const live = await store.saveBookingSlug(typedSlug || clinicState.name);
-        setClinic((c) => ({ ...c, slug: live }));
-        toast.success(`Clinic profile saved. Booking link is /book/${live}.`);
-     } else {
-        toast.success('Clinic profile saved.');
-     }
-   } catch (e) {
-      const explained = rememberError(e, 'Save the clinic profile');
+      let patch;
+      if (section === 'clinic') {
+        if (!String(clinic.name ?? '').trim()) throw new Error('Enter a clinic name.');
+        if (!String(clinic.fee ?? '').trim() || !String(clinic.follow_up_fee ?? '').trim()) throw new Error('Enter both fees; use 0 only when intentionally free.');
+        const fee = moneyToPaise(clinic.fee), followUp = moneyToPaise(clinic.follow_up_fee);
+        if (fee > 99999999 || followUp > 99999999) throw new Error('Fee exceeds the supported limit.');
+        const hours = validateSessions(clinic.sessions, { label: 'Clinic hours' });
+        if (!hours.ok) throw new Error(hours.error);
+        const problem = validateFollowUpDays(clinic.follow_up_days);
+        if (problem) throw new Error(problem);
+        patch = { name: clinic.name.trim(), clinic_type: clinic.clinic_type, phone: clinic.phone, email: clinic.email,
+          address: clinic.address, gstin: clinic.gstin, brand_color: clinic.brand_color,
+          consultation_fee_paise: fee, follow_up_fee_paise: followUp, follow_up_days: Number(clinic.follow_up_days),
+          slot_minutes: Number(clinic.slot_minutes) || 15, open_time: hours.sessions[0].start,
+          close_time: hours.sessions.at(-1).end, sessions: hours.sessions,
+          closed_weekdays: normaliseWeekdays(clinic.closed_weekdays), closed_dates: normaliseDates(clinic.closed_dates) };
+      } else if (section === 'booking') {
+        const slug = clinicSlug(clinic.slug || clinic.name);
+        if (!slug) throw new Error('Enter a booking link name.');
+        patch = { slug, booking_enabled: clinic.booking_enabled !== false,
+          booking_horizon_days: Number(clinic.booking_horizon_days) || BOOKING_HORIZON_DAYS,
+          booking_note: String(clinic.booking_note ?? '').slice(0, 120) };
+      } else if (section === 'branding') {
+        patch = { logo_square_url: clinic.logo_square_url ?? null, logo_wide_url: clinic.logo_wide_url ?? null,
+          logo_on_documents: clinic.logo_on_documents !== false };
+      } else if (section === 'billing') {
+        patch = { gst_enabled: Boolean(clinic.gst_enabled), gst_rate: Number(clinic.gst_rate) || 0 };
+      } else if (section === 'upi') {
+        const vpa = normaliseVpa(clinic.upi_id);
+        if (vpa && !isValidUpiId(vpa)) throw new Error('Enter a valid UPI ID or leave it blank.');
+        patch = { upi_id: vpa, upi_payee_name: String(clinic.upi_payee_name ?? '').trim(),
+          upi_qr_on_invoices: clinic.upi_qr_on_invoices !== false };
+      } else throw new Error('Choose a settings section to save.');
+      await store.updateNow('clinic', store.clinic.id, patch);
+      toast.success('Demo settings saved.');
+    } catch (e) {
+      const explained = rememberError(e, 'Save clinic settings');
       toast.error(explained.message, explained.hint);
-      console.warn('clinic profile save failed', explained.code, explained.detail);
-   } finally { setSaving(false); }
- }
+    } finally { setSaving(false); }
+  }
 
   /**
    * Save my account.
@@ -176,22 +164,18 @@ export default function Settings() {
    * preference cannot break saving again, and if a column is genuinely missing
    * the message names it and says to re-run schema.sql.
    */
-  async function saveProfile() {
+  async function saveProfile(section) {
     setSaving(true);
     try {
-      if (!profile.full_name.trim()) { toast.error('Add your name — it is printed on the prescriptions you sign.'); setSaving(false); return; }
-      const patch = profilePatch(profile, prefs, theme);
-      if (store.mode === 'demo') {
-        toast.success('Profile saved in the demo workspace.');
-     } else {
-        const id = store.profile?.id ?? user?.id;
-        if (!id) { toast.error('You are not signed in, so there is nothing to save to. Sign in again.'); setSaving(false); return; }
-        // `updateNow` waits for the database and throws its answer, so "saved"
-        // is only ever shown once the server has actually accepted the write.
-        if (store.profile) await store.updateNow('profile', id, patch);
-        else await store.create('profile', { id, ...patch });
-        toast.success('Profile and preferences saved.');
-     }
+      if (section === 'account' && !profile.full_name.trim()) throw new Error('Add your name — it is printed on the prescriptions you sign.');
+      if (section === 'preferences' && !validQuietHours(prefs.quiet_hours)) throw new Error('Quiet hours must use valid times, for example 21:00-08:00.');
+      if (!['account', 'preferences'].includes(section)) throw new Error('Choose a profile section to save.');
+      const patch = section === 'account' ? profilePatch(profile) : profilePatch({}, prefs, theme);
+      delete patch.send_review_request; // not supported by the current profile schema or workflow
+      const id = store.profile?.id ?? user?.id;
+      if (!id) throw new Error('There is no profile to save.');
+      await store.updateNow('profile', id, patch);
+      toast.success(store.mode === 'demo' ? 'Profile saved in the demo workspace.' : 'Settings confirmed by the server.');
       setSaving(false);
    } catch (e) {
       const explained = rememberError(e, 'Save my account');
@@ -220,11 +204,12 @@ export default function Settings() {
       { label: 'Phone', key: 'phone' },
       { label: 'Gender', key: 'gender' },
       { label: 'DOB', key: 'dob' },
-      { label: 'Visits', value: (p) => store.consultations.filter((c) => c.patient_id === p.id).length },
-      { label: 'Invoices', value: (p) => store.invoices.filter((i) => i.patient_id === p.id).length },
+      { label: 'Consultations in selected branch view', value: (p) => store.consultations.filter((c) => c.patient_id === p.id).length },
+      { label: 'Invoices in selected branch view', value: (p) => store.invoices.filter((i) => i.patient_id === p.id).length },
+      { label: 'Branch view', value: () => store.branchScopeLabel },
     ]);
     downloadFile(`myclinic-patients-${today()}.csv`, csv);
-    toast.success('Patient export downloaded.');
+    toast.success(`Patient register exported; counts are for ${store.branchScopeLabel}.`);
  }
 
   // One panel per tab: the markup lives in src/components/settings/<Tab>Tab.jsx, the
@@ -250,6 +235,7 @@ export default function Settings() {
         </span>
       </div>
 
+      {store.mode === 'live' && canEdit ? <div role="status" className="notice warn">Live clinic, booking, branding, billing and branch changes are temporarily paused until server-side safeguards are verified. Profile saves require an online server response.</div> : null}
       <Tabs
         ariaLabel="Settings sections"
         value={activeTab} onChange={setTab}

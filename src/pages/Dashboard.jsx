@@ -57,7 +57,7 @@ export default function Dashboard() {
     canSeeConsultations: canReadConsults,
   }), [store.consultations, store.appointments, month, canReadConsults]);
   const cats = useMemo(() => categoryRevenue({ invoices: store.invoices, month }).slice(0, 5), [store.invoices, month]);
-  const recalls = useMemo(() => followUpDue(store.consultations, { withinDays: 7 }).slice(0, 5), [store.consultations]);
+  const recalls = useMemo(() => store.profile?.reminders_enabled === false ? [] : followUpDue(store.consultations, { withinDays: 7 }).slice(0, 5), [store.consultations, store.profile?.reminders_enabled]);
   const performers = useMemo(() => doctorPerformance({ appointments: store.appointments, consultations: store.consultations, invoices: store.invoices, doctors: store.doctors, month }), [store.appointments, store.consultations, store.invoices, store.doctors, month]);
 
   const board = useMemo(() => queueBoard({ appointments: store.appointments, patients: store.patients, doctors: store.doctors, iso: t }), [store.appointments, store.patients, store.doctors, t]);
@@ -245,7 +245,7 @@ export default function Dashboard() {
               <span className="kpi-icon"><BellRing size={15} /></span>
               <div><h3 style={{ fontSize: '0.95rem' }}>Follow-ups due</h3><span className="tiny muted">Recalls set inside consultations</span></div>
               <span className="spacer" />
-              <Badge tone={recalls.length ? 'warn' : 'success'}>{recalls.length}</Badge>
+              <Badge tone={recalls.length ? 'warn' : 'success'}>{store.profile?.reminders_enabled === false ? 'Hidden' : recalls.length}</Badge>
             </div>
             {recalls.length ? (
               <div className="stack" style={{ gap: 2 }}>
@@ -265,7 +265,7 @@ export default function Dashboard() {
                 <Button size="sm" variant="ghost" className="block" style={{ marginTop: 6 }} onClick={() => navigate('/app/follow-ups')}>All recalls</Button>
               </div>
             ) : (
-              <p className="small muted">Nothing due in the next week. Follow-up dates set during consultations show up here automatically.</p>
+              <p className="small muted">{store.profile?.reminders_enabled === false ? 'Dashboard recall reminders are hidden in your preferences. Follow-ups remain available on the Follow-ups page.' : 'Nothing due in the next week. Follow-up dates set during consultations show up here automatically.'}</p>
             )}
           </Card>
           ) : null}

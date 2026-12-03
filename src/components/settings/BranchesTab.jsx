@@ -26,10 +26,10 @@ export default function BranchesTab({ } = {}) {
   const cap = planLimits(plan).branches;
   const branches = store.branches ?? [];
   const assignments = store.staffBranches ?? [];
-  const active = branches.filter((b) => b.active);
+  const active = branches.filter((b) => b.active !== false);
   const staff = (store.staff ?? []).filter((s) => s.active);
-  const owner = store.role === ROLE_OWNER;
-  const canAdd = owner && (cap === null || active.length < cap);
+  const owner = store.role === ROLE_OWNER && Boolean(store.currentStaff) && store.currentStaff.active !== false;
+  const canAdd = owner && store.mode === 'demo' && (cap === null || active.length < cap);
   const visible = visibleBranchIds(store.role, store.currentStaff?.id, assignments, branches);
   const activeName = branches.find((b) => b.id === store.activeBranchId)?.name ?? 'None';
 
@@ -88,7 +88,8 @@ export default function BranchesTab({ } = {}) {
                 {cap === null ? 'Unlimited branches' : `${active.length} / ${cap} branches`}
               </Badge>
             </div>
-            {!canAdd && owner ? (
+            {store.mode === 'live' ? <p className="tiny muted">Live branch creation is temporarily disabled pending server safeguards.</p> : null}
+            {!canAdd && owner && store.mode === 'demo' ? (
               <p className="tiny muted">
                 The {planLabel(plan)} plan allows {cap} branch{cap === 1 ? '' : 'es'}. Upgrade to add another.
               </p>
