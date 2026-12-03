@@ -288,7 +288,7 @@ function demoBusy(slug, doctorId) {
   const horizon = addDays(today(), (ws.clinic?.booking_horizon_days ?? BOOKING_HORIZON_DAYS) + 1);
   return (ws.appointments ?? [])
     .filter((a) => a.doctor_id === doctorId && a.scheduled_on >= today() && a.scheduled_on <= horizon
-      && !['cancelled', 'no-show'].includes(a.status))
+      && a.status !== 'cancelled')
     .map((a) => ({ iso: a.scheduled_on, at: a.scheduled_at, minutes: a.duration_minutes ?? 15 }));
 }
 

@@ -6,7 +6,7 @@ import { useToast, Button, Field, IconButton, Input, Select, Textarea, Avatar, B
 import {
   APPOINTMENT_TYPES, addDays, formatMoney, formatSlotRange, relativeDay, today, validateAppointment,
 } from '../lib/logic.mjs';
-import { availableSlots, detectClashes, explainConflict, groupSlots, suggestNext } from '../lib/schedule.mjs';
+import { appointmentHoursError, availableSlots, detectClashes, explainConflict, groupSlots, nowMinutes, suggestNext } from '../lib/schedule.mjs';
 import { doctorSessions } from '../lib/hours.mjs';
 
 export default function AppointmentForm({ onClose, appointment, defaults = {}, onCreated, onRegister, baseline }) {
@@ -15,15 +15,21 @@ export default function AppointmentForm({ onClose, appointment, defaults = {}, o
   const patientSearchId = useId();
   const patientErrorId = `${patientSearchId}-error`;
   const doctors = store.doctors.filter((d) => d.active !== false);
-  const [draft, setDraft] = useState(() => ({
-    patient_id: '', doctor_id: doctors[0]?.id ?? '', scheduled_on: today(), scheduled_at: '09:00',
-    duration_minutes: store.clinic?.slot_minutes ?? 15, kind: 'New consultation',
-    source: 'walk-in', reason: '', notes: '', ...defaults, ...(appointment ?? {}),
-  }));
+  const [draft, setDraft] = useState(() => {
+    const value = {
+      patient_id: '', doctor_id: doctors[0]?.id ?? '', scheduled_on: today(), scheduled_at: '',
+      duration_minutes: store.clinic?.slot_minutes ?? 15, kind: 'New consultation',
+      source: 'walk-in', reason: '', notes: '', ...defaults, ...(appointment ?? {}),
+    };
+    value.scheduled_at = String(value.scheduled_at ?? '').slice(0, 5);
+    return value;
+  });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const savingRef = useRef(false);
+  const storeRef = useRef(store);
+  storeRef.current = store;
   const initialDraft = useRef(baseline ?? draft);
   const allowLeave = useWorkspaceGuard(draft, savingRef, { initialValue: initialDraft.current });
 
@@ -62,15 +68,21 @@ export default function AppointmentForm({ onClose, appointment, defaults = {}, o
   async function submit() {
     if (savingRef.current) return;
     const found = validateAppointment(draft);
-    const startM = Number(draft.scheduled_at.slice(0, 2)) * 60 + Number(draft.scheduled_at.slice(3, 5));
-    const endM = startM + (Number(draft.duration_minutes) || 15);
-    const closeM = Number((doctor?.day_end || '23:59').slice(0, 2)) * 60 + Number((doctor?.day_end || '23:59').slice(3, 5));
-    if (clashes.length && !(appointment && appointment.scheduled_at === draft.scheduled_at && appointment.scheduled_on === draft.scheduled_on)) {
-      found.scheduled_at = explainConflict(clashes[0]);
+    const fresh = storeRef.current;
+    const current = appointment && fresh.appointments.find((a) => a.id === appointment.id);
+    const freshDoctor = fresh.doctors.find((d) => d.id === draft.doctor_id && d.active !== false);
+    if (appointment && (!current || current.status !== 'booked' || current.scheduled_on < today())) {
+      toast.error('Only current or future booked appointments can be rescheduled.'); return;
     }
-    if (endM > closeM) found.scheduled_at = 'That visit runs past the doctor’s finishing time.';
-    if (draft.patient_id && !selectedPatient) found.patient_id = 'Choose an available patient.';
-    if (draft.doctor_id && !doctor) found.doctor_id = 'Choose an available doctor.';
+    if (draft.scheduled_on < today()) found.scheduled_on = 'Choose today or a future date.';
+    if (draft.patient_id && !fresh.patients.some((p) => p.id === draft.patient_id)) found.patient_id = 'Choose an available patient.';
+    if (draft.doctor_id && !freshDoctor) found.doctor_id = 'Choose an available doctor.';
+    if (!found.scheduled_on && !found.scheduled_at && freshDoctor) {
+      const hoursError = appointmentHoursError({ doctor: freshDoctor, clinic: fresh.clinic, iso: draft.scheduled_on, start: draft.scheduled_at, duration: draft.duration_minutes });
+      if (hoursError) found.scheduled_at = hoursError;
+      const conflicts = detectClashes(fresh.appointments, draft);
+      if (conflicts.length) found.scheduled_at = explainConflict(conflicts[0]);
+    }
     setErrors(found);
     if (Object.keys(found).length) return;
     savingRef.current = true;
@@ -86,7 +98,7 @@ export default function AppointmentForm({ onClose, appointment, defaults = {}, o
         source: draft.source,
         reason: draft.reason.trim(),
         notes: draft.notes.trim(),
-        status: appointment?.status ?? 'booked',
+        status: current?.status ?? 'booked',
       };
       let saved;
       if (appointment) {
@@ -195,7 +207,7 @@ export default function AppointmentForm({ onClose, appointment, defaults = {}, o
                 const next = suggestNext({
                   doctors, appointments: store.appointments.filter((a) => a.id !== appointment?.id),
                   iso: draft.scheduled_on, duration: Number(draft.duration_minutes) || 15,
-                  doctorId: draft.doctor_id, clinic: store.clinic,
+                  doctorId: draft.doctor_id, clinic: store.clinic, from: nowMinutes(draft.scheduled_on),
                 });
                 if (next) setDraft((d) => ({ ...d, scheduled_at: next.time, doctor_id: next.doctor_id }));
               }}
@@ -256,7 +268,7 @@ export default function AppointmentForm({ onClose, appointment, defaults = {}, o
 
         {clashes.length && draft.scheduled_at ? (
           <div className="row small" style={{ color: 'var(--warn)', background: 'var(--warn-bg)', padding: '8px 11px', borderRadius: 5, gap: 8 }}>
-            <AlertTriangle size={14} /> {explainConflict(clashes[0], patientOfName(store, draft.patient_id))}
+            <AlertTriangle size={14} /> {explainConflict(clashes[0])}
           </div>
         ) : selectedPatient && doctor ? (
           <div className="row small" style={{ color: 'var(--muted)', background: 'var(--surface-2)', padding: '9px 11px', borderRadius: 5, flexWrap: 'wrap', gap: 8 }}>
@@ -279,9 +291,4 @@ export default function AppointmentForm({ onClose, appointment, defaults = {}, o
 function formatSlotDate(iso) {
   if (!iso) return '—';
   return new Date(`${iso}T12:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
-}
-
-function patientOfName(store, id) {
-  const p = store.patients.find((x) => x.id === id);
-  return p?.full_name ?? 'This patient';
 }

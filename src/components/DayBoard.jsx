@@ -4,17 +4,17 @@ import {
 } from 'lucide-react';
 import { Avatar, Badge, Button, Card, CardHead, EmptyState, IconButton } from './ui.jsx';
 import { LIVE_STATUSES, buildDayBoard, intervalOf, nowMinutes, time } from '../lib/schedule.mjs';
-import { formatSlotRange, statusMeta } from '../lib/logic.mjs';
+import { formatSlotRange, statusMeta, today } from '../lib/logic.mjs';
 
 /** Doctor columns use the scheduling engine's interval-aware slots, including
  * blocked continuations and off-grid appointments, rather than inferring free time. */
 export function DayBoard({
-  doctors, appointments, iso, duration = 15, now = new Date(),
+  doctors, appointments, iso, duration = 15, now = new Date(), clinic = null,
   onNew, onEdit, onStatus, onConsult, onCancel, onPatient, onMessage,
 }) {
   const board = useMemo(
-    () => buildDayBoard({ doctors, appointments, iso, now, duration }),
-    [doctors, appointments, iso, duration, now],
+    () => buildDayBoard({ doctors, appointments, iso, now, duration, clinic }),
+    [doctors, appointments, iso, duration, now, clinic],
   );
   const nowM = nowMinutes(iso, now);
 
@@ -36,7 +36,7 @@ export function DayBoard({
                   <span className="tiny muted">{column.doctor.specialty || 'General OPD'} · {column.stats.total} booked · {column.stats.free} free</span>
                   <span className="tiny faint">{time(column.open)}–{time(column.close)} · {column.doctor.slot_minutes || 15} min slots</span>
                 </div>
-                <Button size="sm" variant="subtle" icon={CalendarPlus} onClick={() => {
+                <Button size="sm" variant="subtle" icon={CalendarPlus} disabled={iso < today() || !column.slots.some((slot) => slot.state === 'free')} onClick={() => {
                   const free = column.slots.find((slot) => slot.state === 'free');
                   onNew(free?.time ?? time(column.open), column.doctor.id);
                 }}>Add</Button>
@@ -48,7 +48,7 @@ export function DayBoard({
                     firstBooked={firstBooked?.id} onNew={onNew} onEdit={onEdit} onStatus={onStatus}
                     onConsult={onConsult} onCancel={onCancel} onPatient={onPatient} onMessage={onMessage} />
                 ))}
-                {!column.slots.length ? <p className="small muted">No scheduled slots for this day.</p> : null}
+                {!column.slots.length ? <p className="small muted">{column.closed ? `${column.closedReason || 'Closed'} — no slots available.` : 'No scheduled slots for this day.'}</p> : null}
               </div>
               {column.offGrid.length ? (
                 <div className="day-board-offgrid" role="list" aria-label={`${column.doctor.full_name} off-grid bookings`}>
@@ -84,7 +84,7 @@ function ScheduleSlot({ slot, doctor, iso, nowM, firstBooked, onNew, onEdit, onS
   if (!appt) {
     return (
       <div role="listitem"><button type="button" className={`schedule-free ${slot.state === 'past' ? 'past' : ''}`}
-        onClick={() => onNew(slot.time, doctor.id)} aria-describedby={`schedule-doctor-${doctor.id}`}>
+        disabled={iso < today()} onClick={() => onNew(slot.time, doctor.id)} aria-describedby={`schedule-doctor-${doctor.id}`}>
         <span className="schedule-time mono">{slot.time}</span>
         <span>{slot.state === 'past' ? 'Past — book anyway' : 'Available slot'}</span>
         <span className="schedule-book"><CalendarPlus size={14} /> Book</span>
@@ -106,15 +106,15 @@ function ScheduleSlot({ slot, doctor, iso, nowM, firstBooked, onNew, onEdit, onS
         <span className="tiny muted">{appt.kind}{appt.reason ? ` · ${appt.reason}` : ''}</span>
       </button>
       <div className="schedule-actions no-print">
-        {appt.status === 'booked' ? <Button size="sm" variant={appt.id === firstBooked ? 'primary' : 'subtle'} icon={LogIn} onClick={() => onStatus(appt, 'checked-in', 'Patient checked in.')}>Check in</Button> : null}
-        {onConsult && appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => onConsult(appt)}>Start</Button> : null}
-        {onConsult && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => onConsult(appt)}>Write notes</Button> : null}
+        {appt.status === 'booked' ? <Button size="sm" variant={appt.id === firstBooked ? 'primary' : 'subtle'} icon={LogIn} disabled={iso !== today()} onClick={() => onStatus(appt, 'checked-in', 'Patient checked in.')}>Check in</Button> : null}
+        {onConsult && iso === today() && appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => onConsult(appt)}>Start</Button> : null}
+        {onConsult && iso === today() && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => onConsult(appt)}>Write notes</Button> : null}
         {onConsult && appt.status === 'completed' ? <Button size="sm" variant="subtle" onClick={() => onConsult(appt)}>Open note</Button> : null}
         <span className="spacer" />
         {onMessage ? <IconButton icon={MessageSquare} label="Send on WhatsApp" size={14} className="plain sm" onClick={() => onMessage(appt)} /> : null}
-        {appt.status === 'booked' ? <IconButton icon={UserX} label="Mark no-show" size={14} className="plain sm" onClick={() => onStatus(appt, 'no-show', 'Marked as a no-show.')} /> : null}
-        <IconButton icon={Pencil} label="Reschedule" size={14} className="plain sm" onClick={() => onEdit(appt)} />
-        {appt.status !== 'completed' ? <IconButton icon={X} label="Cancel" size={14} className="plain sm" onClick={() => onCancel(appt)} /> : null}
+        {appt.status === 'booked' ? <IconButton icon={UserX} label="Mark no-show" size={14} disabled={iso !== today()} className="plain sm" onClick={() => onStatus(appt, 'no-show', 'Marked as a no-show.')} /> : null}
+        {appt.status === 'booked' && iso >= today() ? <IconButton icon={Pencil} label="Reschedule" size={14} className="plain sm" onClick={() => onEdit(appt)} /> : null}
+        {appt.status !== 'completed' && iso >= today() ? <IconButton icon={X} label="Cancel" size={14} className="plain sm" onClick={() => onCancel(appt)} /> : null}
       </div>
     </div>
   );
@@ -169,7 +169,7 @@ export function WeekGrid({ rows, days, onPick, selectedDoctorId }) {
                       <span className="week-bar">
                         <span style={{ width: `${Math.min(100, cell.utilization)}%` }} />
                       </span>
-                      <span className="tiny faint">{cell.free ? `${cell.free} free` : 'full'}</span>
+                      <span className="tiny faint">{cell.closed ? 'closed' : cell.free ? `${cell.free} free` : 'full'}</span>
                     </button>
                   </td>
                 ))}

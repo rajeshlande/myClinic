@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   CalendarDays, CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, LayoutGrid, List, LogIn, MessageSquare, Pencil, PlayCircle, RotateCcw, Search, UserX, X,
@@ -18,11 +18,14 @@ import {
   addDays, appointmentMatchesQuery, appointmentsForDate, formatDate, formatSlotRange, relativeDay,
   statusMeta, today,
 } from '../lib/logic.mjs';
-import { LIVE_STATUSES, buildDayBoard, nowMinutes, suggestNext, weekByDoctor, weekLoad } from '../lib/schedule.mjs';
+import { LIVE_STATUSES, appointmentHoursError, buildDayBoard, detectClashes, nowMinutes, suggestNext, weekByDoctor, weekLoad } from '../lib/schedule.mjs';
 
 export default function Appointments() {
   const store = useStore();
   const toast = useToast();
+  const storeRef = useRef(store);
+  storeRef.current = store;
+  const actionRef = useRef(false);
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [date, setDate] = useState(params.get('date') || today());
@@ -48,7 +51,7 @@ export default function Appointments() {
 
   const dayAppts = useMemo(() => appointmentsForDate(store.appointments, date, doctorId), [store.appointments, date, doctorId]);
   const board = useMemo(
-    () => buildDayBoard({ doctors: doctorsShown, appointments: store.appointments, iso: date, duration: store.clinic?.slot_minutes ?? 15 }),
+    () => buildDayBoard({ doctors: doctorsShown, appointments: store.appointments, iso: date, duration: store.clinic?.slot_minutes ?? 15, clinic: store.clinic }),
     [doctorsShown, store.appointments, date, store.clinic],
   );
 
@@ -70,39 +73,66 @@ export default function Appointments() {
     [doctorsShown, store.appointments, date, store.clinic],
   );
 
-  const week = useMemo(() => weekLoad({ doctors: doctorsShown, appointments: store.appointments, startIso: addDays(date, -3) }),
-    [doctorsShown, store.appointments, date]);
-  const weekRows = useMemo(() => weekByDoctor({ doctors: doctorsShown, appointments: store.appointments, startIso: addDays(date, -3) }),
-    [doctorsShown, store.appointments, date]);
+  const week = useMemo(() => weekLoad({ doctors: doctorsShown, appointments: store.appointments, startIso: addDays(date, -3), clinic: store.clinic }),
+    [doctorsShown, store.appointments, date, store.clinic]);
+  const weekRows = useMemo(() => weekByDoctor({ doctors: doctorsShown, appointments: store.appointments, startIso: addDays(date, -3), clinic: store.clinic }),
+    [doctorsShown, store.appointments, date, store.clinic]);
 
   async function setApptStatus(appt, next, label) {
+    if (actionRef.current) return;
+    const current = storeRef.current.appointments.find((a) => a.id === appt.id);
+    if (!current || current.status !== 'booked' || current.scheduled_on !== today() || !['checked-in', 'no-show'].includes(next)) {
+      toast.error('Attendance can only be updated for today’s booked appointments.'); return;
+    }
+    actionRef.current = true;
     try {
-      await store.update('appointments', appt.id, { status: next });
-      setLastCleared(['cancelled', 'no-show'].includes(next) ? { ...appt, from: appt.status } : null);
+      await storeRef.current.update('appointments', current.id, { status: next });
+      setLastCleared(next === 'no-show' ? { ...current, clearedStatus: next, from: current.status } : null);
       toast.success(label);
     } catch (e) { toast.error(e.message ?? 'Could not update.'); }
+    finally { actionRef.current = false; }
   }
 
   async function undoStatus(appt) {
+    if (actionRef.current) return;
+    const fresh = storeRef.current;
+    const current = fresh.appointments.find((a) => a.id === appt.id);
+    if (!current || !['cancelled', 'no-show'].includes(current.status) || (appt.clearedStatus && current.status !== appt.clearedStatus) || current.scheduled_on < today()) {
+      toast.error('This appointment cannot be restored. Review the current record.'); return;
+    }
+    if (detectClashes(fresh.appointments, current).length) {
+      toast.error('The slot is now occupied. Book a different slot instead of restoring this appointment.'); return;
+    }
+    const doctor = fresh.doctors.find((d) => d.id === current.doctor_id && d.active !== false);
+    const hoursError = appointmentHoursError({ doctor, clinic: fresh.clinic, iso: current.scheduled_on, start: String(current.scheduled_at ?? '').slice(0, 5), duration: current.duration_minutes });
+    if (hoursError) { toast.error('The appointment is outside current working hours. Book a different slot.'); return; }
+    actionRef.current = true;
     try {
-      await store.update('appointments', appt.id, { status: appt.from ?? 'booked' });
+      await fresh.update('appointments', current.id, { status: appt.from ?? 'booked' });
       setLastCleared(null);
-      toast.info('Back in the booked queue.');
+      toast.info('Appointment restored.');
     } catch (e) { toast.error(e.message ?? 'Could not update.'); }
+    finally { actionRef.current = false; }
   }
 
   async function confirmCancel() {
-    if (!cancelFor) return;
+    if (!cancelFor || actionRef.current) return;
+    const current = storeRef.current.appointments.find((a) => a.id === cancelFor.id);
+    if (!current || current.scheduled_on < today() || ['cancelled', 'completed'].includes(current.status)) {
+      toast.error('This appointment cannot be cancelled. Review the current record.'); return;
+    }
+    actionRef.current = true;
     try {
-      await store.update('appointments', cancelFor.id, { status: 'cancelled' });
-      setLastCleared({ ...cancelFor, from: cancelFor.status ?? 'booked' });
-      toast.info('Appointment cancelled. The slot is free again.');
+      await storeRef.current.update('appointments', current.id, { status: 'cancelled' });
+      setLastCleared({ ...current, clearedStatus: 'cancelled', from: current.status });
+      toast.info('Appointment cancelled.');
       setCancelFor(null);
     } catch (e) { toast.error(e.message ?? 'Could not cancel.'); }
+    finally { actionRef.current = false; }
   }
 
   const openNew = (slot, doctor) => {
-    newAppointment({ scheduled_on: date, scheduled_at: slot ?? nextFree?.time ?? '09:00', doctor_id: doctor ?? nextFree?.doctor_id, duration_minutes: store.clinic?.slot_minutes ?? 15 });
+    newAppointment({ scheduled_on: date, scheduled_at: slot ?? nextFree?.time ?? '', doctor_id: doctor ?? nextFree?.doctor_id ?? (doctorId !== 'all' ? doctorId : doctorsShown[0]?.id ?? ''), duration_minutes: store.clinic?.slot_minutes ?? 15 });
   };
 
   return (
@@ -171,7 +201,7 @@ export default function Appointments() {
               <span className="ws-num">{day.day}</span>
               <span className="ws-meter"><span style={{ width: `${Math.min(100, day.utilization)}%` }} /></span>
               <span className="tiny" style={{ color: day.total ? 'var(--brand-600)' : 'var(--faint)' }}>
-                {day.total ? `${day.total} appt` : 'free'}
+                {day.columns.length && day.columns.every((c) => c.closed) ? (day.total ? `${day.total} appt · closed` : 'closed') : day.total ? `${day.total} appt` : 'free'}
               </span>
             </button>
           );
@@ -204,8 +234,8 @@ export default function Appointments() {
         <div className="undo-strip no-print" role="status">
           <RotateCcw size={14} />
           <span className="small">
-            <b>{patientOf(lastCleared.patient_id)?.full_name ?? 'Patient'}</b> {lastCleared.status === 'no-show' ? 'marked as a no-show' : 'cancelled'}
-            {lastCleared.scheduled_at ? ` — ${formatSlotRange(lastCleared.scheduled_at, lastCleared.duration_minutes ?? 15)} is free again` : ''}
+            <b>{patientOf(lastCleared.patient_id)?.full_name ?? 'Patient'}</b> {lastCleared.clearedStatus === 'no-show' ? 'marked as a no-show' : 'cancelled'}
+            {lastCleared.clearedStatus === 'no-show' ? ' — slot remains reserved until cancelled' : lastCleared.scheduled_at ? ` — ${formatSlotRange(lastCleared.scheduled_at, lastCleared.duration_minutes ?? 15)} was released` : ''}
           </span>
           <span className="spacer" />
           <Button size="sm" variant="subtle" icon={RotateCcw} onClick={() => undoStatus(lastCleared)}>Undo</Button>
@@ -220,6 +250,7 @@ export default function Appointments() {
           appointments={decorated}
           iso={date}
           duration={store.clinic?.slot_minutes ?? 15}
+          clinic={store.clinic}
           onNew={openNew}
           onEdit={(a) => editAppointment(a.id)}
           onStatus={setApptStatus}
@@ -273,15 +304,16 @@ export default function Appointments() {
                     <div className="appt-list-actions no-print">
                       {appt.status === 'booked' ? (
                         <>
-                          <Button size="sm" variant="subtle" icon={LogIn} onClick={() => setApptStatus(appt, 'checked-in', 'Patient checked in.')}>Check in</Button>
-                          <IconButton icon={Pencil} label="Reschedule" size={15} onClick={() => editAppointment(appt.id)} />
-                          <IconButton icon={UserX} label="No-show" size={15} onClick={() => setApptStatus(appt, 'no-show', 'Marked as a no-show.')} />
+                          <Button size="sm" variant="subtle" icon={LogIn} disabled={appt.scheduled_on !== today()} onClick={() => setApptStatus(appt, 'checked-in', 'Patient checked in.')}>Check in</Button>
+                          <IconButton icon={Pencil} label="Reschedule" size={15} disabled={appt.scheduled_on < today()} onClick={() => editAppointment(appt.id)} />
+                          <IconButton icon={UserX} label="No-show" size={15} disabled={appt.scheduled_on !== today()} onClick={() => setApptStatus(appt, 'no-show', 'Marked as a no-show.')} />
                         </>
                       ) : null}
-                      {canWriteConsults && appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Start</Button> : null}
-                      {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Write notes</Button> : null}
+                      {canWriteConsults && appt.status === 'checked-in' && appt.scheduled_on === today() ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Start</Button> : null}
+                      {canWriteConsults && appt.status === 'in-consult' && appt.scheduled_on === today() ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Write notes</Button> : null}
                       {appt.status === 'completed' ? <Button size="sm" variant="subtle" onClick={() => navigate(`/app/patients/${appt.patient_id}`)}>Chart</Button> : null}
-                      {['cancelled', 'no-show'].includes(appt.status) ? <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => undoStatus(appt)}>Undo</Button> : null}
+                      {['cancelled', 'no-show'].includes(appt.status) ? <Button size="sm" variant="ghost" icon={RotateCcw} disabled={appt.scheduled_on < today()} onClick={() => undoStatus(appt)}>Undo</Button> : null}
+                      {appt.status === 'no-show' ? <Button size="sm" variant="ghost" disabled={appt.scheduled_on < today()} onClick={() => setCancelFor(appt)}>Cancel & release</Button> : null}
                       <IconButton icon={MessageSquare} label="Send the appointment on WhatsApp" size={15} onClick={() => setMsgFor({
                         patient, message: appointmentMessage({ clinic: store.clinic, doctor, patient, appointment: appt }),
                       })} />

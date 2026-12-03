@@ -745,11 +745,11 @@ test('schedule: a longer candidate slot needs a wider gap', () => {
   assert.equal(thirty.find((s) => s.time === '09:30').free, true);
 });
 
-test('schedule: cancelled and no-show appointments release their slot', () => {
+test('schedule: only cancellation releases a slot; no-show remains reserved', () => {
   const list = [appt('a1', '09:00', 15, 'cancelled'), appt('a2', '09:15', 15, 'no-show')];
   const slots = availableSlots({ appointments: list, doctor: DOC, iso: on, duration: 15 });
   assert.equal(slots.find((s) => s.time === '09:00').free, true);
-  assert.equal(slots.find((s) => s.time === '09:15').free, true);
+  assert.equal(slots.find((s) => s.time === '09:15').free, false);
 });
 
 test('schedule: other doctors and other days never block a slot', () => {
@@ -765,7 +765,7 @@ test('schedule: clash detection reports the appointment that actually overlaps',
   const list = [appt('a1', '09:00', 30), appt('a2', '10:00', 15)];
   const clash = detectClashes(list, { doctor_id: 'doc-1', scheduled_on: on, scheduled_at: '09:15', duration_minutes: 15 });
   assert.deepEqual(clash.map((c) => c.id), ['a1']);
-  assert.match(explainConflict(clash[0], 'Asha'), /Asha already has 09:00–09:30/);
+  assert.match(explainConflict(clash[0]), /09:00–09:30 slot is already reserved/);
   // editing an existing appointment must not clash with itself
   assert.equal(detectClashes(list, { id: 'a1', doctor_id: 'doc-1', scheduled_on: on, scheduled_at: '09:00', duration_minutes: 30 }).length, 0);
   // starting inside a running visit is a clash

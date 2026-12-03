@@ -314,6 +314,19 @@ test('the demo clinic is published at its slug and nowhere else', async () => {
   assert.equal(await bookingApi.profile('no-such-clinic'), null);
 });
 
+test('a demo no-show remains busy until it is explicitly cancelled', async () => {
+  const profile = await demoClinic();
+  const doctor = profile.doctors[0];
+  const workspace = JSON.parse(globalThis.localStorage.getItem('myclinic.demo.v1'));
+  const iso = bookingDays({ count: 3 })[2].iso;
+  workspace.appointments = [{ id: 'synthetic-missed', doctor_id: doctor.id, scheduled_on: iso, scheduled_at: '09:00', duration_minutes: 15, status: 'no-show' }];
+  globalThis.localStorage.setItem('myclinic.demo.v1', JSON.stringify(workspace));
+  assert.ok((await bookingApi.busy(profile.clinic.slug, doctor.id)).some((b) => b.iso === iso && b.at === '09:00'));
+  workspace.appointments[0].status = 'cancelled';
+  globalThis.localStorage.setItem('myclinic.demo.v1', JSON.stringify(workspace));
+  assert.equal((await bookingApi.busy(profile.clinic.slug, doctor.id)).length, 0);
+});
+
 test('a demo booking becomes a real appointment the diary can see', async () => {
   const profile = await demoClinic();
   const doctor = profile.doctors[0];

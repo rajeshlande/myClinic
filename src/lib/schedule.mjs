@@ -13,10 +13,12 @@
  */
 
 import { minutesToTime, timeToMinutes, today } from './logic.mjs';
-import { clinicClosed, doctorClosed, doctorSessions, normaliseSessions, prettyTime } from './hours.mjs';
+import { clinicClosed, doctorClosed, doctorSessions, minutesOf, normaliseSessions, prettyTime } from './hours.mjs';
 
 export const LIVE_STATUSES = ['checked-in', 'in-consult'];
 export const DEAD_STATUSES = ['cancelled', 'no-show'];
+// Schema 21 and public booking reserve no-show intervals until explicitly cancelled.
+export const RELEASED_SLOT_STATUSES = ['cancelled'];
 
 /** Minutes since midnight for a time string, tolerant of 'HH:MM:SS'. */
 export const mins = (hhmm) => timeToMinutes(String(hhmm || '00:00').slice(0, 5));
@@ -44,7 +46,7 @@ export function detectClashes(appointments, draft, fallback = 15) {
     a.id !== draft.id &&
     a.doctor_id === draft.doctor_id &&
     a.scheduled_on === draft.scheduled_on &&
-    !DEAD_STATUSES.includes(a.status) &&
+    !RELEASED_SLOT_STATUSES.includes(a.status) &&
     overlaps(a, draft, fallback),
   );
 }
@@ -81,7 +83,7 @@ export function availableSlots({
   }
 
   const booked = appointments
-    .filter((a) => a.doctor_id === doctor?.id && a.scheduled_on === iso && !DEAD_STATUSES.includes(a.status))
+    .filter((a) => a.doctor_id === doctor?.id && a.scheduled_on === iso && !RELEASED_SLOT_STATUSES.includes(a.status))
     .map((a) => intervalOf(a));
 
   const all = [];
@@ -98,6 +100,18 @@ export function availableSlots({
     return { time: time(start), start, end, free: !blocking, blockedBy: blocking ?? null };
   });
   return Object.assign(slots, { closed: false, reason: '', sessions: hours });
+}
+
+/** Validate the whole interval against closures and doctor sessions, including off-grid records. */
+export function appointmentHoursError({ doctor, clinic, iso, start, duration }) {
+  if (!doctor || !iso || !/^\d{2}:\d{2}$/.test(String(start ?? ''))) return 'Choose a doctor, date and start time.';
+  const dayOff = doctorClosed(iso, doctor, clinic);
+  if (dayOff.closed) return `${dayOff.reason || 'Closed that day'} — choose another date.`;
+  const startMinutes = minutesOf(start);
+  const length = Number(duration);
+  if (!Number.isFinite(length) || length <= 0 || startMinutes == null) return 'Choose a valid start time and duration.';
+  const fits = doctorSessions(doctor, clinic).some((session) => startMinutes >= mins(session.start) && startMinutes + length <= mins(session.end));
+  return fits ? '' : 'The whole visit must fit within the doctor’s working session.';
 }
 
 /**
@@ -174,7 +188,7 @@ export function nowMinutes(iso, now = new Date()) {
  * Returns { columns, summary } where every slot carries its own state so the
  * component only has to render.
  */
-export function buildDayBoard({ doctors = [], appointments = [], iso, now = new Date(), duration = 15 }) {
+export function buildDayBoard({ doctors = [], appointments = [], iso, now = new Date(), duration = 15, clinic = null }) {
   const nowM = nowMinutes(iso, now);
   const columns = doctors.map((doctor) => {
     const dayAppts = appointments
@@ -183,7 +197,8 @@ export function buildDayBoard({ doctors = [], appointments = [], iso, now = new 
 
     const open = mins(doctor.day_start || '09:00');
     const close = mins(doctor.day_end || '13:00');
-    const slots = availableSlots({ appointments, doctor, iso, duration }).map((slot) => {
+    const available = availableSlots({ appointments, doctor, iso, duration, clinic });
+    const slots = available.map((slot) => {
       const booked = dayAppts.find((a) => intervalOf(a).start === slot.start);
       const nowIso = isoDate(now);
       const passed = iso < nowIso || (iso === nowIso && slot.end <= nowM);
@@ -200,6 +215,8 @@ export function buildDayBoard({ doctors = [], appointments = [], iso, now = new 
     const capacity = Math.max(duration, close - open);
     return {
       doctor,
+      closed: Boolean(available.closed),
+      closedReason: available.reason,
       open,
       close,
       slots,
@@ -226,7 +243,7 @@ export function buildDayBoard({ doctors = [], appointments = [], iso, now = new 
     done: all.filter((a) => a.status === 'completed').length,
     missed: appointments.filter((a) => a.scheduled_on === iso && a.status === 'no-show' && columns.some((c) => c.doctor.id === a.doctor_id)).length,
     utilization: columns.length ? Math.round(columns.reduce((n, c) => n + c.stats.utilisation, 0) / columns.length) : 0,
-    nextFree: iso < isoDate(now) ? null : suggestNext({ doctors, appointments, iso, duration, from: nowM }),
+    nextFree: iso < isoDate(now) ? null : suggestNext({ doctors, appointments, iso, duration, from: nowM, clinic }),
   };
   return { columns, summary, nowMinutes: nowM };
 }
@@ -235,7 +252,7 @@ export function buildDayBoard({ doctors = [], appointments = [], iso, now = new 
  * A compact seven-day load table for the week view.
  * `capacity` is doctor-hours expressed in slots, so a full column reads as 100%.
  */
-export function weekLoad({ doctors = [], appointments = [], startIso, days = 7, now = new Date() }) {
+export function weekLoad({ doctors = [], appointments = [], startIso, days = 7, now = new Date(), clinic = null }) {
   const base = new Date(`${startIso}T12:00:00`);
   // "today" must follow the injected clock, otherwise a caller passing `now`
   // (tests, or a tablet that woke up past midnight) gets the wrong highlight.
@@ -244,7 +261,7 @@ export function weekLoad({ doctors = [], appointments = [], startIso, days = 7, 
     const d = new Date(base);
     d.setDate(base.getDate() + i);
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const board = buildDayBoard({ doctors, appointments, iso, now });
+    const board = buildDayBoard({ doctors, appointments, iso, now, clinic });
     return {
       iso,
       weekday: d.toLocaleDateString('en-IN', { weekday: 'short' }),
@@ -257,13 +274,13 @@ export function weekLoad({ doctors = [], appointments = [], startIso, days = 7, 
 }
 
 /** Per-doctor load for one week, used in the week grid. */
-export function weekByDoctor({ doctors = [], appointments = [], startIso, now = new Date() }) {
+export function weekByDoctor({ doctors = [], appointments = [], startIso, now = new Date(), clinic = null }) {
   const days = weekLoad({ doctors: [], appointments: [], startIso, days: 7, now }).map((d) => d.iso);
   return doctors.map((doctor) => ({
     doctor,
     cells: days.map((iso) => {
-      const board = buildDayBoard({ doctors: [doctor], appointments, iso, now });
-      return { iso, ...board.summary, free: board.columns[0]?.stats.open ?? 0 };
+      const board = buildDayBoard({ doctors: [doctor], appointments, iso, now, clinic });
+      return { iso, ...board.summary, closed: board.columns[0]?.closed ?? false, free: board.columns[0]?.stats.open ?? 0 };
     }),
   }));
 }
@@ -271,8 +288,8 @@ export function weekByDoctor({ doctors = [], appointments = [], startIso, now = 
 /**
  * Plain-language reason a slot cannot be booked, for inline errors.
  */
-export function explainConflict(clash, patientName = 'this patient') {
+export function explainConflict(clash) {
   if (!clash) return '';
   const { start, end } = intervalOf(clash);
-  return `${patientName} already has ${time(start)}–${time(end)} booked with this doctor. Pick another time or a different doctor.`;
+  return `This doctor’s ${time(start)}–${time(end)} slot is already reserved. Pick another time or a different doctor.`;
 }
