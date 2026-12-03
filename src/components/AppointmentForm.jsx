@@ -56,9 +56,10 @@ export default function AppointmentForm({ onClose, appointment, defaults = {}, o
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const active = store.patients.filter((p) => !p.archived);
     const pool = q
-      ? store.patients.filter((p) => [p.full_name, p.phone, p.code].join(' ').toLowerCase().includes(q))
-      : store.patients.slice(0, 6);
+      ? active.filter((p) => [p.full_name, p.phone, p.code].join(' ').toLowerCase().includes(q))
+      : active.slice(0, 6);
     return pool.slice(0, 8);
   }, [store.patients, query]);
 

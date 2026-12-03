@@ -45,7 +45,7 @@ export default function PatientForm({ onClose, patient, onCreated }) {
         email: draft.email.trim(),
         gender: draft.gender,
         dob: draft.dob || null,
-        age_years: draft.dob ? null : (draft.age_years ? Number(draft.age_years) : null),
+        age_years: draft.dob || draft.age_years === '' || draft.age_years == null ? null : Number(draft.age_years),
         blood_group: draft.blood_group,
         address: draft.address.trim(),
         city: draft.city.trim(),
@@ -53,7 +53,7 @@ export default function PatientForm({ onClose, patient, onCreated }) {
         tags: draft.tags,
         allergies: draft.allergies.trim(),
         notes: draft.notes.trim(),
-        archived: false,
+        ...(!patient ? { archived: false } : {}),
         // Consent is stamped when it is withdrawn, and cleared if the patient
         // changes their mind — the date is what makes the log defensible.
         wa_opt_in: draft.wa_opt_in !== false,
@@ -115,8 +115,8 @@ export default function PatientForm({ onClose, patient, onCreated }) {
             <Input type="date" value={draft.dob ?? ''} onChange={set('dob')} max={new Date().toISOString().slice(0, 10)} error={errors.dob} />
           </Field>
           {!draft.dob ? (
-            <Field label="Approx. age (years)">
-              <Input type="number" min="0" max="130" value={draft.age_years ?? ''} onChange={set('age_years')} placeholder="e.g. 34" />
+            <Field label="Approx. age (years)" error={errors.age_years}>
+              <Input type="number" min="0" max="130" value={draft.age_years ?? ''} onChange={set('age_years')} placeholder="e.g. 34" error={errors.age_years} />
             </Field>
           ) : null}
           <Field label="Blood group">

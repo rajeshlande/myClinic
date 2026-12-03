@@ -151,7 +151,7 @@ test('the Patients page wires the filter into the list, the All count and Export
   const q = code('src/pages/Patients.jsx');
   assert.match(q, /from '\.\.\/lib\/patient-dates\.mjs'/, 'the page uses the pure module, not inline rules');
   assert.match(q, /isoDay\(params\.get\('from'\)\)/, 'linked bounds are sanitised');
-  assert.match(q, /filterPatientsByDate\(store\.patients/, 'the scoped list comes from the module');
+  assert.match(q, /filterPatientsByDate\(visiblePatients/, 'the scoped list comes from the module');
   assert.match(q, /patientSearch\(dateScoped, query\)/, 'search runs on the date-scoped list');
   assert.match(q, /label: 'All', count: dateScoped\.length/, 'the All tab counts the filtered rows');
   assert.match(q, /lastVisitOf: \(p\) => lastSeen\(p\.id\)/,

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
-  CalendarPlus, Download, Phone, Plus, Users, UserRound, ChevronRight, ShieldAlert, Wallet, MoreHorizontal, X,
+  CalendarPlus, Download, Phone, Plus, Users, UserRound, ChevronRight, ShieldAlert, Wallet, X,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import {
-  useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Field, IconButton, Input, SearchInput, Select, Tabs,
+  useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Field, Input, SearchInput, Select, Tabs,
 } from '../components/ui.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import {
@@ -28,6 +28,7 @@ export default function Patients() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('recent');
   const [filter, setFilter] = useState('all');
+  const [showArchived, setShowArchived] = useState(false);
   // Date filter: which date to read, an inclusive range, and the last preset used.
   // A filtered register can be linked to (?from=…&to=…&dateField=…); bounds are
   // sanitised so a bad link opens the unfiltered list instead of a broken input.
@@ -45,9 +46,13 @@ export default function Patients() {
   // consultation rows (schema 10) — so "last visit"/"visits" fall back to
   // completed appointments rather than silently reading "never seen".
   const canReadConsults = can(store.role ?? 'owner', 'consultation:read');
-  const lastSeen = useCallback((patientId) => (canReadConsults
-    ? lastVisit(store.consultations, patientId)
-    : lastAppointmentVisit(store.appointments, patientId)), [canReadConsults, store.consultations, store.appointments]);
+  const canReadInvoices = can(store.role ?? 'owner', 'invoice:read');
+  const lastSeen = useCallback((patientId) => {
+    if (canReadConsults) return lastVisit(store.consultations, patientId);
+    const appointment = lastAppointmentVisit(store.appointments, patientId);
+    return appointment ? { ...appointment, visited_on: appointment.scheduled_on } : null;
+  }, [canReadConsults, store.consultations, store.appointments]);
+  const visiblePatients = useMemo(() => store.patients.filter((p) => Boolean(p.archived) === showArchived), [store.patients, showArchived]);
   const visitCount = useCallback((patientId) => (canReadConsults
     ? visitFrequency(store.consultations, patientId)
     : appointmentVisitsSince(store.appointments, patientId)), [canReadConsults, store.consultations, store.appointments]);
@@ -58,11 +63,11 @@ export default function Patients() {
   // `lastSeen` already honours the front desk's consultation permission, so the
   // "Last seen" field never reads a row the role cannot see.
   const dateScoped = useMemo(
-    () => filterPatientsByDate(store.patients, {
+    () => filterPatientsByDate(visiblePatients, {
       field: dateField, from: dateRange.from, to: dateRange.to,
       lastVisitOf: (p) => lastSeen(p.id),
     }),
-    [store.patients, dateField, dateRange.from, dateRange.to, lastSeen],
+    [visiblePatients, dateField, dateRange.from, dateRange.to, lastSeen],
   );
   const searchFn = useMemo(() => patientSearch(dateScoped, query), [dateScoped, query]);
   const rows = useMemo(() => {
@@ -103,7 +108,7 @@ export default function Patients() {
       { label: 'Tags', value: (p) => (p.tags ?? []).join('; ') },
       { label: 'Last visit', value: (p) => p._last?.visited_on ?? '' },
       { label: 'Visits (12 mo)', value: (p) => p._visits },
-      { label: 'Outstanding', value: (p) => ((dues.get(p.id) ?? 0) / 100).toFixed(2) },
+      ...(canReadInvoices ? [{ label: 'Outstanding', value: (p) => ((dues.get(p.id) ?? 0) / 100).toFixed(2) }] : []),
     ]);
     downloadFile(`myclinic-patients-${today()}.csv`, csv);
     toast.success(`${rows.length} patients exported.`);
@@ -114,8 +119,9 @@ export default function Patients() {
       <div className="page-head">
         <div style={{ flex: 1, minWidth: 200 }}>
           <h2>Patient records</h2>
-          <div className="sub">{store.patients.length} registered · searchable by name, phone or patient ID</div>
+          <div className="sub">{visiblePatients.length} {showArchived ? 'archived' : 'active'} patients · searchable by name, phone or patient ID</div>
         </div>
+        <Button variant="subtle" onClick={() => { setShowArchived((value) => !value); setFilter('all'); }}>{showArchived ? 'Show active patients' : 'Show archived patients'}</Button>
         <Button variant="subtle" icon={Download} onClick={exportCsv}>Export</Button>
         <Button variant="primary" icon={Plus} onClick={() => registerPatient()}>Register patient</Button>
       </div>
@@ -136,7 +142,7 @@ export default function Patients() {
           { value: 'all', label: 'All', count: dateScoped.length },
           { value: 'new', label: 'New this month' },
           { value: 'chronic', label: 'Chronic flags' },
-          { value: 'dues', label: 'Has dues' },
+          ...(canReadInvoices ? [{ value: 'dues', label: 'Has dues' }] : []),
           { value: 'inactive', label: 'Not seen recently' },
         ]}
       />
@@ -168,8 +174,8 @@ export default function Patients() {
           <span className="spacer" />
           <span className="tiny muted" role="status" aria-live="polite">
             {datesActive && !dateRange.error
-              ? `${dateRangeLabel({ field: dateField, from: dateRange.from, to: dateRange.to })} · ${dateScoped.length} of ${store.patients.length} patients`
-              : `${store.patients.length} registered · no date filter`}
+              ? `${dateRangeLabel({ field: dateField, from: dateRange.from, to: dateRange.to })} · ${dateScoped.length} of ${visiblePatients.length} patients`
+              : `${visiblePatients.length} patients · no date filter`}
           </span>
         </div>
         {dateRange.error ? <p className="tiny" role="alert" style={{ color: 'var(--danger)', marginTop: 8 }}>{dateRange.error}</p> : null}
@@ -177,8 +183,8 @@ export default function Patients() {
 
       <div className="grid two" style={{ gap: 16 }}>
         <Card style={{ gridColumn: '1 / -1' }}>
-          <CardHead title={`${rows.length} patient${rows.length === 1 ? '' : 's'}`} sub={`${store.patients.length} registered in this clinic`} icon={Users}
-            action={<Badge tone="neutral">{store.patients.filter((p) => (dues.get(p.id) ?? 0) > 0).length} with dues</Badge>} />
+          <CardHead title={`${rows.length} patient${rows.length === 1 ? '' : 's'}`} sub={`${visiblePatients.length} ${showArchived ? 'archived' : 'active'} patients in this clinic`} icon={Users}
+            action={canReadInvoices ? <Badge tone="neutral">{visiblePatients.filter((p) => (dues.get(p.id) ?? 0) > 0).length} with dues</Badge> : null} />
           <div className="card-body" style={{ paddingTop: 6 }}>
             {rows.length ? rows.slice(0, shown).map((patient) => {
               const due = dues.get(patient.id) ?? 0;
@@ -189,6 +195,7 @@ export default function Patients() {
                     <span className="li-main">
                       <span className="li-title">
                         {patient.full_name}
+                        {patient.archived ? <Badge tone="neutral">Archived</Badge> : null}
                         {(patient.tags ?? []).slice(0, 2).map((tag) => <span key={tag} className="tag warn">{tag}</span>)}
                         {patient.allergies ? <span className="tag" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}><ShieldAlert size={9} /> Allergy</span> : null}
                       </span>
@@ -202,13 +209,12 @@ export default function Patients() {
                       </span>
                     </span>
                     <span className="stack" style={{ alignItems: 'flex-end', gap: 3, flex: 'none' }}>
-                      {due ? <Badge tone="danger"><Wallet size={10} /> {formatMoney(due)}</Badge> : <span className="tiny faint">{patient._visits} visits</span>}
+                      {canReadInvoices && due ? <Badge tone="danger"><Wallet size={10} /> {formatMoney(due)}</Badge> : <span className="tiny faint">{patient._visits} visits</span>}
                     </span>
                   </button>
                   <div className="patient-actions no-print">
-                    <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: patient.id })}>Book</Button>
+                    {!patient.archived ? <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: patient.id })}>Book</Button> : null}
                     <button className="icon-btn plain sm" aria-label="Open chart" onClick={() => navigate(`/app/patients/${patient.id}`)}><ChevronRight size={15} /></button>
-                    <IconButton icon={MoreHorizontal} label="More actions" size={16} className="plain sm" style={{ color: 'var(--muted)' }} />
                   </div>
                 </div>
               );

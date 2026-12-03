@@ -14,6 +14,10 @@ export function validatePatient(draft) {
   if (draft.phone && !PHONE_RE.test(draft.phone.trim())) errors.phone = 'Enter a 10-digit mobile number.';
   if (draft.dob && !validISO(draft.dob)) errors.dob = 'Date of birth must be a valid date.';
   if (draft.dob && draft.dob > today()) errors.dob = 'Date of birth cannot be in the future.';
+  if (!draft.dob && draft.age_years !== '' && draft.age_years !== null && draft.age_years !== undefined) {
+    const age = Number(draft.age_years);
+    if (!/^\d+$/.test(String(draft.age_years).trim()) || !Number.isInteger(age) || age < 0 || age > 130) errors.age_years = 'Enter a whole number from 0 to 130.';
+  }
   if (draft.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(draft.email.trim())) errors.email = 'Enter a valid email address.';
   return errors;
 }

@@ -41,7 +41,7 @@ export function fieldLabel(field) {
 
 /** The ISO day this filter compares for one patient, or '' when there is none. */
 export function patientDate(patient, field = 'registered', lastVisit = null) {
-  return field === 'lastVisit' ? isoDay(lastVisit?.visited_on) : isoDay(patient?.created_at);
+  return field === 'lastVisit' ? isoDay(lastVisit?.visited_on ?? lastVisit?.scheduled_on) : isoDay(patient?.created_at);
 }
 
 /**

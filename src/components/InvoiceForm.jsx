@@ -137,7 +137,7 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
             ) : (
               <Select aria-label="Patient" value={patientId} onChange={(e) => setPatientId(e.target.value)}>
                 <option value="">Select a patient…</option>
-                {store.patients.map((p) => <option key={p.id} value={p.id}>{p.full_name} — {p.code}</option>)}
+                {store.patients.filter((p) => !p.archived).map((p) => <option key={p.id} value={p.id}>{p.full_name} — {p.code}</option>)}
               </Select>
             )}
           </Field>

@@ -6,8 +6,10 @@
 
 export function toCSV(rows, columns) {
   const escape = (v) => {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    let s = v === null || v === undefined ? '' : String(v);
+    // Spreadsheet formula injection: quote-prefixed text remains inert when opened.
+    if (typeof v === 'string' && (/^[\t\r\n]/.test(s) || /^[\s]*[=+@-]/.test(s))) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const head = columns.map((c) => escape(c.label)).join(',');
   const body = rows.map((row) => columns.map((c) => escape(typeof c.value === 'function' ? c.value(row) : row[c.key])).join(',')).join('\n');

@@ -100,7 +100,7 @@ export function ageLabel(patient) {
     const age = ageFromDOB(patient.dob);
     if (age) return `${age.label}${gender}`;
   }
-  if (patient.age_years) return `${patient.age_years} yr${gender}`;
+  if (patient.age_years !== null && patient.age_years !== undefined && patient.age_years !== '') return `${patient.age_years} yr${gender}`;
   return patient.gender || '—';
 }
 

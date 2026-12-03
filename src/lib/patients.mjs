@@ -23,8 +23,9 @@ export function patientVisits(consultations, patientId) {
 /** Visits in the trailing `months` window, used for chronic / returning detection. */
 
 export function visitFrequency(consultations, patientId, months = 12) {
-  const from = addDays(today(), -Math.round(months * 30.44));
-  return consultations.filter((c) => c.patient_id === patientId && c.visited_on >= from).length;
+  const end = today();
+  const from = addDays(end, -Math.round(months * 30.44));
+  return consultations.filter((c) => c.patient_id === patientId && c.visited_on >= from && c.visited_on <= end).length;
 }
 
 /**
@@ -34,18 +35,19 @@ export function visitFrequency(consultations, patientId, months = 12) {
 
 export function lastAppointmentVisit(appointments = [], patientId) {
   const done = appointments
-    .filter((a) => a.patient_id === patientId && a.status === 'completed')
+    .filter((a) => a.patient_id === patientId && a.status === 'completed' && a.scheduled_on <= today())
     .sort((a, b) => String(b.scheduled_on).localeCompare(String(a.scheduled_on)));
   return done[0] ?? null;
 }
 
 export function appointmentVisitsSince(appointments = [], patientId, months = 12) {
-  const from = addDays(today(), -Math.round(months * 30.44));
-  return appointments.filter((a) => a.patient_id === patientId && a.status === 'completed' && a.scheduled_on >= from).length;
+  const end = today();
+  const from = addDays(end, -Math.round(months * 30.44));
+  return appointments.filter((a) => a.patient_id === patientId && a.status === 'completed' && a.scheduled_on >= from && a.scheduled_on <= end).length;
 }
 
 export function lastVisit(consultations, patientId) {
-  return patientVisits(consultations, patientId)[0] ?? null;
+  return patientVisits(consultations, patientId).find((visit) => visit.visited_on && visit.visited_on <= today()) ?? null;
 }
 
 /** Patients who have not returned within `days` of a completed visit. */

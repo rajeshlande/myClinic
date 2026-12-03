@@ -11,9 +11,10 @@ import {
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
+import { appointmentInvoiceForVisit, upcomingPatientAppointments } from '../lib/patient-chart.mjs';
 import {
   ageLabel, formatDate, formatMoney, formatTime, invoiceBalance, invoiceStatus,
-  patientVisits, relativeDay, today,
+  lastVisit, patientVisits, relativeDay, today,
 } from '../lib/logic.mjs';
 
 export default function PatientDetail() {
@@ -43,14 +44,13 @@ export default function PatientDetail() {
   const invoices = useMemo(() => store.invoices.filter((i) => i.patient_id === id).sort((a, b) => b.issued_on.localeCompare(a.issued_on)), [store.invoices, id]);
   const dues = invoices.filter((i) => i.status !== 'void').reduce((s, i) => s + invoiceBalance(i), 0);
   const lifetime = invoices.filter((i) => i.status !== 'void').reduce((s, i) => s + Number(i.total_paise || 0), 0);
-  const upcoming = appts.filter((a) => a.scheduled_on >= today() && ['booked', 'checked-in'].includes(a.status)).sort((a, b) => a.scheduled_on.localeCompare(b.scheduled_on));
+  const upcoming = upcomingPatientAppointments(appts, today());
+  const lastCompletedVisit = lastVisit(store.consultations, id);
   // Money still owed, oldest first — the front desk collects the oldest first.
   const openInvoices = invoices.filter((i) => i.status !== 'void' && invoiceBalance(i) > 0)
     .sort((a, b) => a.issued_on.localeCompare(b.issued_on));
-  // A consultation that never produced a bill is the commonest leak in a clinic.
-  const invoiceForVisit = (visit) => invoices.find((i) => i.status !== 'void'
-    && ((visit.appointment_id && i.appointment_id === visit.appointment_id) || i.issued_on === visit.visited_on));
-  const unbilledVisits = visits.filter((v) => !invoiceForVisit(v));
+  const invoiceForVisit = (visit) => appointmentInvoiceForVisit(visit, visits, invoices);
+  const reviewVisits = canReadConsults && canReadInvoices ? visits.filter((v) => !invoiceForVisit(v)) : [];
   const availableTabs = ['overview', 'appointments']
     .concat(canReadConsults ? ['visits', 'prescriptions'] : [])
     .concat(canReadInvoices ? ['billing'] : []);
@@ -68,8 +68,10 @@ export default function PatientDetail() {
 
   async function archive() {
     try {
-      await store.update('patients', patient.id, { archived: true });
-      toast.success('Patient archived. Records are retained.');
+      if (!can(role, 'patient:archive')) throw new Error('Only a doctor or owner can change archive status.');
+      const restoring = Boolean(patient.archived);
+      await store.update('patients', patient.id, { archived: !restoring });
+      toast.success(restoring ? 'Patient restored.' : 'Patient archived. Records are retained.');
       setDeleteOpen(false);
       navigate('/app/patients');
     } catch (e) { toast.error(e.message ?? 'Could not archive.'); }
@@ -82,8 +84,8 @@ export default function PatientDetail() {
         <span className="spacer" />
         <Button size="sm" variant="ghost" icon={Printer} onClick={() => window.print()}>Print chart</Button>
         <Button size="sm" variant="subtle" icon={Pencil} onClick={() => editPatient(patient.id)}>Edit</Button>
-        {canWriteConsults ? (
-          <Button size="sm" variant="primary" icon={Stethoscope} onClick={() => startConsultation({ patient, appointment: upcoming[0] ?? null })}>New consultation</Button>
+        {canWriteConsults && !patient.archived ? (
+          <Button size="sm" variant="primary" icon={Stethoscope} onClick={() => startConsultation({ patient })}>New consultation</Button>
         ) : null}
       </div>
 
@@ -112,7 +114,7 @@ export default function PatientDetail() {
           </div>
           <div className="stack" style={{ gap: 8, minWidth: 190 }}>
             <div className="row" style={{ gap: 8 }}>
-              <Button size="sm" variant="subtle" icon={CalendarPlus} className="block" onClick={() => newAppointment({ patient_id: patient.id })}>Book appointment</Button>
+              {!patient.archived ? <Button size="sm" variant="subtle" icon={CalendarPlus} className="block" onClick={() => newAppointment({ patient_id: patient.id })}>Book appointment</Button> : null}
             </div>
             {canCreateInvoice ? (
               <Button size="sm" variant="subtle" icon={CreditCard} className="block" onClick={() => newInvoice(patient.id)}>Raise invoice</Button>
@@ -129,7 +131,7 @@ export default function PatientDetail() {
           {[
             ...(canReadConsults ? [
               ['Total visits', visits.length],
-              ['Last visit', visits[0] ? formatDate(visits[0].visited_on, { withYear: false }) : '—'],
+              ['Last visit', lastCompletedVisit ? formatDate(lastCompletedVisit.visited_on, { withYear: false }) : '—'],
             ] : []),
             ...(canReadInvoices ? [['Lifetime billed', formatMoney(lifetime, { compact: true })]] : []),
             ['Registered', formatDate(String(patient.created_at).slice(0, 10), { withYear: false })],
@@ -140,9 +142,8 @@ export default function PatientDetail() {
         </div>
       </Card>
 
-      {/* The one thing to do next with this patient: settle money, or bill a visit
-          that was never invoiced. Everything else is a tab away. */}
-      {canReadInvoices && (openInvoices.length || unbilledVisits.length) ? (
+      {/* Settle known dues, or review uncertain associations without assuming a visit is unbilled. */}
+      {canReadInvoices && (openInvoices.length || reviewVisits.length) ? (
         <div className={`flow-strip ${openInvoices.length ? 'due' : 'unbilled'}`}>
           <span className="flow-strip-icon">{openInvoices.length ? <Wallet size={16} /> : <Receipt size={16} />}</span>
           <div className="flow-strip-text">
@@ -156,9 +157,9 @@ export default function PatientDetail() {
               </>
             ) : (
               <>
-                <strong>{unbilledVisits.length} visit{unbilledVisits.length === 1 ? '' : 's'} not billed</strong>
+                <strong>{reviewVisits.length} visit{reviewVisits.length === 1 ? '' : 's'} with billing to review</strong>
                 <span className="tiny faint">
-                  Last consultation {formatDate(unbilledVisits[0].visited_on)} has no invoice yet
+                  No unambiguous appointment invoice link. Review the billing history before creating an invoice.
                 </span>
               </>
             )}
@@ -171,9 +172,9 @@ export default function PatientDetail() {
                 <Button size="sm" variant="primary" icon={HandCoins} onClick={() => setPayFor(openInvoices[0])}>Collect {formatMoney(invoiceBalance(openInvoices[0]))}</Button>
               ) : null}
             </>
-          ) : canCreateInvoice ? (
-            <Button size="sm" variant="primary" icon={CreditCard} onClick={() => newInvoice(patient.id)}>Raise invoice</Button>
-          ) : null}
+          ) : (
+            <Button size="sm" variant="subtle" onClick={() => setTab('billing')}>Review invoices</Button>
+          )}
         </div>
       ) : null}
 
@@ -218,6 +219,7 @@ export default function PatientDetail() {
                       <div className="stack" style={{ gap: 4 }}>
                         <div className="row wrap small" style={{ gap: 8 }}>
                           <strong>{formatDate(visit.visited_on)}</strong>
+                          {visit.visited_on > today() ? <Badge tone="warn">Future-dated · verify</Badge> : null}
                           <Badge tone="neutral">{doctorOf(visit.doctor_id)?.full_name ?? 'Doctor'}</Badge>
                           {(visit.diagnoses ?? []).map((d) => <Badge key={d} tone="info">{d}</Badge>)}
                         </div>
@@ -238,7 +240,7 @@ export default function PatientDetail() {
                 </div>
               ) : (
                 <EmptyState icon={Stethoscope} title="No consultations yet" description="Start the first consultation — vitals, notes and prescription in one screen."
-                  action={<Button size="sm" variant="primary" icon={Stethoscope} onClick={() => startConsultation({ patient, appointment: upcoming[0] ?? null })}>Start consultation</Button>} />
+                  action={canWriteConsults && !patient.archived ? <Button size="sm" variant="primary" icon={Stethoscope} onClick={() => startConsultation({ patient })}>Start consultation</Button> : null} />
               )}
             </div>
           </Card>
@@ -246,17 +248,17 @@ export default function PatientDetail() {
           <div className="stack" style={{ gap: 16 }}>
             {canReadConsults ? (
             <Card>
-              <CardHead title="Latest vitals" sub={visits[0] ? formatDate(visits[0].visited_on) : 'No data'} icon={HeartPulse} />
+              <CardHead title="Latest vitals" sub={lastCompletedVisit ? formatDate(lastCompletedVisit.visited_on) : 'No data'} icon={HeartPulse} />
               <div className="card-body" style={{ paddingTop: 10 }}>
-                {visits[0]?.vitals && Object.keys(visits[0].vitals).length ? (
+                {lastCompletedVisit?.vitals && Object.keys(lastCompletedVisit.vitals).length ? (
                   <div className="grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
                     {[
-                      ['Temp', visits[0].vitals.temperature_c, '°F'],
-                      ['Pulse', visits[0].vitals.pulse_bpm, 'bpm'],
-                      ['BP', visits[0].vitals.bp_systolic ? `${visits[0].vitals.bp_systolic}/${visits[0].vitals.bp_diastolic}` : null, 'mmHg'],
-                      ['SpO₂', visits[0].vitals.spo2, '%'],
-                      ['Weight', visits[0].vitals.weight_kg, 'kg'],
-                      ['Height', visits[0].vitals.height_cm, 'cm'],
+                      ['Temp', lastCompletedVisit.vitals.temperature_c, '°F'],
+                      ['Pulse', lastCompletedVisit.vitals.pulse_bpm, 'bpm'],
+                      ['BP', lastCompletedVisit.vitals.bp_systolic ? `${lastCompletedVisit.vitals.bp_systolic}/${lastCompletedVisit.vitals.bp_diastolic}` : null, 'mmHg'],
+                      ['SpO₂', lastCompletedVisit.vitals.spo2, '%'],
+                      ['Weight', lastCompletedVisit.vitals.weight_kg, 'kg'],
+                      ['Height', lastCompletedVisit.vitals.height_cm, 'cm'],
                     ].filter(([, v]) => v).map(([label, value, unit]) => (
                       <div key={label} className="card pad" style={{ padding: 10, background: 'var(--surface-2)', boxShadow: 'none' }}>
                         <span className="tiny faint">{label}</span>
@@ -300,11 +302,11 @@ export default function PatientDetail() {
                 <span className="kpi-icon"><Trash2 size={14} /></span>
                 <strong className="small">Record controls</strong>
               </div>
-              <p className="tiny muted" style={{ marginBottom: 10 }}>Archiving hides the patient from lists but keeps every clinical and billing record.</p>
+              <p className="tiny muted" style={{ marginBottom: 10 }}>Archiving hides the patient from the active register and new-patient pickers, while retaining their records.</p>
               {can(role, 'patient:archive') ? (
-                <Button size="sm" variant="danger" icon={Trash2} onClick={() => setDeleteOpen(true)}>Archive patient</Button>
+                <Button size="sm" variant="danger" icon={Trash2} onClick={() => setDeleteOpen(true)}>{patient.archived ? 'Restore patient' : 'Archive patient'}</Button>
               ) : (
-                <p className="tiny faint" style={{ margin: 0 }}>Only a doctor or the owner can archive a patient.</p>
+                <p className="tiny faint" style={{ margin: 0 }}>Only a doctor or the owner can archive or restore a patient.</p>
               )}
             </Card>
           </div>
@@ -319,12 +321,13 @@ export default function PatientDetail() {
                 action={(
                   <div className="row wrap no-print" style={{ gap: 6 }}>
                     <Button size="sm" variant="subtle" icon={Printer} onClick={() => navigate(`/prescription/${visit.id}`)}>Prescription</Button>
-                    {invoiceForVisit(visit)
-                      ? <Button size="sm" variant="ghost" icon={Receipt} onClick={() => navigate(`/invoice/${invoiceForVisit(visit).id}`)}>Invoice</Button>
-                      : <Button size="sm" variant="ghost" icon={CreditCard} onClick={() => newInvoice(patient.id)}>Bill this visit</Button>}
+                    {canReadInvoices && (invoiceForVisit(visit)
+                      ? <Button size="sm" variant="ghost" icon={Receipt} onClick={() => navigate(`/invoice/${invoiceForVisit(visit).id}`)}>Appointment invoice</Button>
+                      : <Button size="sm" variant="ghost" onClick={() => setTab('billing')}>Review billing</Button>)}
                   </div>
                 )} />
               <div className="card-body stack" style={{ gap: 10, paddingTop: 12 }}>
+                {visit.visited_on > today() ? <Badge tone="warn">Future-dated · verify</Badge> : null}
                 <div><span className="eyebrow">Complaint</span><p className="small">{visit.complaint}</p></div>
                 {visit.examination ? <div><span className="eyebrow">Examination</span><p className="small">{visit.examination}</p></div> : null}
                 {visit.advice ? <div><span className="eyebrow">Advice</span><p className="small">{visit.advice}</p></div> : null}
@@ -405,7 +408,7 @@ export default function PatientDetail() {
       {activeTab === 'appointments' ? (
         <Card>
           <CardHead title="Appointment history" sub="Booked, completed and missed visits" icon={CalendarPlus}
-            action={<Button size="sm" variant="primary" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: patient.id })}>Book</Button>} />
+            action={!patient.archived ? <Button size="sm" variant="primary" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: patient.id })}>Book</Button> : null} />
           <div className="card-body" style={{ paddingTop: 10 }}>
             {appts.length ? appts.map((a) => (
               <div key={a.id} className="list-item" style={{ cursor: 'default' }}>
@@ -428,10 +431,10 @@ export default function PatientDetail() {
         onClose={() => setPayFor(null)}
         onDone={() => setPayFor(null)}
       />
-      <Modal open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Archive this patient?"
-        footer={<><Button variant="ghost" onClick={() => setDeleteOpen(false)}>Keep record</Button><Button variant="danger" onClick={archive}>Archive</Button></>}>
+      <Modal open={deleteOpen} onClose={() => setDeleteOpen(false)} title={patient.archived ? 'Restore this patient?' : 'Archive this patient?'}
+        footer={<><Button variant="ghost" onClick={() => setDeleteOpen(false)}>Keep record</Button><Button variant={patient.archived ? 'primary' : 'danger'} onClick={archive}>{patient.archived ? 'Restore' : 'Archive'}</Button></>}>
         <p className="small muted">
-          {patient.full_name} will be hidden from patient lists. Their {visits.length} consultation records and {invoices.length} invoices stay intact for legal and clinical history.
+          {patient.archived ? `${patient.full_name} will return to the active patient register.` : `${patient.full_name} will be hidden from the active register. Their consultation and billing records remain available.`}
         </p>
       </Modal>
     </div>

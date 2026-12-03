@@ -50,17 +50,18 @@ async function makePage(seed, width = 1440) {
   return { context, page, errors };
 }
 async function state(page) { return page.evaluate(() => JSON.parse(localStorage.getItem('myclinic.demo.v1'))); }
-async function assertWorkspace(page) {
+async function assertWorkspace(page, { linked = true } = {}) {
   await page.locator('.consultation-workspace').waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Consultation notes', exact: true }).count(), 1);
   assert.equal(await page.getByRole('dialog').count(), 0);
   assert.match(await page.locator('.consultation-workspace-head p').innerText(), /QA-002/);
-  assert.equal(await page.getByLabel('Presenting complaint *').inputValue(), 'Fictional workspace reason');
-  assert.equal(new URL(page.url()).hash.includes('appointment=qa-workspace-appointment'), true);
+  assert.equal(await page.getByLabel('Presenting complaint *').inputValue(), linked ? 'Fictional workspace reason' : '');
+  assert.equal(new URL(page.url()).hash.includes('appointment=qa-workspace-appointment'), linked);
   assert.equal(await page.locator('.topbar [aria-label="Branch view"]').isDisabled(), true);
 }
 
-// All five entry points must retain the selected appointment and patient.
+// Appointment entry points retain explicit appointment context. The patient chart
+// retains the patient but must not guess an appointment.
 for (const source of ['dashboard', 'queue', 'appointments', 'consultations', 'patient']) {
   const { context, page, errors } = await makePage(fixture({ status: source === 'patient' ? 'checked-in' : 'in-consult' }));
   if (source === 'patient') {
@@ -76,12 +77,12 @@ for (const source of ['dashboard', 'queue', 'appointments', 'consultations', 'pa
     }
     if (source === 'consultations') await page.locator('.waiting-queue .appt').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
   }
-  await assertWorkspace(page);
+  await assertWorkspace(page, { linked: source !== 'patient' });
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   assert.match(page.url(), new RegExp(`#/app/${source === 'patient' ? 'patients/qa-patient-2' : source}$`));
   assert.deepEqual(errors, []);
   await context.close();
-  console.log(`${source}: correct patient/appointment and return PASS`);
+  console.log(`${source}: correct patient${source === 'patient' ? ', no guessed appointment' : '/appointment'} and return PASS`);
 }
 
 // A dirty route must remain open after rejected link, Back and unload navigation.

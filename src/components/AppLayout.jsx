@@ -285,7 +285,7 @@ function CommandPalette({ open, onClose }) {
   useEffect(() => { if (!open) setQ(''); }, [open]);
 
   const role = store.role ?? 'owner';
-  const patients = useMemo(() => patientSearch(store.patients, q).slice(0, 5), [store.patients, q]);
+  const patients = useMemo(() => patientSearch(store.patients.filter((p) => !p.archived), q).slice(0, 5), [store.patients, q]);
   // A doctor cannot open an invoice, so the palette must not surface one either —
   // in the demo workspace (and before RLS answers) the rows are still in memory.
   const canReadInvoices = can(role, 'invoice:read');

@@ -261,7 +261,7 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
         style={{ minWidth: 0 }}
       >
         <option value="">Choose a patient…</option>
-        {store.patients.map((p) => <option key={p.id} value={p.id}>{p.full_name} · {p.code}</option>)}
+        {store.patients.filter((p) => !p.archived).map((p) => <option key={p.id} value={p.id}>{p.full_name} · {p.code}</option>)}
       </Select>
     </Field>
   ) : null;

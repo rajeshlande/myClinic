@@ -63,8 +63,9 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
 
   const matches = useMemo(() => {
     const q = query.trim();
-    if (!q) return store.patients.slice(0, 5);
-    return patientSearch(store.patients, q).slice(0, 6);
+    const active = store.patients.filter((p) => !p.archived);
+    if (!q) return active.slice(0, 5);
+    return patientSearch(active, q).slice(0, 6);
   }, [store.patients, query]);
 
   // Everything the issued state needs is captured at issue time, so "Next
