@@ -19,7 +19,7 @@ export default function SyncTab({ syncOpen, setSyncOpen, clinic }) {
     <>
         <div className="stack">
           <Card>
-            <CardHead title="Offline & sync" sub="Work through a power cut or a dead hotspot" icon={CloudOff} />
+            <CardHead title="Offline & sync" sub="Review device changes, conflicts and sync errors" icon={CloudOff} />
             <div className="card-body stack" style={{ gap: 12 }}>
               <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px,100%),1fr))', gap: 10 }}>
                 <MiniStat label="Connection" value={store.online ? 'Online' : 'Offline'} tone={store.online ? 'success' : 'warn'} />
@@ -38,9 +38,9 @@ export default function SyncTab({ syncOpen, setSyncOpen, clinic }) {
             <CardHead title="How merging works" sub="Documented policy — never silent" icon={Scale} />
             <div className="card-body stack" style={{ gap: 8 }}>
               {[
-                ['Money & status', 'A change to a total, paid amount, invoice status, appointment status or token always waits for a human decision.'],
+                ['Clinical & billing', 'Live appointment, consultation and invoice changes are temporarily disabled. Older queued changes require manual reconciliation.'],
                 ['Everything else', 'Merged field by field: if you edited the notes and reception edited the phone number, both survive.'],
-                ['New records', 'Created on this device with an id, so replaying the queue can never duplicate a patient.'],
+                ['New records', 'Queued changes use client identifiers; a network failure can still require reconciliation.'],
                 ['Deleted elsewhere', 'Your offline edit cannot attach to a deleted row; it is queued for review so nothing is lost silently.'],
               ].map(([title, body]) => (
                 <div key={title} className="row" style={{ gap: 9, alignItems: 'flex-start' }}>
@@ -50,7 +50,7 @@ export default function SyncTab({ syncOpen, setSyncOpen, clinic }) {
               ))}
               <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '10px 12px', borderRadius: 5 }}>
                 <WifiOff size={14} className="muted" />
-                <span className="muted">Cached data is stored per user and clinic, expires after 24 hours, and is wiped on sign out.</span>
+                <span className="muted">Cached data is stored per user and clinic and expires after 24 hours. Sign-out is blocked while queued changes or conflicts remain.</span>
               </div>
             </div>
           </Card>

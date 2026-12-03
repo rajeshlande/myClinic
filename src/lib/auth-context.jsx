@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { supabase, supabaseConfigured, authErrorMessage } from './supabase.js';
-import { clearAllCache } from './offline.js';
+import { assertNoPendingWork, clearAllCache } from './offline.js';
 
 const AuthContext = createContext(null);
 
@@ -48,7 +48,9 @@ export function AuthProvider({ children }) {
       return data;
     }),
     signOut: () => run(async () => {
-      await supabase.auth.signOut();
+      assertNoPendingWork();
+      const { error: e } = await supabase.auth.signOut();
+      if (e) throw e;
       // The cached clinic snapshot and the outbox hold patients, notes and
       // invoices. Signing out has to take them off the device, not just off the
       // screen — this is a shared reception machine more often than not.

@@ -42,15 +42,20 @@ test('a fresh snapshot survives the purge', () => {
   assert.deepEqual(readCache(USER, CLINIC).state.patients[0].full_name, 'Patient Alpha');
 });
 
-test('signing out removes every cached workspace and every outbox', () => {
+test('sign-out refuses to erase any account’s pending work', () => {
   globalThis.localStorage = memoryStorage();
   writeCache(USER, CLINIC, state);
-  writeCache('22222222-2222-4222-8222-222222222222', CLINIC, state);
   globalThis.localStorage.setItem(`myclinic.outbox.v2.${USER}`, JSON.stringify([{ op_id: 'o1' }]));
-  globalThis.localStorage.setItem('myclinic.theme', 'dark');   // not clinical data
+  assert.throws(() => clearAllCache(), /unsynced or unresolved/);
+  assert.ok(globalThis.localStorage.getItem(cacheKey(USER, CLINIC)));
+  assert.ok(globalThis.localStorage.getItem(`myclinic.outbox.v2.${USER}`));
+});
 
-  assert.equal(clearAllCache(), 3);
-  assert.equal(globalThis.localStorage.getItem(cacheKey(USER, CLINIC)), null);
-  assert.equal(globalThis.localStorage.getItem(`myclinic.outbox.v2.${USER}`), null);
+test('sign-out removes cache and empty queues while retaining nonclinical preferences', () => {
+  globalThis.localStorage = memoryStorage();
+  writeCache(USER, CLINIC, state);
+  globalThis.localStorage.setItem(`myclinic.outbox.v2.${USER}`, '[]');
+  globalThis.localStorage.setItem('myclinic.theme', 'dark');
+  assert.equal(clearAllCache(), 2);
   assert.equal(globalThis.localStorage.getItem('myclinic.theme'), 'dark');
 });

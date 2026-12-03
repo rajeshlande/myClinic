@@ -15,7 +15,7 @@ import { LicenseBanner } from './LicenseBanner.jsx';
 import { licenseHeadline, licenseTone } from '../lib/license.mjs';
 import { planSidebarLabel } from '../lib/plans.mjs';
 import { currentPlan } from '../lib/current-plan.mjs';
-import { Avatar, Button, IconButton, Modal, SearchInput } from './ui.jsx';
+import { Avatar, Button, IconButton, Modal, SearchInput, useToast } from './ui.jsx';
 import { BrandMark } from './Branding.jsx';
 import BranchSwitcher from './BranchSwitcher.jsx';
 
@@ -69,6 +69,7 @@ function pageTitle(pathname) {
 
 export default function AppLayout() {
   const store = useStore();
+  const toast = useToast();
   const { user, signOut, configured } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const navigate = useNavigate();
@@ -116,6 +117,8 @@ export default function AppLayout() {
     try {
       await signOut();
       navigate('/');
+    } catch (e) {
+      toast.error(e.message ?? 'Could not sign out.');
     } finally {
       setSigningOut(false);
     }
@@ -231,6 +234,7 @@ export default function AppLayout() {
 
         <div className="page-wrap" style={{ padding: '0 20px' }}>
           <LicenseBanner />
+          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>Clinical and billing actions are temporarily disabled.</strong> Server-confirmed, transaction-safe saving is not yet available. Forms are not saved drafts; do not use this build for patient care or billing.</div> : null}
         </div>
 
         <Outlet />

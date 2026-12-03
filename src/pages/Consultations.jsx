@@ -84,12 +84,13 @@ export default function Consultations() {
       if (raised?.id) navigate(`/invoice/${raised.id}`);
       else toast.error('Invoice saved, but it could not be opened.');
     } catch (e) {
-      openForm(patient, null);
+      toast.error(e.message ?? 'Could not create invoice.');
     }
   }
 
-  function handleFollowUpDone(visit) {
-    store.update('consultations', visit.id, { follow_up_done: true });
+  async function handleFollowUpDone(visit) {
+    try { await store.update('consultations', visit.id, { follow_up_done: true }); }
+    catch (e) { toast.error(e.message ?? 'Could not update follow-up.'); }
   }
 
   const rangeLabel = (r) => r === 'month' ? monthLabel(currentMonth()) : r === 'today' ? 'Today' : 'Last 7 days';

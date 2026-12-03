@@ -51,7 +51,7 @@ export default function AccountTab({ profile, setProfile, pw, setPw, saveProfile
                 <div className="row" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
                   <span className="small muted">Signed in as {user?.email}</span>
                   <span className="spacer" />
-                  <Button size="sm" variant="ghost" icon={LogOut} onClick={async () => { await signOut(); navigate('/'); }}>Sign out</Button>
+                  <Button size="sm" variant="ghost" icon={LogOut} onClick={async () => { try { await signOut(); navigate('/'); } catch (e) { toast.error(e.message ?? 'Could not sign out.'); } }}>Sign out</Button>
                 </div>
               </div>
             </Card>

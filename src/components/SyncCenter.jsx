@@ -22,11 +22,11 @@ export function SyncBadge({ onOpen }) {
   const { online, pending, conflicts, syncState, flushNow } = store;
   const [busy, setBusy] = useState(false);
 
-  if (online && !pending.length && !conflicts.length && syncState !== 'syncing') return null;
+  if (online && !pending.length && !conflicts.length && syncState !== 'syncing' && syncState !== 'error') return null;
 
-  const tone = conflicts.length ? 'conflict' : !online ? 'offline' : pending.length ? 'pending' : 'syncing';
+  const tone = (conflicts.length || syncState === 'error') ? 'conflict' : !online ? 'offline' : pending.length ? 'pending' : 'syncing';
   const copy = {
-    conflict: `${conflicts.length} change${conflicts.length > 1 ? 's' : ''} need${conflicts.length > 1 ? '' : 's'} your decision`,
+    conflict: conflicts.length ? `${conflicts.length} change${conflicts.length > 1 ? 's' : ''} need${conflicts.length > 1 ? '' : 's'} your decision` : 'Sync needs attention — changes may not be saved',
     offline: `${pending.length ? `${pending.length} change${pending.length > 1 ? 's' : ''} saved on this device · ` : ''}working offline`,
     pending: `${pending.length} change${pending.length > 1 ? 's' : ''} waiting to sync`,
     syncing: 'Syncing to your clinic…',
@@ -69,7 +69,7 @@ export function SyncCenter({ open, onClose }) {
     setBusy(true);
     try {
       await flushNow();
-      toast.success('Everything on this device is in your clinic database.');
+      toast.info('Sync attempt finished. Check the pending and conflict counts before relying on any change.');
     } finally { setBusy(false); }
   };
 
@@ -78,7 +78,7 @@ export function SyncCenter({ open, onClose }) {
       <Modal
         open={open} onClose={onClose}
         title="Offline & sync"
-        sub="Changes are saved on this device first, then sent to Supabase when you are online"
+        sub="Check pending changes and conflicts. Live clinical and billing actions are temporarily disabled pending a safe server implementation."
         footer={<>
           <Button variant="ghost" onClick={onClose}>Close</Button>
           <Button variant="primary" icon={RefreshCw} onClick={syncNow} loading={busy} disabled={!online || (!pending.length && !conflicts.length)}>
@@ -94,6 +94,7 @@ export function SyncCenter({ open, onClose }) {
             <Stat icon={CheckCheck} label="Last synced" value={whenLabel(lastSyncedAt)} tone="neutral" />
           </div>
 
+          {store.error ? <div role="alert" className="small" style={{ color: 'var(--danger)' }}>{store.error}</div> : null}
           {usingCache ? (
             <div className="row small" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn-ink)', padding: '10px 12px', borderRadius: 5 }}>
               <Database size={14} />
@@ -124,7 +125,7 @@ export function SyncCenter({ open, onClose }) {
                   </div>
                 ))}
               </div>
-            ) : <p className="small muted">Nothing waiting — every change on this device is in the database.</p>}
+            ) : <p className="small muted">No changes currently shown in the queue. Check conflicts and sync errors too.</p>}
           </section>
 
           <section>
@@ -212,8 +213,7 @@ function ResolveConflict({ conflict, onClose, store, onResolved }) {
   if (!conflict) return null;
 
   const apply = async (winner) => {
-    await store.resolveConflict(conflict, winner);
-    onResolved('Conflict resolved.');
+    try { await store.resolveConflict(conflict, winner); onResolved('Conflict resolved.'); } catch { /* error is shown by the store */ }
   };
 
   if (conflict.kind !== 'field') {
@@ -221,7 +221,7 @@ function ResolveConflict({ conflict, onClose, store, onResolved }) {
     return (
       <Modal open onClose={onClose} title="Review change" sub={conflict.table}
         footer={<>
-          <Button variant="ghost" icon={Trash2} onClick={() => { store.dismissConflict(conflict.id); onResolved('Change discarded.'); }}>Discard my change</Button>
+          <Button variant="ghost" icon={Trash2} onClick={() => { try { store.dismissConflict(conflict.id); onResolved('Change discarded.'); } catch { /* keep the conflict visible */ } }}>Discard my change</Button>
           {conflict.kind === 'rejected' ? <Button variant="primary" onClick={() => apply('local')}>Try again</Button> : null}
           {conflict.kind === 'deleted-remotely' && ownProfile
             ? <Button variant="primary" icon={Check} onClick={() => apply('recreate')}>Recreate my profile</Button>

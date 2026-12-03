@@ -116,7 +116,7 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
     <div className="page consultation-workspace">
       <header className="consultation-workspace-head">
         <Button variant="ghost" icon={ArrowLeft} onClick={onClose} type="button">Back</Button>
-        <div><h1>{invoice ? `Edit ${invoice.number}` : 'New invoice'}</h1><p className="small muted">{nextNumber} · GST {store.clinic?.gst_enabled ? 'enabled' : 'off'} · all amounts in INR</p></div>
+        <div><h1>{invoice ? `Edit ${invoice.number}` : 'New invoice'}</h1><p className="small muted">{invoice ? nextNumber : store.mode === 'live' ? 'No invoice number assigned' : nextNumber} · GST {store.clinic?.gst_enabled ? 'enabled' : 'off'} · all amounts in INR</p></div>
       </header>
       <div className="consultation-workspace-body card pad stack">
       <div className="stack">

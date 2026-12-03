@@ -255,8 +255,8 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
             <div className="card pad" style={{ background: 'var(--surface-2)' }}>
               <div className="row wrap" style={{ gap: 14 }}>
                 <div>
-                  <span className="eyebrow">Next token</span>
-                  <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.7rem', fontWeight: 800, lineHeight: 1.1 }}>{tokenLabel(token)}</div>
+                  <span className="eyebrow">{store.mode === 'live' ? 'No token assigned' : 'Next token'}</span>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.7rem', fontWeight: 800, lineHeight: 1.1 }}>{store.mode === 'live' ? '—' : tokenLabel(token)}</div>
                 </div>
                 <div className="stack" style={{ gap: 2 }}>
                   <span className="tiny muted">{doctor?.full_name}</span>
@@ -276,7 +276,7 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
             <Button variant="primary" icon={Ticket} onClick={() => onNext({ doctor_id: doctorId, kind, priority })}>Next patient</Button>
           </> : <>
             <Button variant="ghost" onClick={onClose} disabled={saving}>Cancel</Button>
-            <Button variant="primary" icon={Check} onClick={issue} loading={saving} disabled={!patientId || check.code === 'duplicate'} title={check.code === 'duplicate' ? check.reason : ''}>Issue {tokenLabel(token)}</Button>
+            <Button variant="primary" icon={Check} onClick={issue} loading={saving} disabled={!patientId || check.code === 'duplicate'} title={check.code === 'duplicate' ? check.reason : ''}>Issue {store.mode === 'live' ? 'token' : tokenLabel(token)}</Button>
           </>}
         </div>
       </div>

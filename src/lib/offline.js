@@ -117,6 +117,7 @@ export function cacheKey(userId, clinicId) {
 }
 const OUTBOX_KEY = (userId) => `myclinic.outbox.v2.${userId ?? 'anon'}`;
 const META_KEY = 'myclinic.sync.meta';
+const CONFLICT_KEY = (userId) => `myclinic.conflicts.v1.${userId ?? 'anon'}`;
 
 /* ------------------------------------------------------------------ storage */
 
@@ -158,36 +159,74 @@ export function purgeExpiredCache(now = Date.now()) {
   return doomed.length;
 }
 
-/** Wipe every cached workspace on this device (sign-out, role change). */
+/** Fail closed if any account on this device has unsynced or unresolved work. */
+export function assertNoPendingWork(storage = globalThis.localStorage) {
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (!key || (!key.startsWith('myclinic.outbox.') && !key.startsWith('myclinic.conflicts.'))) continue;
+    let value;
+    try { value = JSON.parse(storage.getItem(key)); } catch { throw new Error('A saved sync queue cannot be read. Resolve it before signing out.'); }
+    if (!Array.isArray(value) || value.length) throw new Error('This device has unsynced or unresolved changes. Open Offline & sync and resolve them before signing out.');
+  }
+}
+
+/** Wipe clinical device data only after all accounts' pending work is resolved. */
 export function clearAllCache() {
+  assertNoPendingWork();
   const doomed = [];
   for (let i = 0; i < localStorage.length; i += 1) {
     const k = localStorage.key(i);
-    if (k && (k.startsWith('myclinic.cache.') || k.startsWith('myclinic.outbox.'))) doomed.push(k);
+    if (k && (k.startsWith('myclinic.cache.') || k.startsWith('myclinic.outbox.') || k.startsWith('myclinic.conflicts.'))) doomed.push(k);
   }
   doomed.forEach((k) => localStorage.removeItem(k));
   return doomed.length;
 }
 
 /* -------------------------------------------------------------------- outbox */
+function readWorkList(key) {
+  const raw = localStorage.getItem(key);
+  if (raw == null) return [];
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { throw new Error('The saved sync queue is unreadable. Do not clear browser data; contact support.'); }
+  if (!Array.isArray(parsed)) throw new Error('The saved sync queue is invalid. Do not clear browser data; contact support.');
+  return parsed;
+}
+function writeWorkList(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch { throw new Error('This device could not save the sync queue. The change was not saved; free storage or reconnect and try again.'); }
+}
+export function readOutbox(userId) { return readWorkList(OUTBOX_KEY(userId)); }
+export function writeOutbox(userId, ops) { writeWorkList(OUTBOX_KEY(userId), ops); }
+export function readConflicts(userId) { return readWorkList(CONFLICT_KEY(userId)); }
+export function writeConflicts(userId, conflicts) { writeWorkList(CONFLICT_KEY(userId), conflicts); }
 
-export function readOutbox(userId) {
-  return safeParse(localStorage.getItem(OUTBOX_KEY(userId))) ?? [];
+// These legacy writes cannot provide atomic clinical/financial finalization or safe numbering.
+export const GUARDED_FINAL_TABLES = Object.freeze(['appointments', 'consultations', 'invoices']);
+export function assertFinalWriteAvailable(mode, table) {
+  if (mode === 'live' && GUARDED_FINAL_TABLES.includes(table)) {
+    throw new Error('This live clinical or billing action is temporarily disabled: server-confirmed, transaction-safe finalization is not yet available. No change was saved.');
+  }
 }
-export function writeOutbox(userId, ops) {
-  try { localStorage.setItem(OUTBOX_KEY(userId), JSON.stringify(ops)); } catch { /* ignore */ }
+export function containsGuardedWrites(ops) { return ops.some((op) => GUARDED_FINAL_TABLES.includes(op.table)); }
+
+/** Preserve new operations appended while an earlier snapshot was replaying. */
+export function mergeReplayedOutbox(snapshot, current, remaining) {
+  const attempted = new Set(snapshot.map((op) => op.op_id));
+  const retained = new Map(remaining.map((op) => [op.op_id, op]));
+  return current.flatMap((op) => attempted.has(op.op_id) ? (retained.has(op.op_id) ? [retained.get(op.op_id)] : []) : [op]);
 }
+
 /**
  * Append an operation to the outbox.
  * `op.op_id` identifies the queued operation; `op.id` is the id of the row it
  * targets. They are deliberately different keys — conflating them was a real bug.
  */
-export function enqueue(userId, op) {
+export function enqueue(userId, op, { coalesce = true } = {}) {
   const ops = readOutbox(userId);
   const record = { ...op, op_id: op.op_id ?? newClientId(), attempts: op.attempts ?? 0 };
 
   // Coalesce rapid edits of the same row into one pending operation.
-  if (record.type === 'update') {
+  if (coalesce && record.type === 'update') {
     const prior = ops.find((o) => o.type === 'update' && o.table === record.table && o.id === record.id);
     if (prior) {
       prior.patch = { ...prior.patch, ...record.patch };

@@ -30,6 +30,7 @@ import { MIN_QUERY_LENGTH } from './drug-search.mjs';
 import {
   TABLES, mergeFields, readCache, writeCache, purgeExpiredCache, readOutbox, writeOutbox, enqueue,
   newClientId, replayOutbox, readSyncMeta, writeSyncMeta, unknownColumn,
+  assertFinalWriteAvailable, containsGuardedWrites, readConflicts, writeConflicts, mergeReplayedOutbox,
 } from './offline.js';
 import { FLUSH_INTERVAL_MS, flushGuard, syncStateAfterFlush, supabaseOutboxDb } from './offline-queue.js';
 import { mergeRemoteRow, mirrorState, readDemoSnapshot } from './offline-cache.js';
@@ -341,7 +342,10 @@ export function StoreProvider({ children, session }) {
 
   // Pending work is mirrored into React state so the UI can show it.
   useEffect(() => {
-    setPending(readOutbox(userId));
+    try {
+      setPending(readOutbox(userId));
+      setConflicts(readConflicts(userId));
+    } catch (e) { setError(e.message); setSyncState('error'); }
   }, [userId, mode]);
 
   /* --------------------------------------------------------------- connectivity */
@@ -380,7 +384,14 @@ export function StoreProvider({ children, session }) {
   const flush = useCallback(async () => {
     const online = typeof navigator === 'undefined' ? true : navigator.onLine;
     // The outbox is read once, and only when a flush could actually happen.
-    const ops = mode === 'live' && userId && online ? readOutbox(userId) : [];
+    let ops;
+    try { ops = mode === 'live' && userId && online ? readOutbox(userId) : []; }
+    catch (e) { setError(e.message); setSyncState('error'); return; }
+    if (containsGuardedWrites(ops)) {
+      setSyncState('error');
+      setError('This device has older clinical or billing changes that cannot be safely replayed. Do not clear browser data; arrange manual reconciliation before signing out.');
+      return;
+    }
     // Four guards, one answer, and the pill's value travels with it.
     const guard = flushGuard({ mode, userId, online, flushing: flushing.current, queued: ops.length });
     if (guard.skip) { if (guard.state) setSyncState(guard.state); return; }
@@ -397,9 +408,14 @@ export function StoreProvider({ children, session }) {
     try {
       const { remaining, conflicts: found, applied, stopped } = await replayOutbox({ ops, db });
       for (const { row, op } of applied) if (row && op.type !== 'delete') applyRemote(op.table, row);
-      if (found.length) setConflicts((c) => [...c, ...found.filter((f) => !c.some((x) => x.id === f.id))]);
-      writeOutbox(userId, remaining);
-      setPending(remaining);
+      // Persist conflicts before removing their operations; if storage fails, keep
+      // the original queue for recovery rather than losing the rejected changes.
+      const existing = readConflicts(userId);
+      const nextConflicts = [...existing, ...found.filter((f) => !existing.some((x) => x.id === f.id))];
+      if (found.length) { writeConflicts(userId, nextConflicts); setConflicts(nextConflicts); }
+      const merged = mergeReplayedOutbox(ops, readOutbox(userId), remaining);
+      writeOutbox(userId, merged);
+      setPending(merged);
 
       setSyncState(syncStateAfterFlush({ stopped }));
       if (!stopped) {
@@ -408,6 +424,7 @@ export function StoreProvider({ children, session }) {
         if (applied.length) loadLive({ quiet: true }).catch(() => {});
       }
     } catch (e) {
+      setError(e.message ?? 'Sync failed. Changes may remain on this device.');
       setSyncState('error');
     } finally {
       flushing.current = false;
@@ -425,6 +442,7 @@ export function StoreProvider({ children, session }) {
   /* --------------------------------------------------------------------- writes */
   const create = useCallback(async (table, row) => {
     if (!TABLES.includes(table)) throw new Error(`Unknown table ${table}`);
+    assertFinalWriteAvailable(mode, table);
     if (table !== 'profile') assertWritable();
     const clinicId = stateRef.current.clinic?.id;
     const clientId = row.client_id ?? newClientId();
@@ -440,23 +458,21 @@ export function StoreProvider({ children, session }) {
         ...(branchId ? { branch_id: branchId } : {}), clinic_id: clinicId,
       };
 
-    // Optimistic: the UI updates immediately, the network catches up. A demo
-    // staff row also needs the assignment its live counterpart gets from the
-    // schema-20 trigger, so the roster and Branches tab never disagree.
+    // Save the queue first; never show an optimistic change that was not persisted.
+    if (mode !== 'demo') {
+      enqueue(userId, {
+        op_id: newClientId(), type: 'create', table, row: record, client_id: clientId,
+        queued_at: new Date().toISOString(),
+      });
+      setPending(readOutbox(userId));
+    }
     persistLocal((prev) => {
       const next = { ...prev, [table]: [record, ...(prev[table] ?? [])] };
       return mode === 'demo' && table === 'staff'
         ? ensureBranchState(next, { makeId: () => `branch-${nextId()}`, now: () => new Date().toISOString() })
         : next;
     });
-
     if (mode === 'demo') return record;
-
-    enqueue(userId, {
-      op_id: newClientId(), type: 'create', table, row: record, client_id: clientId,
-      queued_at: new Date().toISOString(),
-    });
-    setPending(readOutbox(userId));
 
     if (navigator.onLine) flush();
     return record;
@@ -464,35 +480,39 @@ export function StoreProvider({ children, session }) {
 
   const update = useCallback(async (table, id, patch) => {
     const target = table === 'clinic' ? 'clinics' : table === 'profile' ? 'profiles' : table;
+    assertFinalWriteAvailable(mode, target);
     // The clinic row stays editable so a lapsed clinic can still fix its details.
     if (!['profile', 'clinic'].includes(table)) assertWritable();
     const baseRow = table === 'clinic' ? stateRef.current.clinic
       : table === 'profile' ? stateRef.current.profile
         : (stateRef.current[table] ?? []).find((r) => r.id === id);
 
+    if (mode !== 'demo') {
+      enqueue(userId, {
+        op_id: newClientId(), type: 'update', table: target, id,
+        patch, base: baseRow ?? null,
+        queued_at: new Date().toISOString(),
+      }, { coalesce: false });
+      setPending(readOutbox(userId));
+    }
     persistLocal((prev) => {
       if (table === 'clinic') return { ...prev, clinic: { ...prev.clinic, ...patch } };
       if (table === 'profile') return { ...prev, profile: { ...prev.profile, ...patch } };
       return { ...prev, [table]: (prev[table] ?? []).map((r) => (r.id === id ? { ...r, ...patch } : r)) };
     });
-
     if (mode === 'demo') return;
-
-    enqueue(userId, {
-      op_id: newClientId(), type: 'update', table: target, id,
-      patch, base: baseRow ?? null,          // three-way merge needs the version we saw
-      queued_at: new Date().toISOString(),
-    });
-    setPending(readOutbox(userId));
     if (navigator.onLine) flush();
   }, [mode, persistLocal, userId, flush]);
 
   const remove = useCallback(async (table, id) => {
     assertWritable();
+    assertFinalWriteAvailable(mode, table);
+    if (mode !== 'demo') {
+      enqueue(userId, { op_id: newClientId(), type: 'delete', table, id, queued_at: new Date().toISOString() });
+      setPending(readOutbox(userId));
+    }
     persistLocal((prev) => ({ ...prev, [table]: (prev[table] ?? []).filter((r) => r.id !== id) }));
     if (mode === 'demo') return;
-    enqueue(userId, { op_id: newClientId(), type: 'delete', table, id, queued_at: new Date().toISOString() });
-    setPending(readOutbox(userId));
     if (navigator.onLine) flush();
   }, [mode, persistLocal, userId, flush]);
 
@@ -514,6 +534,7 @@ export function StoreProvider({ children, session }) {
    */
   const updateNow = useCallback(async (table, id, patch) => {
     const target = table === 'clinic' ? 'clinics' : table === 'profile' ? 'profiles' : table;
+    assertFinalWriteAvailable(mode, target);
     const baseRow = table === 'clinic' ? stateRef.current.clinic
       : table === 'profile' ? stateRef.current.profile
         : (stateRef.current[table] ?? []).find((r) => r.id === id);
@@ -827,6 +848,7 @@ export function StoreProvider({ children, session }) {
   const resolveConflict = useCallback(async (conflict, winner /* 'local' | 'remote' | {field: 'local'|'remote'} */) => {
     if (!conflict) return;
     try {
+      if (mode === 'live' && winner !== 'remote') assertFinalWriteAvailable(mode, conflict.table);
       if (conflict.kind === 'field') {
         const patch = {};
         for (const f of conflict.fields) {
@@ -865,14 +887,21 @@ export function StoreProvider({ children, session }) {
         });
         setPending(readOutbox(userId));
       }
-      setConflicts((c) => c.filter((x) => x.id !== conflict.id));
+      const next = readConflicts(userId).filter((x) => x.id !== conflict.id);
+      writeConflicts(userId, next);
+      setConflicts(next);
       setSavedAt(new Date());
     } catch (e) {
       setError(e.message ?? 'Could not apply the resolution.');
+      throw e;
     }
   }, [mode, update, create, applyRemote, persistLocal, userId, session]);
 
-  const dismissConflict = useCallback((id) => setConflicts((c) => c.filter((x) => x.id !== id)), []);
+  const dismissConflict = useCallback((id) => {
+    const next = readConflicts(userId).filter((x) => x.id !== id);
+    writeConflicts(userId, next);
+    setConflicts(next);
+  }, [userId]);
 
   const refresh = useCallback(() => loadLive(), [loadLive]);
 
