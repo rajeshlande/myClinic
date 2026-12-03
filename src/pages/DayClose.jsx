@@ -11,7 +11,7 @@ import {
 } from '../components/ui.jsx';
 import {
   closeFor, closeSnapshot, closeSummary, closeVariance, collectionsFor, dayTotals,
-  isClosed, missedCharges,
+  isClosed, missedCharges, savedCloseView,
 } from '../lib/daybook.mjs';
 import {
   downloadFile, formatDate, formatMoney, moneyToPaise, paiseToInput, relativeDay, toCSV, today,
@@ -43,7 +43,7 @@ export default function DayClose() {
   const canClose = can(store.role ?? 'owner', 'day:close');
 
   const canReadConsults = can(store.role ?? 'owner', 'consultation:read');
-  const totals = useMemo(() => dayTotals({
+  const currentTotals = useMemo(() => dayTotals({
     invoices: dayScope.invoices, consultations: dayScope.consultations,
     patients: dayScope.patients, appointments: dayScope.appointments, iso,
     canSeeConsultations: canReadConsults,
@@ -75,10 +75,14 @@ export default function DayClose() {
     if (String(counted).trim() === '') return null;
     try { return moneyToPaise(counted); } catch { return null; }
   })();
-  const variance = closeVariance({ expectedPaise: totals.cash, countedPaise });
-
+  const currentMoney = collectionsFor({ invoices: dayScope.invoices, iso });
+  const saved = closed ? savedCloseView(existing) : null;
+  const totals = saved?.totals ?? currentTotals;
+  const money = saved?.money ?? currentMoney;
+  const variance = saved?.variance ?? closeVariance({ expectedPaise: currentTotals.cash, countedPaise });
+  const sheetNote = closed ? saved?.note ?? '' : note;
+  const canShare = store.mode !== 'live' && (closed ? Boolean(saved?.verifiedFormat) : money.complete);
   const visibleLeaks = showAll ? leaks.items : leaks.items.slice(0, 6);
-  const money = collectionsFor({ invoices: dayScope.invoices, iso });
 
   async function closeDay() {
     if (!canClose || store.mode === 'live' || !money.complete) { toast.error('Day close is unavailable until payment history is complete and server-confirmed.'); return; }
@@ -120,7 +124,7 @@ export default function DayClose() {
   }
 
   function copySummary() {
-    const text = closeSummary({ clinic: store.clinic, totals, variance, note, closedAt: existing?.closed_at });
+    const text = closeSummary({ clinic: store.clinic, totals, variance, note: sheetNote, closedAt: closed ? existing?.closed_at : null });
     navigator.clipboard?.writeText(text)
       .then(() => toast.success('Day sheet copied — paste it into the clinic group.'))
       .catch(() => toast.error('Clipboard blocked by the browser.'));
@@ -143,7 +147,7 @@ export default function DayClose() {
       `Cash expected,${(variance.expected / 100).toFixed(2)}`,
       `Cash counted,${variance.counted === null ? '' : (variance.counted / 100).toFixed(2)}`,
       `Variance,${variance.variance === null ? '' : (variance.variance / 100).toFixed(2)}`,
-      `Note,"${String(note).replace(/"/g, '""')}"`,
+      `Note,"${String(sheetNote).replace(/"/g, '""')}"`,
     ].join('\n');
     downloadFile(`myclinic-day-close-${iso}.csv`, `${csv}\n${footer}`);
     toast.success('Day sheet exported.');
@@ -161,6 +165,18 @@ export default function DayClose() {
     </Button>
   );
 
+  // An incomplete/corrupt legacy close must not silently borrow current figures.
+  if (closed && !saved) return (
+    <div className="page stack" style={{ gap: 16 }}>
+      <div className="page-head"><h2>Day close</h2>
+        <Field label="Day" className="day-picker"><Input type="date" value={iso} max={t} onChange={(e) => setIso(e.target.value || t)} aria-label="Day to close" /></Field>
+      </div>
+      <Card className="pad"><p role="alert">This closed day's saved snapshot is incomplete or inconsistent. Its figures cannot be displayed or exported safely. Review the original records; no current figures have been substituted.</p>
+        <Button variant="subtle" icon={RotateCcw} loading={busy} disabled={!canClose || store.mode === 'live'} onClick={reopenDay}>Reopen the day</Button>
+      </Card>
+    </div>
+  );
+
   return (
     <div className="page stack" style={{ gap: 16 }}>
       <div className="page-head">
@@ -175,8 +191,8 @@ export default function DayClose() {
         <Field label="Day" className="day-picker">
           <Input type="date" value={iso} max={t} onChange={(e) => setIso(e.target.value || t)} aria-label="Day to close" />
         </Field>
-        <Button variant="subtle" icon={ClipboardCopy} onClick={copySummary} disabled={!money.complete}>Copy sheet</Button>
-        <Button variant="subtle" icon={Download} onClick={exportSheet} disabled={!money.complete}>Export</Button>
+        <Button variant="subtle" icon={ClipboardCopy} onClick={copySummary} disabled={!canShare}>Copy sheet</Button>
+        <Button variant="subtle" icon={Download} onClick={exportSheet} disabled={!canShare}>Export</Button>
       </div>
 
       {store.mode === 'live' && store.schemaReady === false ? (
@@ -194,6 +210,7 @@ export default function DayClose() {
         </Card>
       ) : null}
 
+      {closed && !saved.verifiedFormat ? <Card className="pad"><p role="alert">Legacy snapshot: its original payment-history completeness cannot be verified. Review the original records; copy and export are disabled.</p></Card> : null}
       {(!money.complete || store.mode === 'live') ? <Card className="pad"><p role="alert" className="small">{store.mode === 'live' ? 'Live day close is temporarily disabled until server-confirmed accounting is available. ' : ''}{!money.complete ? 'Payment history is incomplete or a void invoice had payments. Figures below include tracked payments only and cannot be used for reconciliation.' : ''}</p></Card> : null}
       <div className="grid kpis kpi-compactable">
         <Kpi label={money.complete ? 'Collected' : 'Tracked payments'} value={amount(totals.collected)} icon={IndianRupee} meta={`${money.count} payments · ${money.average ? `${amount(money.average)} average` : 'none yet'}`} accent />
@@ -235,8 +252,7 @@ export default function DayClose() {
                     </tfoot>
                   </table>
                   <p className="tiny faint" style={{ margin: '8px 0 0' }}>
-                    An invoice carries the date of the last payment taken on it, so a part payment
-                    collected today counts here even when the bill was raised earlier.
+                    {closed ? 'Payment method totals saved at close.' : 'Tracked payments count on the recorded payment date, including payments on older bills.'}
                   </p>
                 </div>
               ) : (
@@ -251,7 +267,7 @@ export default function DayClose() {
           <Card>
             <CardHead
               title="Missed charges" icon={AlertTriangle}
-              sub="Seen but never billed, billed but never paid, and dues that are running late"
+              sub={closed ? 'Current checks — not part of the saved close; records may have changed' : 'Seen but never billed, billed but never paid, and dues that are running late'}
               action={<Badge tone={leaks.clean ? 'success' : 'danger'}>{leaks.items.length ? `${leaks.items.length} to fix` : 'Nothing open'}</Badge>}
             />
             <div className="card-body" style={{ paddingTop: 6 }}>
@@ -290,8 +306,8 @@ export default function DayClose() {
               ) : (
                 <EmptyState
                   icon={CheckCircle2}
-                  title={totals.visits || totals.invoices ? 'Every visit is on a bill' : `Nothing to fix on ${formatDate(iso, { withYear: false })}`}
-                  description={totals.visits || totals.invoices
+                  title={currentTotals.visits || currentTotals.invoices ? 'Every visit is on a bill' : `Nothing to fix on ${formatDate(iso, { withYear: false })}`}
+                  description={currentTotals.visits || currentTotals.invoices
                     ? 'Nothing was seen without a charge and no bill from this day is still open. Dues older than a week would appear here too.'
                     : 'No visits, no bills and nothing owed from this day. Dues older than a week would appear here too.'}
                 />

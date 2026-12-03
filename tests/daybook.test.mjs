@@ -4,7 +4,7 @@ import {
   appointmentAt, channelLabel, closeFor, closeSnapshot, closeSummary, closeVariance,
   collectionsFor, dayTotals, inQuietHours, isClosed, liveInvoices, missedCharges,
   parseQuietHours, receivedOn, reminderDrafts, reminderKey, reminderLog, reminderStatus,
-  reminderText, whatsappLink,
+  reminderText, savedCloseView, whatsappLink,
 } from '../src/lib/daybook.mjs';
 
 /**
@@ -450,4 +450,36 @@ test('the reminder text reads like a clinic, not like a template', () => {
   const recall = reminderText({ kind: 'follow-up', patient, clinic: CLINIC, when: 'Mon, 10 Nov 2026' });
   assert.match(recall, /follow-up visit was advised/);
   assert.match(recall, /Mon, 10 Nov 2026/);
+});
+
+
+test('saved close view rehydrates its own figures, including method rows and variance', () => {
+  const totals = dayTotals({ ...day(), patients: PATIENTS, iso: ISO });
+  const variance = closeVariance({ expectedPaise: totals.cash, countedPaise: 119900 });
+  const row = { closed_on: ISO, ...closeSnapshot({ totals, variance, note: 'Original note' }) };
+  const view = savedCloseView(row);
+  assert.equal(view.verifiedFormat, true);
+  assert.equal(view.totals.collected, 135000);
+  assert.equal(view.money.count, 3);
+  assert.equal(view.money.rows.find((r) => r.method === 'upi').amount, 15000);
+  assert.equal(view.money.rows.find((r) => r.method === 'card').amount, 0);
+  assert.equal(view.variance.variance, -100);
+  assert.equal(view.note, 'Original note');
+  assert.equal(view.totals.cancelled, 0);
+  assert.match(closeSummary({ clinic: CLINIC, totals: view.totals, variance: view.variance, note: view.note }), /Collected ₹1,350/);
+});
+
+test('saved close rejects missing, inconsistent, or corrupt values without inventing live figures', () => {
+  const totals = dayTotals({ ...day(), patients: PATIENTS, iso: ISO });
+  const row = { closed_on: ISO, ...closeSnapshot({ totals, variance: closeVariance({ expectedPaise: totals.cash, countedPaise: null }) }) };
+  assert.ok(savedCloseView(row));
+  assert.equal(savedCloseView({ ...row, totals: null }), null);
+  assert.equal(savedCloseView({ ...row, totals: { ...row.totals, byMethod: undefined } }), null);
+  assert.equal(savedCloseView({ ...row, totals: { ...row.totals, collected: 1 } }), null);
+  assert.equal(savedCloseView({ ...row, variance_paise: 0 }), null);
+  assert.equal(savedCloseView({ ...row, closed_on: YESTERDAY }), null);
+  assert.equal(savedCloseView({ ...row, expected_cash_paise: 0 }), null);
+  assert.equal(savedCloseView({ ...row, totals: { ...row.totals, byMethod: [...row.totals.byMethod, row.totals.byMethod[0]] } }), null);
+  const legacy = savedCloseView({ ...row, totals: { ...row.totals, snapshotVersion: undefined } });
+  assert.equal(legacy.verifiedFormat, false);
 });

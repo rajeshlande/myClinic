@@ -301,7 +301,9 @@ export function missedCharges({
 export function closeSnapshot({ totals, variance, note = '', closedBy = null }) {
   return {
     totals: {
+      snapshotVersion: 2,
       iso: totals.iso,
+      cancelled: totals.cancelled,
       billed: totals.billed,
       collected: totals.collected,
       collectedOnIssued: totals.collectedOnIssued,
@@ -324,6 +326,37 @@ export function closeSnapshot({ totals, variance, note = '', closedBy = null }) 
     note: String(note || '').trim().slice(0, 500),
     closed_by: closedBy,
   };
+}
+
+/** Rehydrate only recorded snapshot data. Never fill missing amounts from live invoices. */
+export function savedCloseView(row) {
+  const t = row?.totals;
+  const nonnegative = (n) => Number.isSafeInteger(n) && n >= 0;
+  const fields = ['billed', 'collected', 'collectedOnIssued', 'balanceToday', 'openToday',
+    'invoices', 'cash', 'dues', 'duesCount', 'visits', 'newPatients', 'appointments', 'seen', 'noShows'];
+  if (!row || !t || t.iso !== row.closed_on || !fields.every((key) => nonnegative(t[key]))
+      || !Array.isArray(t.byMethod) || !nonnegative(row.expected_cash_paise)
+      || row.expected_cash_paise !== t.cash) return null;
+  if (row.counted_cash_paise !== null && !nonnegative(row.counted_cash_paise)) return null;
+  const variance = closeVariance({ expectedPaise: row.expected_cash_paise, countedPaise: row.counted_cash_paise });
+  if (row.variance_paise !== variance.variance) return null;
+  const ids = new Set();
+  for (const method of t.byMethod) {
+    if (!method || typeof method.method !== 'string' || typeof method.label !== 'string'
+        || !nonnegative(method.count) || !nonnegative(method.amount) || ids.has(method.method)) return null;
+    ids.add(method.method);
+  }
+  if (t.byMethod.reduce((sum, r) => sum + r.amount, 0) !== t.collected
+      || t.byMethod.filter((r) => r.method === 'cash').reduce((sum, r) => sum + r.amount, 0) !== t.cash) return null;
+  const rows = PAYMENT_METHODS.map((method) => t.byMethod.find((r) => r.method === method.id)
+    ?? { method: method.id, label: method.label, count: 0, amount: 0 });
+  // Preserve methods that may have been retired since the close.
+  rows.push(...t.byMethod.filter((r) => !PAYMENT_METHODS.some((m) => m.id === r.method)));
+  const count = rows.reduce((sum, r) => sum + r.count, 0);
+  const byMethod = { rows, used: rows.filter((r) => r.count > 0), count,
+    total: t.collected, cash: t.cash, average: count ? Math.round(t.collected / count) : 0, complete: true };
+  return { totals: { ...t, byMethod }, money: byMethod, variance,
+    note: typeof row.note === 'string' ? row.note : '', verifiedFormat: t.snapshotVersion === 2 };
 }
 
 /** The day's sheet as text a receptionist can paste into the clinic group. */
