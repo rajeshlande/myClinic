@@ -168,7 +168,7 @@ test('a bill nothing was paid on is called out differently from a part payment',
   });
   assert.equal(found.openToday.length, 1);
   assert.equal(found.openToday[0].type, 'unpaid');
-  assert.equal(found.openToday[0].label, 'Billed, nothing paid');
+  assert.equal(found.openToday[0].label, 'Currently unpaid');
   assert.equal(found.openToday[0].tone, 'danger');
 });
 
@@ -185,7 +185,7 @@ test('old dues are aged in days and capped so the list stays readable', () => {
   assert.equal(found.totals.staleCount, 8);
   assert.equal(found.totals.staleValue, 240000);
   assert.equal(found.staleDues[0].ageDays, 34);
-  assert.match(found.staleDues[0].label, /34 days overdue/);
+  assert.match(found.staleDues[0].label, /34 days old on selected day/);
 });
 
 test('a clean day is reported as clean', () => {
@@ -482,4 +482,32 @@ test('saved close rejects missing, inconsistent, or corrupt values without inven
   assert.equal(savedCloseView({ ...row, totals: { ...row.totals, byMethod: [...row.totals.byMethod, row.totals.byMethod[0]] } }), null);
   const legacy = savedCloseView({ ...row, totals: { ...row.totals, snapshotVersion: undefined } });
   assert.equal(legacy.verifiedFormat, false);
+});
+
+
+test('unlinked invoices demand review, and appointment billing retains encounter context', () => {
+  const appointment = { id: 'enc-1', patient_id: 'p1', doctor_id: 'doc-a', scheduled_on: ISO, scheduled_at: '09:00', status: 'completed', kind: 'Follow-up' };
+  const input = { appointments: [appointment], patients: PATIENTS, doctors: DOCTORS, clinic: CLINIC, iso: ISO };
+  let item = missedCharges({ ...input, invoices: [] }).seenNotBilled[0];
+  assert.equal(item.action, 'bill'); assert.equal(item.appointment_id, 'enc-1'); assert.equal(item.doctor_id, 'doc-a');
+  item = missedCharges({ ...input, invoices: [invoice({ appointment_id: null, issued_on: YESTERDAY })] }).seenNotBilled[0];
+  assert.equal(item.action, 'review'); assert.equal(item.invoice_id, 'inv-1');
+  item = missedCharges({ ...input, invoices: [invoice({ id: 'first', appointment_id: null }), invoice({ id: 'second', appointment_id: null })] }).seenNotBilled[0];
+  assert.equal(item.action, 'review'); assert.equal(item.invoice_id, null);
+  assert.equal(missedCharges({ ...input, invoices: [invoice({ appointment_id: 'enc-1' })] }).seenNotBilled.length, 0);
+  item = missedCharges({ ...input, invoices: [invoice({ patient_id: 'p2', appointment_id: 'enc-1' })] }).seenNotBilled[0];
+  assert.equal(item.action, 'review'); assert.equal(item.invoice_id, null);
+  const visit = { id: 'visit', patient_id: 'p1', doctor_id: 'doc-a', visited_on: ISO, appointment_id: null };
+  item = missedCharges({ ...input, appointments: [], consultations: [visit], invoices: [invoice({ appointment_id: null })] }).seenNotBilled[0];
+  assert.equal(item.action, 'review');
+});
+
+test('new patient registration uses the device local day', () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = 'Asia/Kolkata';
+    const patients = [{ created_at: '2026-11-03T20:00:00Z' }];
+    assert.equal(dayTotals({ iso: ISO, patients }).newPatients, 1);
+    assert.equal(dayTotals({ iso: YESTERDAY, patients }).newPatients, 0);
+  } finally { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; }
 });

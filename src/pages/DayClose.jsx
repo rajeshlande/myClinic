@@ -18,9 +18,7 @@ import {
 } from '../lib/logic.mjs';
 import { can } from '../lib/permissions.js';
 
-// Day sheets are read in whole rupees: a stray paise in a drawer total reads as
-// a mistake, and the precise figure is still on every invoice.
-const amount = (paise) => formatMoney(Math.round((Number(paise) || 0) / 100) * 100);
+const amount = (paise) => formatMoney(paise);
 
 export default function DayClose() {
   const store = useStore();
@@ -71,20 +69,25 @@ export default function DayClose() {
     }
   }, [iso, existing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const countedPaise = (() => {
-    if (String(counted).trim() === '') return null;
-    try { return moneyToPaise(counted); } catch { return null; }
+  const cashInput = (() => {
+    if (String(counted).trim() === '') return { value: null, error: '' };
+    try { return { value: moneyToPaise(counted), error: '' }; }
+    catch { return { value: null, error: 'Enter a valid cash amount with up to two decimal places, or leave it blank.' }; }
   })();
+  const countedPaise = cashInput.value;
   const currentMoney = collectionsFor({ invoices: dayScope.invoices, iso });
   const saved = closed ? savedCloseView(existing) : null;
   const totals = saved?.totals ?? currentTotals;
   const money = saved?.money ?? currentMoney;
   const variance = saved?.variance ?? closeVariance({ expectedPaise: currentTotals.cash, countedPaise });
   const sheetNote = closed ? saved?.note ?? '' : note;
-  const canShare = store.mode !== 'live' && (closed ? Boolean(saved?.verifiedFormat) : money.complete);
+  const historicalOpen = iso < t && !closed;
+  const canShare = store.mode !== 'live' && !historicalOpen && (closed ? Boolean(saved?.verifiedFormat) : money.complete);
   const visibleLeaks = showAll ? leaks.items : leaks.items.slice(0, 6);
 
   async function closeDay() {
+    if (historicalOpen) { toast.error('A historical day cannot be closed from current records; its as-of history is unavailable.'); return; }
+    if (cashInput.error) { toast.error(cashInput.error); return; }
     if (!canClose || store.mode === 'live' || !money.complete) { toast.error('Day close is unavailable until payment history is complete and server-confirmed.'); return; }
     setBusy(true);
     const snapshot = closeSnapshot({
@@ -111,10 +114,21 @@ export default function DayClose() {
   }
 
   async function reopenDay() {
+    if (iso < t) { toast.error('Historical reopens are unavailable until as-of accounting is supported.'); return; }
     if (!existing || store.mode === 'live') { toast.error('Live day close is temporarily unavailable.'); return; }
     setBusy(true);
     try {
-      await store.update('day_closes', existing.id, { status: 'reopened' });
+      // Local demo history is informational, not tamper-proof or server audit.
+      const history = Array.isArray(existing.demo_close_history) ? existing.demo_close_history : [];
+      await store.update('day_closes', existing.id, {
+        status: 'reopened',
+        demo_close_history: [...history, {
+          totals: existing.totals, expected_cash_paise: existing.expected_cash_paise,
+          counted_cash_paise: existing.counted_cash_paise, variance_paise: existing.variance_paise,
+          note: existing.note, closed_by: existing.closed_by, closed_at: existing.closed_at,
+          reopened_at: new Date().toISOString(), reopened_by: store.currentStaff?.id ?? null,
+        }],
+      });
       toast.success('Reopened — close it again when the drawer is right.');
     } catch (e) {
       toast.error(e.message ?? 'Could not reopen the day.');
@@ -141,13 +155,13 @@ export default function DayClose() {
       '',
       `Day,${iso}`,
       `Visits,${totals.visits}`,
-      `New patients,${totals.newPatients}`,
+      `New patients (clinic-wide),${totals.newPatients}`,
       `Billed,${(totals.billed / 100).toFixed(2)}`,
       `Collected,${(totals.collected / 100).toFixed(2)}`,
       `Cash expected,${(variance.expected / 100).toFixed(2)}`,
       `Cash counted,${variance.counted === null ? '' : (variance.counted / 100).toFixed(2)}`,
       `Variance,${variance.variance === null ? '' : (variance.variance / 100).toFixed(2)}`,
-      `Note,"${String(sheetNote).replace(/"/g, '""')}"`,
+      `Note,${toCSV([{ note: sheetNote }], [{ label: 'Note', key: 'note' }]).split('\n').slice(1).join('\n')}`,
     ].join('\n');
     downloadFile(`myclinic-day-close-${iso}.csv`, `${csv}\n${footer}`);
     toast.success('Day sheet exported.');
@@ -157,12 +171,18 @@ export default function DayClose() {
     <Button
       size="sm" variant="subtle" icon={ArrowRight}
       onClick={() => {
-        if (item.invoice_id) navigate(`/invoice/${item.invoice_id}`);
-        else navigate(`/app/billing/new?patient=${item.patient_id}`);
+        if (item.invoice_id) navigate(`/invoice/${encodeURIComponent(item.invoice_id)}`);
+        else if (item.action === 'review') navigate('/app/billing');
+        else navigate(`/app/billing/new?patient=${encodeURIComponent(item.patient_id)}&appointment=${encodeURIComponent(item.appointment_id)}`, { state: { returnTo: '/app/day-close' } });
       }}
     >
-      {item.action === 'collect' ? 'Collect' : 'Bill'}
+      {item.action === 'collect' ? 'Collect' : item.action === 'review' ? 'Review' : 'Bill'}
     </Button>
+  );
+
+  // Do not present client-calculated numbers as final live accounting.
+  if (store.mode === 'live') return (
+    <div className="page stack"><h2>Day close</h2><Card className="pad"><p role="alert">Live day close, figures, copy and export are unavailable until accounting is server-confirmed. No final numbers are shown.</p></Card></div>
   );
 
   // An incomplete/corrupt legacy close must not silently borrow current figures.
@@ -172,7 +192,7 @@ export default function DayClose() {
         <Field label="Day" className="day-picker"><Input type="date" value={iso} max={t} onChange={(e) => setIso(e.target.value || t)} aria-label="Day to close" /></Field>
       </div>
       <Card className="pad"><p role="alert">This closed day's saved snapshot is incomplete or inconsistent. Its figures cannot be displayed or exported safely. Review the original records; no current figures have been substituted.</p>
-        <Button variant="subtle" icon={RotateCcw} loading={busy} disabled={!canClose || store.mode === 'live'} onClick={reopenDay}>Reopen the day</Button>
+        <Button variant="subtle" icon={RotateCcw} loading={busy} disabled={!canClose || store.mode === 'live' || iso < t} onClick={reopenDay}>Reopen the day</Button>
       </Card>
     </div>
   );
@@ -210,13 +230,15 @@ export default function DayClose() {
         </Card>
       ) : null}
 
+      {closed && iso < t ? <Card className="pad"><p className="small">Historical reopen is disabled until as-of accounting is supported.</p></Card> : null}
+      {historicalOpen ? <Card className="pad"><p role="alert">Historical figures are reconstructed from current records, not an as-of-day ledger. Later payments, changes or voids can affect them. Closing, copying and export are disabled for this open historical day.</p></Card> : null}
       {closed && !saved.verifiedFormat ? <Card className="pad"><p role="alert">Legacy snapshot: its original payment-history completeness cannot be verified. Review the original records; copy and export are disabled.</p></Card> : null}
       {(!money.complete || store.mode === 'live') ? <Card className="pad"><p role="alert" className="small">{store.mode === 'live' ? 'Live day close is temporarily disabled until server-confirmed accounting is available. ' : ''}{!money.complete ? 'Payment history is incomplete or a void invoice had payments. Figures below include tracked payments only and cannot be used for reconciliation.' : ''}</p></Card> : null}
       <div className="grid kpis kpi-compactable">
         <Kpi label={money.complete ? 'Collected' : 'Tracked payments'} value={amount(totals.collected)} icon={IndianRupee} meta={`${money.count} payments · ${money.average ? `${amount(money.average)} average` : 'none yet'}`} accent />
         <Kpi label={money.complete ? 'Cash in drawer' : 'Tracked cash'} value={amount(totals.cash)} icon={Banknote} meta={variance.state === 'uncounted' ? 'not counted yet' : variance.label} />
         <Kpi label="Billed" value={amount(totals.billed)} icon={Receipt} meta={`${totals.invoices} invoices`} />
-        <Kpi label="Still owed" value={amount(totals.dues)} icon={Wallet} meta={`${totals.duesCount} open bills · ${amount(totals.balanceToday)} from today`} />
+        <Kpi label={closed ? "Dues at close" : "Current dues (not as-of day)"} value={amount(totals.dues)} icon={Wallet} meta={`${totals.duesCount} open bills · ${amount(totals.balanceToday)} on bills issued ${relativeDay(iso) === 'Today' ? 'today' : 'on selected day'}`} />
       </div>
 
       <div className="split">
@@ -266,8 +288,8 @@ export default function DayClose() {
 
           <Card>
             <CardHead
-              title="Missed charges" icon={AlertTriangle}
-              sub={closed ? 'Current checks — not part of the saved close; records may have changed' : 'Seen but never billed, billed but never paid, and dues that are running late'}
+              title="Billing checks" icon={AlertTriangle}
+              sub={closed ? 'Current checks — not part of the saved close; records may have changed' : 'Potential unlinked visits and current open balances — review before billing'}
               action={<Badge tone={leaks.clean ? 'success' : 'danger'}>{leaks.items.length ? `${leaks.items.length} to fix` : 'Nothing open'}</Badge>}
             />
             <div className="card-body" style={{ paddingTop: 6 }}>
@@ -275,8 +297,8 @@ export default function DayClose() {
                 <>
                   {leaks.totals.leaks ? (
                     <div className="notice warn leak-summary">
-                      <strong className="small">{leaks.totals.leaks} visit{leaks.totals.leaks === 1 ? '' : 's'} with no bill</strong>
-                      <span className="tiny">{amount(leaks.totals.leakValue)} of work is not on any invoice.</span>
+                      <strong className="small">{leaks.totals.leaks} visit{leaks.totals.leaks === 1 ? '' : 's'} without a linked invoice</strong>
+                      <span className="tiny">Estimated {amount(leaks.totals.leakValue)} — check existing invoices, including other branches, before billing; a match may already exist.</span>
                     </div>
                   ) : null}
                   <div className="leak-list">
@@ -299,17 +321,17 @@ export default function DayClose() {
                   ) : null}
                   {leaks.totals.staleCount > leaks.staleDues.length ? (
                     <button className="btn ghost block list-more" onClick={() => navigate('/app/billing')}>
-                      {leaks.totals.staleCount - leaks.staleDues.length} more bills overdue · {amount(leaks.totals.staleValue)} in all
+                      {leaks.totals.staleCount - leaks.staleDues.length} more older bills · {amount(leaks.totals.staleValue)} in all
                     </button>
                   ) : null}
                 </>
               ) : (
                 <EmptyState
                   icon={CheckCircle2}
-                  title={currentTotals.visits || currentTotals.invoices ? 'Every visit is on a bill' : `Nothing to fix on ${formatDate(iso, { withYear: false })}`}
+                  title={currentTotals.visits || currentTotals.invoices ? 'No billing checks found' : `Nothing to fix on ${formatDate(iso, { withYear: false })}`}
                   description={currentTotals.visits || currentTotals.invoices
-                    ? 'Nothing was seen without a charge and no bill from this day is still open. Dues older than a week would appear here too.'
-                    : 'No visits, no bills and nothing owed from this day. Dues older than a week would appear here too.'}
+                    ? 'No unlinked visits or currently open bills were found for this day. Older open bills may also appear.'
+                    : 'No visits, no bills and nothing owed from this day. Older currently open bills may also appear.'}
                 />
               )}
             </div>
@@ -346,6 +368,14 @@ export default function DayClose() {
                 </div>
               ) : null}
 
+              {Array.isArray(existing?.demo_close_history) && existing.demo_close_history.length ? (
+                <details><summary>Previous demo closes ({existing.demo_close_history.length})</summary>
+                  <p className="tiny muted">Local demo history only; not a tamper-proof audit trail.</p>
+                  {existing.demo_close_history.map((entry, index) => <p className="tiny" key={index}>
+                    Closed {entry.closed_at || 'unknown time'} by {entry.closed_by || 'unknown'}; reopened {entry.reopened_at || 'unknown time'} by {entry.reopened_by || 'unknown'} · collected {entry.totals?.collected == null ? 'unknown' : amount(entry.totals.collected)} · expected {entry.expected_cash_paise == null ? 'unknown' : amount(entry.expected_cash_paise)} · counted {entry.counted_cash_paise == null ? 'not counted' : amount(entry.counted_cash_paise)} · difference {entry.variance_paise == null ? 'unknown' : amount(entry.variance_paise)}{entry.note ? ` · Note: ${entry.note}` : ''}
+                  </p>)}
+                </details>
+              ) : null}
               {!closed ? (
                 <>
                   <Field label="Cash counted in the drawer" hint={money.complete ? `Expected ${amount(variance.expected)}. Leave blank if you are not counting today.` : 'Expected cash is unknown until payment history is reconciled.'}>
@@ -353,7 +383,7 @@ export default function DayClose() {
                       <Input
                         inputMode="decimal" placeholder="0"
                         value={counted} onChange={(e) => setCounted(e.target.value)}
-                        aria-label="Cash counted"
+                        aria-label="Cash counted" aria-invalid={Boolean(cashInput.error)} aria-describedby={cashInput.error ? "cash-count-error" : undefined}
                       />
                       <Button
                         variant="ghost" size="sm" type="button"
@@ -364,8 +394,9 @@ export default function DayClose() {
                       </Button>
                     </div>
                   </Field>
+                  {cashInput.error ? <p id="cash-count-error" role="alert" className="small">{cashInput.error}</p> : null}
                   <div className={`variance-chip ${variance.state}`}>
-                    <span className="tiny">{variance.state === 'uncounted' ? 'Cash not counted' : variance.label}</span>
+                    <span className="tiny">{cashInput.error ? 'Invalid cash amount' : variance.state === 'uncounted' ? 'Cash not counted' : variance.label}</span>
                     {variance.variance !== null ? (
                       <strong className="mono small">{variance.variance > 0 ? '+' : ''}{amount(variance.variance)}</strong>
                     ) : null}
@@ -373,7 +404,7 @@ export default function DayClose() {
                   <Field label="Note for the day" hint="Shown on the closed sheet — for example a late card settlement.">
                     <Textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
                   </Field>
-                  <Button variant="primary" block icon={CheckCircle2} loading={busy} disabled={!canClose || store.mode === 'live' || !money.complete} onClick={closeDay}>
+                  <Button variant="primary" block icon={CheckCircle2} loading={busy} disabled={!canClose || store.mode === 'live' || historicalOpen || !money.complete || Boolean(cashInput.error)} onClick={closeDay}>
                     {existing ? 'Update the close' : `Close ${relativeDay(iso) === 'Today' ? 'today' : formatDate(iso, { withYear: false })}`}
                   </Button>
                   {!canClose ? <p className="tiny faint">Only the owner can close the day.</p> : null}
@@ -382,7 +413,7 @@ export default function DayClose() {
                   </p>
                 </>
               ) : (
-                <Button variant="subtle" block icon={RotateCcw} loading={busy} disabled={!canClose || store.mode === 'live'} onClick={reopenDay}>
+                <Button variant="subtle" block icon={RotateCcw} loading={busy} disabled={!canClose || store.mode === 'live' || iso < t} onClick={reopenDay}>
                   Reopen the day
                 </Button>
               )}
@@ -394,7 +425,7 @@ export default function DayClose() {
             <div className="card-body" style={{ paddingTop: 6 }}>
               <div className="day-figures">
                 <Figure icon={Users} label="Visits" value={totals.visits} />
-                <Figure icon={Sun} label="New patients" value={totals.newPatients} />
+                <Figure icon={Sun} label="New patients (clinic-wide)" value={totals.newPatients} />
                 <Figure icon={CalendarDays} label="Appointments" value={totals.appointments} />
                 <Figure icon={TrendingUp} label="No shows" value={totals.noShows} />
               </div>
@@ -407,12 +438,12 @@ export default function DayClose() {
           </Card>
 
           <Card>
-            <CardHead title="Cash vs bank" icon={Banknote} sub="What to deposit tomorrow" />
+            <CardHead title="Non-cash methods" icon={Banknote} sub="Recorded methods, not evidence of bank settlement" />
             <div className="card-body" style={{ paddingTop: 6 }}>
               {money.used.length ? money.used.filter((r) => r.method !== 'cash').length ? (
                 money.used.filter((r) => r.method !== 'cash').map((row) => (
                   <div key={row.method} className="row small" style={{ padding: '5px 0', justifyContent: 'space-between' }}>
-                    <span className="muted">{row.label} settled</span>
+                    <span className="muted">{row.label} recorded</span>
                     <span className="mono">{amount(row.amount)}</span>
                   </div>
                 ))

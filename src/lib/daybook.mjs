@@ -127,7 +127,7 @@ export function dayTotals({
     visits: canSeeConsultations
       ? consultations.filter((c) => c.visited_on === iso).length
       : appts.filter((a) => a.status === 'completed').length,
-    newPatients: patients.filter((p) => String(p.created_at || '').startsWith(iso)).length,
+    newPatients: patients.filter((p) => { const date = new Date(p.created_at); return p.created_at && !Number.isNaN(date.getTime()) && localISO(date) === iso; }).length,
     appointments: appts.length,
     seen: appts.filter((a) => a.status === 'completed').length,
     noShows: appts.filter((a) => a.status === 'no-show').length,
@@ -179,10 +179,20 @@ export function missedCharges({
   const patientOf = (id) => patients.find((p) => p.id === id) ?? null;
   const doctorOf = (id) => doctors.find((d) => d.id === id) ?? null;
   const billedFor = (appointmentId, patientId) => live.filter((i) => (
-    (appointmentId && i.appointment_id === appointmentId)
-    || (!appointmentId && i.patient_id === patientId && i.issued_on === iso)
+    (appointmentId && i.appointment_id === appointmentId && i.patient_id === patientId)
   ));
 
+  // Unlinked invoices, or other same-day bills, require review rather than a guessed match.
+  const possibleInvoices = (patientId) => live.filter((i) => i.patient_id === patientId && (!i.appointment_id || i.issued_on === iso));
+  const reviewInfo = (patientId, appointmentId) => {
+    const candidates = possibleInvoices(patientId);
+    const appointment = appointments.find((a) => a.id === appointmentId && a.patient_id === patientId);
+    const conflict = appointmentId && live.some((i) => i.appointment_id === appointmentId && i.patient_id !== patientId);
+    if (conflict) return { action: 'review', invoice_id: null };
+    return candidates.length || !appointment
+      ? { action: 'review', invoice_id: candidates.length === 1 ? candidates[0].id : null }
+      : { action: 'bill' };
+  };
   const items = [];
   const seen = new Set();
 
@@ -206,9 +216,9 @@ export function missedCharges({
       appointment_id: appt.id,
       doctor_id: appt.doctor_id,
       amount: feeForVisit({ doctor, clinic, kind: appt.kind }),
-      label: 'Seen, never billed',
+      label: 'No linked invoice — review',
       hint: `${appt.scheduled_at} · ${doctor?.full_name ?? 'Doctor'}`,
-      action: 'bill',
+      ...reviewInfo(appt.patient_id, appt.id),
     });
   }
 
@@ -228,9 +238,9 @@ export function missedCharges({
       appointment_id: visit.appointment_id ?? null,
       doctor_id: visit.doctor_id,
       amount: feeForVisit({ doctor, clinic, kind: 'New consultation' }),
-      label: 'Notes saved, no bill',
+      label: 'Notes saved, no linked invoice — review',
       hint: doctor?.full_name ?? 'Doctor',
-      action: 'bill',
+      ...reviewInfo(visit.patient_id, visit.appointment_id),
     });
   }
 
@@ -247,7 +257,7 @@ export function missedCharges({
       invoice_id: invoice.id,
       doctor_id: invoice.doctor_id ?? null,
       amount: balance,
-      label: paid > 0 ? 'Part paid today' : 'Billed, nothing paid',
+      label: paid > 0 ? 'Currently part paid' : 'Currently unpaid',
       hint: `${invoice.number} · ${money(invoice.total_paise)} total`,
       action: 'collect',
     });
@@ -268,7 +278,7 @@ export function missedCharges({
       doctor_id: invoice.doctor_id ?? null,
       amount: invoiceBalance(invoice),
       ageDays,
-      label: `${ageDays} days overdue`,
+      label: `${ageDays} days old on selected day`,
       hint: `${invoice.number} · ${formatDate(invoice.issued_on, { withYear: false })}`,
       action: 'collect',
     });
@@ -368,9 +378,9 @@ export function closeSummary({ clinic, totals, variance, note = '', closedAt = n
   const parts = (totals.byMethod?.rows ?? []).filter((r) => r.count > 0).map((r) => `${r.label} ${money(r.amount)}`);
   if (parts.length) lines.push(parts.join(' · '));
   lines.push(`Billed ${money(totals.billed)} · ${totals.invoices} invoices`);
-  lines.push(`Visits ${totals.visits} · new patients ${totals.newPatients} · no shows ${totals.noShows}`);
-  if (totals.openToday) lines.push(`Open on today's bills: ${totals.openToday} (${money(totals.balanceToday)})`);
-  if (totals.duesCount) lines.push(`Dues across all bills: ${money(totals.dues)}`);
+  lines.push(`Visits ${totals.visits} · clinic-wide new patients ${totals.newPatients} · no shows ${totals.noShows}`);
+  if (totals.openToday) lines.push(`Open on bills issued on this day: ${totals.openToday} (${money(totals.balanceToday)})`);
+  if (totals.duesCount) lines.push(`Dues across all bills at the time of this sheet: ${money(totals.dues)}`);
   if (variance?.state !== 'uncounted') {
     lines.push(`Cash counted ${money(variance.counted)} vs ${money(variance.expected)} expected — ${variance.label}`);
   } else {
