@@ -238,7 +238,9 @@ export function StoreProvider({ children, session }) {
         supabase.from('consultations').select('*').eq('clinic_id', clinic.id).order('visited_on', { ascending: false }),
         supabase.from('invoices').select('*').eq('clinic_id', clinic.id).order('issued_on', { ascending: false }),
         optional(supabase.from('day_closes').select('*').eq('clinic_id', clinic.id).order('closed_on', { ascending: false })),
-        optional(supabase.from('reminders').select('*').eq('clinic_id', clinic.id).order('logged_on', { ascending: false })),
+        optional((mine.role === 'doctor'
+          ? supabase.from('reminders').select('*').eq('clinic_id', clinic.id).neq('kind', 'balance').neq('kind', 'invoice')
+          : supabase.from('reminders').select('*').eq('clinic_id', clinic.id)).order('logged_on', { ascending: false })),
         // Owners see every invitation; staff see none (the policy filters, it does
         // not error), so Team can show the pending list without a second query.
         optional(supabase.from('invites').select('*').eq('clinic_id', clinic.id).order('created_at', { ascending: false })),

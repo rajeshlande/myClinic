@@ -21,6 +21,7 @@ import {
   PAYMENT_METHODS, addDays, daysBetween, feeForVisit, formatDate, formatMoney,
   formatTime, invoiceBalance, localISO,
 } from './logic.mjs';
+import { canMessage } from './messages.mjs';
 
 /** How the desk actually recorded a reminder. Never claims delivery it cannot prove. */
 export const REMINDER_STATUS = [
@@ -379,6 +380,12 @@ export function reminderKey(kind, refId) {
   return `${kind}:${refId}`;
 }
 
+/** Only a confirmed-by-staff sent entry suppresses for the kind window; skip is today only. */
+export function reminderSuppressed(log = [], key, kind, iso) {
+  const floor = addDays(iso, -reminderKind(kind).dedupeDays);
+  return log.some((entry) => entry.draft_key === key && ((entry.status === 'sent' && String(entry.logged_on || '') >= floor && String(entry.logged_on || '') <= iso) || (entry.status === 'skipped' && entry.logged_on === iso)));
+}
+
 /** Local Date for an appointment's date + time, or null when it has neither. */
 export function appointmentAt(appointment) {
   if (!appointment?.scheduled_on || !appointment?.scheduled_at) return null;
@@ -409,14 +416,14 @@ Reply to this message${phone} if you need to change the time.${sign}`;
   if (kind === 'balance') {
     return `${hello}
 
-This is ${clinicName}. ${money(amount ?? 0)} is pending on ${reference ? `bill ${reference}` : 'your bill'}.
+This is ${clinicName}. ${money(amount ?? 0)} is pending on ${reference ? `bill ${reference}` : 'your outstanding bills'}.
 
 You can settle it at the front desk on your next visit, or ask us for the UPI QR to pay by phone.${sign}`;
   }
 
   return `${hello}
 
-This is ${clinicName}. A follow-up visit was advised for ${when ?? 'around now'}.${doctor ? ` ${doctor.full_name} will be available in the same session.` : ''}
+This is ${clinicName}. A follow-up visit was advised for ${when ?? 'around now'}.${doctor ? ` Please contact us about an appointment with ${doctor.full_name}.` : ''}
 
 Reply to this message${phone} and we will book a convenient time.${sign}`;
 }
@@ -447,7 +454,7 @@ export function whatsappLink(phone, text = '') {
 export function reminderDrafts({
   appointments = [], consultations = [], invoices = [], patients = [], doctors = [],
   clinic = null, log = [], now = new Date(), leadHours = 24,
-  windowDays = 7, balanceDays = 7, quiet = '21:00-08:00', limit = 40,
+  windowDays = 7, balanceDays = 7, quiet = '21:00-08:00', limit = Infinity,
 } = {}) {
   const iso = localISO(now);
   const held = inQuietHours(quiet, now.getHours() * 60 + now.getMinutes());
@@ -455,22 +462,20 @@ export function reminderDrafts({
   const patientOf = (id) => patients.find((p) => p.id === id) ?? null;
   const doctorOf = (id) => doctors.find((d) => d.id === id) ?? null;
 
-  // Anything already logged inside its kind's window is done — don't re-draft it.
-  const recent = (key, kind) => {
-    const days = reminderKind(kind).dedupeDays;
-    const floor = addDays(iso, -days);
-    return log.some((entry) => entry.draft_key === key && String(entry.logged_on || '') >= floor);
-  };
 
   const drafts = [];
   const noPhone = [];
+  const blocked = [];
   const push = (draft) => {
+    if (reminderSuppressed(log, draft.key, draft.kind, iso)) return;
     const patient = patientOf(draft.patient_id);
-    if (!patient?.phone) {
-      noPhone.push({ ...draft, patient_name: patient?.full_name ?? 'Patient' });
+    const permission = canMessage(patient);
+    if (!permission.ok) {
+      const entry = { ...draft, patient_name: patient?.full_name ?? 'Patient', reason: permission.reason };
+      if (!patient?.phone) noPhone.push(entry);
+      else blocked.push(entry);
       return;
     }
-    if (recent(draft.key, draft.kind)) return;
     const doctor = draft.doctor_id ? doctorOf(draft.doctor_id) : null;
     drafts.push({
       ...draft,
@@ -478,6 +483,7 @@ export function reminderDrafts({
       phone: patient.phone,
       hold: held,
       doctor_name: doctor?.full_name ?? '',
+      activity: log.filter((entry) => entry.draft_key === draft.key && entry.logged_on === iso && ['opened', 'copied'].includes(entry.status)).map((entry) => entry.status).at(-1) ?? null,
       text: reminderText({
         kind: draft.kind, patient, clinic, doctor,
         when: draft.when, amount: draft.amount, reference: draft.reference,
@@ -520,6 +526,7 @@ export function reminderDrafts({
       when: formatDate(visit.follow_up_on, { weekday: true }),
       title: days < 0 ? `Follow-up ${Math.abs(days)} days overdue` : days === 0 ? 'Follow-up due today' : `Follow-up in ${days} days`,
       sub: doctorOf(visit.doctor_id) ? `${doctorOf(visit.doctor_id).full_name} · advised ${formatDate(visit.visited_on, { withYear: false })}` : 'recall',
+      possibleBooking: appointments.some((a) => a.patient_id === visit.patient_id && a.doctor_id === visit.doctor_id && a.kind === 'Follow-up' && a.status === 'booked' && a.scheduled_on >= iso),
     });
   }
 
@@ -531,9 +538,10 @@ export function reminderDrafts({
     if (invoice.issued_on > addDays(iso, -balanceDays)) continue;
     const current = owedByPatient.get(invoice.patient_id);
     if (!current) {
-      owedByPatient.set(invoice.patient_id, { amount: balance, invoice });
+      owedByPatient.set(invoice.patient_id, { amount: balance, invoice, count: 1 });
     } else {
       current.amount += balance;
+      current.count += 1;
       if (invoice.issued_on < current.invoice.issued_on) current.invoice = invoice;
     }
   }
@@ -546,9 +554,9 @@ export function reminderDrafts({
       doctor_id: owed.invoice.doctor_id ?? null,
       due_on: owed.invoice.issued_on,
       amount: owed.amount,
-      reference: owed.invoice.number,
+      reference: owed.count === 1 ? owed.invoice.number : null,
       title: `${money(owed.amount)} pending`,
-      sub: `${formatDate(owed.invoice.issued_on, { withYear: false })} · ${owed.invoice.number}`,
+      sub: owed.count === 1 ? `${formatDate(owed.invoice.issued_on, { withYear: false })} · ${owed.invoice.number}` : `${owed.count} bills · oldest ${formatDate(owed.invoice.issued_on, { withYear: false })}`,
     });
   }
 
@@ -562,6 +570,7 @@ export function reminderDrafts({
     drafts: drafts.slice(0, limit),
     total: drafts.length,
     noPhone,
+    blocked,
     counts: {
       appointment: drafts.filter((d) => d.kind === 'appointment').length,
       'follow-up': drafts.filter((d) => d.kind === 'follow-up').length,

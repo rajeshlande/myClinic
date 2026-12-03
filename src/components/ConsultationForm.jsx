@@ -204,7 +204,7 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
           warnings: safety.map(({ id, severity, title }) => ({ id, severity, title })),
           acknowledged: safety.filter((w) => acked[w.id]).map((w) => w.id),
         },
-        follow_up_on: draft.follow_up_on || addDays(today(), store.clinic?.follow_up_days ?? 15),
+        follow_up_on: draft.follow_up_on || null,
         follow_up_done: false,
       };
       const saved = await store.create('consultations', payload);
@@ -433,7 +433,7 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
 
         <div className="form-grid">
           <Field label="Diagnosis / impression" hint="Comma separated"><Input value={draft.diagnoses} onChange={set('diagnoses')} placeholder="Acute pharyngitis, Vitamin D deficiency" /></Field>
-          <Field label="Follow-up on" hint={`Default: ${store.clinic?.follow_up_days ?? 15} days`}>
+          <Field label="Follow-up on" hint="Optional — leave blank if no follow-up was advised">
             <Input type="date" value={draft.follow_up_on} min={today()} onChange={set('follow_up_on')} />
           </Field>
         </div>

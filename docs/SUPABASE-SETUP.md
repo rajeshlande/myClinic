@@ -1,5 +1,7 @@
 # Supabase go-live checklist
 
+> **Feature-branch safety notice:** schema 22 and its SQL policy tests have not been run on a scratch database. Do not apply this branch to a real clinic or deploy it as a safety control; see DURABILITY-REMEDIATION-STATUS.md.
+
 myClinic runs in **demo mode** until two public values are present at build time.
 This page is the shortest path from an empty Supabase project to a live clinic,
 and it ends with a self-test you can run in the browser.
@@ -11,8 +13,8 @@ Target deployment for this repository:
 | Pages URL | `https://rajeshlande.github.io/myClinic/` |
 | Login redirect | `https://rajeshlande.github.io/myClinic/#/login` |
 | Reset redirect | `https://rajeshlande.github.io/myClinic/#/reset-password` |
-| Schema version required | **v2** (`supabase/schema.sql`) |
-| App version | 1.2.1 |
+| Schema version required | **v22** (`supabase/schema.sql`) |
+| App version | 1.44.1 |
 
 ---
 
@@ -56,9 +58,9 @@ It is written to be safe from any starting point:
 
 | Starting point | What happens |
 | --- | --- |
-| Empty project | every table, policy, trigger and function is created; version set to 8 |
+| Empty project | every table, policy, trigger and function is created; version set to 22 |
 | Already at the current version | no-op — guarded blocks see the version and skip |
-| An older database (v1 … v7) | the missing migrations apply in place, straight to v8; clinical and billing rows are never touched |
+| An older database (v1 … v21) | the missing migrations apply in place, straight to v22; clinical and billing rows are never touched |
 | Interrupted half-way | the whole file is one transaction — either it fully applies or nothing changes |
 
 Nothing in the file drops a table or deletes a row. Re-running it can never be destructive.
@@ -66,14 +68,12 @@ Nothing in the file drops a table or deletes a row. Re-running it can never be d
 The version story lives inside the file itself:
 
 ```sql
-select public.app_schema_version();   -- current version + the version this file expects
+select public.app_schema_version();   -- installed schema version
 select * from public.app_migrations(); -- one row per migration: version, name, applied_at
 select * from public.schema_migrations; -- the raw ledger the guards consult
 ```
 
-Expected output for a current database — `version = 8`, `expected = 8`, and eight ledger
-rows: `1 core`, `2 roles-and-offline`, `3 licensing`, `4 branding`, `5 upi`, `6 rx`,
-`7 day-close`, `8 public-booking`.
+For this branch, the expected installed version is `22`, with a migration ledger through version 22. This expectation has not been validated against a scratch database.
 
 ### What each migration added
 
@@ -100,6 +100,7 @@ rows: `1 core`, `2 roles-and-offline`, `3 licensing`, `4 branding`, `5 upi`, `6 
 | 19 | §19 | set-up collects: `create_clinic()` writes hours, days off, sessions, GSTIN, the follow-up window and the doctor's registration number, each range-checked and defaulted when absent |
 | 20 | §20 | branches: child `branches` table, `staff_branches` assignments, `branch_id` on visits/invoices, a default **Main branch** for every clinic, owner-only `create_branch()` / `set_staff_branches()` / `set_active_branch()` RPCs, and branch-scoped RLS |
 | 21 | §21 | branch views: `profiles.branch_scope`, `day_closes.branch_id` and `invites.branch_id`, one day sheet per branch per day, `set_branch_scope()`, a five-argument `invite_staff()`, branch-aware `accept_invite()` and branch-scoped day-close RLS |
+| 22 | §22 | reminder role privacy: restrict balance and invoice reminder bodies to owner/front desk |
 
 Confirm the licensing and branding objects exist:
 
@@ -207,7 +208,7 @@ Visit `https://rajeshlande.github.io/myClinic/#/setup` and press **Run test** in
 | Project URL is HTTPS | the URL starts with `https://` |
 | Base path matches deployment | assets are relative (`./`) or the base equals the Pages sub-path |
 | REST API reachable with this key | `GET /rest/v1/` with the key returns 2xx (not 401/403) |
-| Database schema version | `app_schema_version()` equals the version this build needs (21) |
+| Database schema version | `app_schema_version()` equals the version this build needs (22) |
 
 All green means: sign-up, sign-in, tenant isolation and cloud sync are wired.
 Any red check names the exact thing to fix — no key material is ever displayed.

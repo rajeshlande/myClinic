@@ -1051,6 +1051,7 @@ do $$
 declare
   owner_g uuid := gen_random_uuid();
   desk_g  uuid := gen_random_uuid();
+  doctor_g uuid := gen_random_uuid();
   clinic uuid;
   patient uuid;
   n integer;
@@ -1060,12 +1061,14 @@ begin
   insert into auth.users (id, email, encrypted_password, email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data, aud, role)
   values
     (owner_g, 'wa-owner@test.local', crypt('x', gen_salt('bf')), now(), now(), now(), '{}', '{}', 'authenticated', 'authenticated'),
-    (desk_g,  'wa-desk@test.local',  crypt('x', gen_salt('bf')), now(), now(), now(), '{}', '{}', 'authenticated', 'authenticated')
+    (desk_g,  'wa-desk@test.local',  crypt('x', gen_salt('bf')), now(), now(), now(), '{}', '{}', 'authenticated', 'authenticated'),
+    (doctor_g, 'wa-doctor@test.local', crypt('x', gen_salt('bf')), now(), now(), now(), '{}', '{}', 'authenticated', 'authenticated')
   on conflict (id) do nothing;
 
   insert into public.clinics (name) values ('WhatsApp Clinic') returning id into clinic;
   insert into public.staff (clinic_id, user_id, full_name, role) values (clinic, owner_g, 'WA Owner', 'owner');
   insert into public.staff (clinic_id, user_id, full_name, role) values (clinic, desk_g, 'WA Desk', 'frontdesk');
+  insert into public.staff (clinic_id, user_id, full_name, role) values (clinic, doctor_g, 'WA Doctor', 'doctor');
 
   -- ------------------------------------------------- 1. opted in by default
   insert into public.patients (clinic_id, code, full_name, phone)
@@ -1107,7 +1110,26 @@ begin
     raise exception 'FAIL: the log took % of the 3 message kinds', n using errcode = 'P0002';
   end if;
   raise notice 'PASS: the log records a token, a bill and a slip';
+  begin
+    update public.reminders set kind = 'token' where patient_id = patient and kind = 'invoice';
+    raise exception 'FAIL: financial reminder kind changed' using errcode = 'P0002';
+  exception when check_violation then null;
+  end;
   reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', doctor_g, 'role', 'authenticated', 'email', 'wa-doctor@test.local')::text, true);
+  set local role authenticated;
+  select count(*) into n from public.reminders where patient_id = patient and kind = 'invoice';
+  if n <> 0 then raise exception 'FAIL: doctor can read invoice reminder bodies' using errcode = 'P0002'; end if;
+  select count(*) into n from public.reminders where patient_id = patient and kind = 'token';
+  if n <> 1 then raise exception 'FAIL: doctor cannot read permitted token reminders' using errcode = 'P0002'; end if;
+  begin
+    insert into public.reminders (clinic_id, patient_id, draft_key, kind, status, body)
+    values (clinic, patient, 'balance:forbidden', 'balance', 'copied', 'financial');
+    raise exception 'FAIL: doctor can insert a financial reminder' using errcode = 'P0002';
+  exception when insufficient_privilege then null;
+  end;
+  reset role;
+  raise notice 'PASS: doctor cannot read or insert financial reminders';
 
   -- --------------------------------------------- 4. a kind it does not know
   begin
@@ -2769,7 +2791,7 @@ declare
   v_n integer;
   v_refused boolean;
 begin
-  if public.app_schema_version() <> 21 then
+  if public.app_schema_version() < 21 then
     raise exception 'FAIL: schema 21 was not applied' using errcode = 'P0002';
   end if;
   if not exists (select 1 from public.schema_migrations

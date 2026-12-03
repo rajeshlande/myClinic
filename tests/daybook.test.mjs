@@ -367,7 +367,8 @@ test('balances for the same patient are totalled into one message', () => {
   });
   assert.equal(result.drafts.filter((d) => d.kind === 'balance').length, 1);
   assert.equal(result.drafts[0].amount, 50000);
-  assert.match(result.drafts[0].sub, /INV\/1/);                 // oldest bill is the reference
+  assert.match(result.drafts[0].sub, /2 bills/);
+  assert.doesNotMatch(result.drafts[0].text, /INV\/1|INV\/2/, 'a combined amount must not be attributed to one bill');
 });
 
 test('quiet hours hold the drafts but never delete them', () => {

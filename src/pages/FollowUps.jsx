@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   BellRing, CalendarPlus, Check, Clock, Copy, MessageSquare, Phone, Repeat, Send,
@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
+import { canMessage } from '../lib/messages.mjs';
 import {
   useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, IconButton, Kpi, Modal, Segmented,
 } from '../components/ui.jsx';
@@ -14,7 +15,7 @@ import {
   addDays, daysBetween, followUpDue, formatDate, relativeDay, today,
 } from '../lib/logic.mjs';
 import {
-  reminderDrafts, reminderKind, reminderLog, reminderText, whatsappLink,
+  reminderDrafts, reminderKind, reminderLog, reminderSuppressed, reminderText, whatsappLink,
 } from '../lib/daybook.mjs';
 
 export default function FollowUps() {
@@ -25,9 +26,14 @@ export default function FollowUps() {
   const { newAppointment } = useWorkspaceNavigation();
   const [messageFor, setMessageFor] = useState(null);
   const [draftsShown, setDraftsShown] = useState(6);
+  const [lapsedShown, setLapsedShown] = useState(8);
+  const [clock, setClock] = useState(() => Date.now());
+  const storeRef = useRef(store);
+  storeRef.current = store;
+  useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 60000); return () => clearInterval(timer); }, []);
 
   const t = today();
-  const due = useMemo(() => followUpDue(store.consultations, { withinDays: Number(window_) }), [store.consultations, window_]);
+  const due = useMemo(() => followUpDue(store.consultations, { withinDays: Number(window_), on: t }), [store.consultations, window_, t]);
   const overdue = due.filter((c) => c.follow_up_on < t);
   const todayDue = due.filter((c) => c.follow_up_on === t);
   const upcoming = due.filter((c) => c.follow_up_on > t);
@@ -38,7 +44,7 @@ export default function FollowUps() {
     for (const c of store.consultations) {
       if (!lastByPatient.has(c.patient_id) || c.visited_on > lastByPatient.get(c.patient_id).visited_on) lastByPatient.set(c.patient_id, c);
     }
-    return [...lastByPatient.values()].filter((c) => c.visited_on < cutoff).slice(0, 8);
+    return [...lastByPatient.values()].filter((c) => c.visited_on < cutoff).sort((a, b) => a.visited_on.localeCompare(b.visited_on));
   }, [store.consultations, t]);
 
   const patientOf = (id) => store.patients.find((p) => p.id === id);
@@ -61,10 +67,10 @@ export default function FollowUps() {
     doctors: store.doctors,
     clinic: store.clinic,
     log,
-    now: new Date(),
+    now: new Date(clock),
     leadHours: store.profile?.reminder_lead_hours ?? 24,
     quiet: store.profile?.quiet_hours ?? '21:00-08:00',
-  }), [store.appointments, store.consultations, store.invoices, store.patients, store.doctors, store.clinic, store.profile, log, canReadInvoices]);
+  }), [store.appointments, store.consultations, store.invoices, store.patients, store.doctors, store.clinic, store.profile, log, canReadInvoices, clock]);
 
   const loggedToday = useMemo(
     () => reminderLog({ log, patients: store.patients, iso: t }),
@@ -72,6 +78,7 @@ export default function FollowUps() {
   );
 
   async function logReminder(draft, { status, channel }) {
+    if (storeRef.current.mode === 'live') { toast.error('Reminder actions are temporarily disabled until logging is server-confirmed.'); return false; }
     try {
       await store.create('reminders', {
         patient_id: draft.patient_id,
@@ -92,7 +99,20 @@ export default function FollowUps() {
     }
   }
 
+  function canAct(draft) {
+    if (storeRef.current.mode === 'live') { toast.error('Reminder actions are temporarily disabled until logging is server-confirmed.'); return false; }
+    if (reminderSuppressed(storeRef.current.reminders ?? [], draft.key, draft.kind, today())) { toast.error('This reminder was already marked sent or skipped. Review the log.'); return false; }
+    const patient = storeRef.current.patients.find((p) => p.id === draft.patient_id);
+    const permission = canMessage(patient);
+    if (!permission.ok) { toast.error(permission.reason); return false; }
+    const visit = draft.kind === 'follow-up' && storeRef.current.consultations.find((c) => c.id === draft.ref_id);
+    const possibleBooking = visit && storeRef.current.appointments.some((a) => a.patient_id === visit.patient_id && a.doctor_id === visit.doctor_id && a.kind === 'Follow-up' && a.status === 'booked' && a.scheduled_on >= today());
+    if (draft.possibleBooking || possibleBooking) { toast.error('Review the possible existing follow-up appointment before sending a recall.'); return false; }
+    return true;
+  }
+
   async function copyDraft(draft) {
+    if (!canAct(draft)) return;
     try {
       await navigator.clipboard.writeText(draft.text);
     } catch {
@@ -105,30 +125,33 @@ export default function FollowUps() {
   }
 
   async function openWhatsApp(draft) {
-    const link = whatsappLink(draft.phone, draft.text);
+    if (!canAct(draft)) return;
+    const currentPatient = storeRef.current.patients.find((p) => p.id === draft.patient_id);
+    const link = whatsappLink(currentPatient?.phone, draft.text);
     if (!link) { toast.error('That number is not usable in WhatsApp.'); return; }
-    const win = window.open(link, '_blank', 'noopener');
+    // Open synchronously in the user gesture. An explicit blank tab lets us tell
+    // a blocked popup from a noopener window, without trusting a null noopener handle.
+    const win = window.open('', '_blank');
     if (!win) {
-      // Installed PWAs and pop-up blockers refuse the hand-off; the message is
-      // still the thing the desk needs, so put it on the clipboard instead.
-      try { await navigator.clipboard.writeText(draft.text); } catch { /* nothing else to try */ }
-      if (await logReminder(draft, { status: 'copied', channel: 'copy' })) {
-        toast.info(`WhatsApp was blocked — the message for ${draft.patient_name} is copied instead.`);
-      }
+      try { await navigator.clipboard.writeText(draft.text); }
+      catch { toast.error('WhatsApp and clipboard were blocked. Nothing was copied or logged.'); return; }
+      if (await logReminder(draft, { status: 'copied', channel: 'copy' })) toast.info('WhatsApp was blocked; the message was copied instead.');
       return;
     }
-    if (await logReminder(draft, { status: 'opened', channel: 'whatsapp' })) {
-      toast.success(`WhatsApp opened for ${draft.patient_name} — mark it sent once you hit send.`);
-    }
+    try { win.opener = null; win.location.href = link; }
+    catch { win.close(); toast.error('Could not open WhatsApp. Nothing was logged.'); return; }
+    if (await logReminder(draft, { status: 'opened', channel: 'whatsapp' })) toast.info('WhatsApp opened. Mark sent only after sending.');
   }
 
   async function markSent(draft) {
+    if (!canAct(draft)) return;
     if (await logReminder(draft, { status: 'sent', channel: 'whatsapp' })) {
       toast.success(`Reminder to ${draft.patient_name} logged as sent.`);
     }
   }
 
   async function skipDraft(draft) {
+    if (storeRef.current.mode === 'live') { toast.error('Reminder actions are temporarily disabled until logging is server-confirmed.'); return; }
     if (await logReminder(draft, { status: 'skipped', channel: 'copy' })) {
       toast.info(`${draft.patient_name} skipped — it will not come back today.`);
     }
@@ -152,21 +175,29 @@ export default function FollowUps() {
   const Row = ({ consultation, tone }) => {
     const patient = patientOf(consultation.patient_id);
     const days = daysBetween(t, consultation.follow_up_on);
+    const possibleBooking = store.appointments.some((a) => a.patient_id === consultation.patient_id && a.doctor_id === consultation.doctor_id && a.kind === 'Follow-up' && a.status === 'booked' && a.scheduled_on >= t);
+    const permission = canMessage(patient);
+    const suppressed = reminderSuppressed(log, `follow-up:${consultation.id}`, 'follow-up', t);
+    const booking = () => {
+      if (!patient || !doctorOf(consultation.doctor_id) || doctorOf(consultation.doctor_id)?.active === false) { toast.error('The patient or treating doctor is unavailable. Review this recall first.'); return; }
+      if (possibleBooking && !window.confirm('A follow-up may already be booked with this doctor. Continue to book another?')) return;
+      newAppointment({ patient_id: consultation.patient_id, doctor_id: consultation.doctor_id, scheduled_on: consultation.follow_up_on >= t ? consultation.follow_up_on : t, scheduled_at: '', kind: 'Follow-up' });
+    };
     return (
       <div className="list-item" style={{ cursor: 'default' }}>
         <Avatar name={patient?.full_name ?? 'Patient'} size="sm" tone={doctorOf(consultation.doctor_id)?.color} />
         <button className="li-main" onClick={() => patient && navigate(`/app/patients/${patient.id}`)} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', textAlign: 'left' }}>
           <span className="li-title">{patient?.full_name ?? 'Patient'}</span>
           <span className="li-sub">
-            {(consultation.diagnoses ?? [])[0] ?? 'follow-up'} · {doctorOf(consultation.doctor_id)?.full_name ?? 'Doctor'}
+            {(consultation.diagnoses ?? [])[0] ?? 'follow-up'} · {doctorOf(consultation.doctor_id)?.full_name ?? 'Doctor'}{possibleBooking ? ' · Possible existing booking — review' : ''}{suppressed ? ' · Recently sent or skipped — review log' : ''}
           </span>
         </button>
         <Badge tone={tone}>{days < 0 ? `${Math.abs(days)}d overdue` : days === 0 ? 'Due today' : `in ${days}d`}</Badge>
         <div className="row-actions no-print">
           {patient?.phone ? <a className="icon-btn plain sm" aria-label="Call patient" href={`tel:${patient.phone.replace(/\s/g, '')}`}><Phone size={14} /></a> : null}
-          <Button size="sm" variant="ghost" icon={MessageSquare} onClick={() => setMessageFor({ consultation, patient })}>Remind</Button>
-          <Button size="sm" variant="subtle" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: consultation.patient_id })}>Book</Button>
-          <Button size="sm" variant="ghost" icon={Check} onClick={() => markDone(consultation)}>Done</Button>
+          <Button size="sm" variant="ghost" icon={MessageSquare} disabled={!permission.ok || possibleBooking || suppressed || store.mode === 'live'} title={!permission.ok ? permission.reason : possibleBooking ? 'Review the possible existing booking first' : suppressed ? 'Review the reminder log' : undefined} onClick={() => setMessageFor({ consultation, patient })}>Remind</Button>
+          <Button size="sm" variant="subtle" icon={CalendarPlus} onClick={booking}>Book</Button>
+          <Button size="sm" variant="ghost" icon={Check} disabled={store.mode === 'live'} onClick={() => markDone(consultation)}>Done</Button>
         </div>
       </div>
     );
@@ -177,7 +208,7 @@ export default function FollowUps() {
       <div className="grid kpis kpi-compactable">
         <Kpi label="Overdue" value={overdue.length} icon={UserX} meta="follow-ups not closed" />
         <Kpi label="Due today" value={todayDue.length} icon={Clock} meta={formatDate(t)} accent />
-        <Kpi label="Next 7 days" value={upcoming.length} icon={BellRing} meta="recalls scheduled" />
+        <Kpi label={`Next ${window_} days`} value={upcoming.length} icon={BellRing} meta="recalls scheduled" />
         <Kpi label="Gone quiet" value={lapsed.length} icon={Repeat} meta="no visit in 60 days" />
       </div>
 
@@ -192,6 +223,8 @@ export default function FollowUps() {
           options={[{ value: '0', label: 'Today' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }]}
         />
       </div>
+
+      {store.mode === 'live' ? <div role="status" className="notice warn"><strong>Reminder actions are temporarily disabled.</strong><span className="tiny">Server-confirmed reminder logging and cross-device deduplication are not yet available. No action is saved as a draft.</span></div> : null}
 
       {store.mode === 'live' && store.schemaReady === false ? (
         <div className="notice warn">
@@ -208,7 +241,7 @@ export default function FollowUps() {
             : "Tomorrow's appointments and recalls that are due — one message each"}
           action={queue.total
             ? <Badge tone="info">{queue.total} to send</Badge>
-            : <Badge tone="success">All clear</Badge>}
+            : queue.noPhone.length || queue.blocked.length ? <Badge tone="warn">Review needed</Badge> : <Badge tone="success">All clear</Badge>}
         />
         <div className="card-body stack" style={{ gap: 10, paddingTop: 10 }}>
           {queue.total ? (
@@ -237,14 +270,14 @@ export default function FollowUps() {
                       <Avatar name={draft.patient_name} size="sm" />
                       <div className="li-main">
                         <span className="li-title">{draft.patient_name}</span>
-                        <span className="li-sub">{draft.title}{draft.sub ? ` · ${draft.sub}` : ''}</span>
+                        <span className="li-sub">{draft.title}{draft.sub ? ` · ${draft.sub}` : ''}{draft.possibleBooking ? ' · Possible existing booking — review before sending' : ''}{draft.activity ? ` · ${draft.activity} today; not confirmed sent` : ''}</span>
                       </div>
                       <Badge tone={kind.tone}>{kind.label}</Badge>
                       <div className="row-actions no-print">
-                        <Button size="sm" variant="ghost" icon={Copy} onClick={() => copyDraft(draft)}>Copy</Button>
-                        <Button size="sm" variant="subtle" icon={MessageSquare} onClick={() => openWhatsApp(draft)}>WhatsApp</Button>
-                        <Button size="sm" variant="ghost" icon={Check} onClick={() => markSent(draft)}>Sent</Button>
-                        <IconButton icon={X} label={`Skip ${draft.patient_name}`} className="plain sm" onClick={() => skipDraft(draft)} />
+                        <Button size="sm" variant="ghost" icon={Copy} disabled={store.mode === 'live' || draft.possibleBooking} onClick={() => copyDraft(draft)}>Copy</Button>
+                        <Button size="sm" variant="subtle" icon={MessageSquare} disabled={store.mode === 'live' || draft.possibleBooking} onClick={() => openWhatsApp(draft)}>WhatsApp</Button>
+                        <Button size="sm" variant="ghost" icon={Check} disabled={store.mode === 'live' || draft.possibleBooking} onClick={() => markSent(draft)}>Sent</Button>
+                        <IconButton icon={X} label={`Skip ${draft.patient_name}`} disabled={store.mode === 'live'} className="plain sm" onClick={() => skipDraft(draft)} />
                       </div>
                     </div>
                   );
@@ -265,11 +298,13 @@ export default function FollowUps() {
 
           {queue.noPhone.length ? (
             <p className="tiny muted" style={{ margin: 0 }}>
-              {queue.noPhone.length} patient{queue.noPhone.length === 1 ? '' : 's'} with something to chase
+              {queue.noPhone.length} reminder{queue.noPhone.length === 1 ? '' : 's'} with a missing patient or phone
               {' '}({queue.noPhone.slice(0, 3).map((d) => d.patient_name).join(', ')}{queue.noPhone.length > 3 ? '…' : ''})
-              {' '}have no mobile number on file — add one in their chart and the message drafts itself.
+              {' '}need a patient and usable mobile number before a message can be drafted.
             </p>
           ) : null}
+
+          {queue.blocked.length ? <p className="tiny muted">{queue.blocked.length} reminder{queue.blocked.length === 1 ? '' : 's'} blocked by opt-out or unusable number: {queue.blocked.map((d) => `${d.patient_name} — ${d.reason}`).join('; ')}</p> : null}
 
           {loggedToday.length ? (
             <details className="reminder-log">
@@ -313,7 +348,7 @@ export default function FollowUps() {
           <Card>
             <CardHead title="Gone quiet" sub="No visit in 60 days" icon={Repeat} />
             <div className="card-body" style={{ paddingTop: 8 }}>
-              {lapsed.length ? lapsed.map((c) => {
+              {lapsed.length ? <>{lapsed.slice(0, lapsedShown).map((c) => {
                 const patient = patientOf(c.patient_id);
                 return (
                   <div key={c.id} className="list-item" style={{ cursor: 'default' }}>
@@ -325,7 +360,7 @@ export default function FollowUps() {
                     <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: c.patient_id })}>Book</Button>
                   </div>
                 );
-              }) : <p className="small muted">Every patient has visited in the last two months.</p>}
+              })}{lapsed.length > lapsedShown ? <Button variant="ghost" onClick={() => setLapsedShown((n) => n + 8)}>Show more</Button> : null}</> : <p className="small muted">No qualifying patients found in the available consultation records.</p>}
             </div>
           </Card>
 
@@ -348,8 +383,9 @@ export default function FollowUps() {
         title="Reminder message" sub={messageFor ? `${messageFor.patient?.full_name} · ${messageFor.patient?.phone || 'no phone on file'}` : ''}
         footer={<>
           <Button variant="ghost" onClick={() => setMessageFor(null)}>Close</Button>
-          <Button variant="primary" icon={MessageSquare} onClick={() => {
-            navigator.clipboard?.writeText(messageText).then(() => toast.success('Reminder copied — paste it into WhatsApp or SMS.')).catch(() => toast.error('Clipboard blocked.'));
+          <Button variant="primary" icon={MessageSquare} onClick={async () => {
+            if (!messageFor) return;
+            await copyDraft({ key: `follow-up:${messageFor.consultation.id}`, kind: 'follow-up', ref_id: messageFor.consultation.id, patient_id: messageFor.consultation.patient_id, patient_name: messageFor.patient?.full_name, text: messageText });
           }}>Copy message</Button>
         </>}
       >
@@ -364,7 +400,7 @@ export default function FollowUps() {
       </Modal>
 
       <p className="tiny faint" style={{ margin: 0 }}>
-        {relativeDay(t) === 'Today' ? 'Today' : formatDate(t)} · {queue.total + queue.noPhone.length} reminders waiting
+        {relativeDay(t) === 'Today' ? 'Today' : formatDate(t)} · {queue.total + queue.noPhone.length + queue.blocked.length} reminders waiting
       </p>
     </div>
   );

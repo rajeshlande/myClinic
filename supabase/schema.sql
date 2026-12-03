@@ -33,6 +33,7 @@
 --  §19  what set-up collects             hours, GSTIN, follow-up window
 --  §20  branches + assignments           child branches, branch-tagged rows
 --  §21  branch views + invitations       switcher state, scoped day close, branch invites
+--  §22  reminder role privacy            financial reminders owner/front desk only
 --
 -- ── Versioning ───────────────────────────────────────────────────────────────
 --   `public.app_schema_version()` reports this schema. The app compares it with
@@ -65,6 +66,7 @@
 --    19  what set-up collects             v1.34.0
 --    20  branches + assignments           v1.41.0
 --    21  branch views + invitations       v1.42.0
+--    22  reminder role privacy            v1.44.1
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -5158,6 +5160,52 @@ begin
    where schema_version < 21;
   $sql21$;
 end $migration21$;
+
+
+-- =============================================================================
+-- §22 · REMINDER ROLE PRIVACY
+-- Financial reminder bodies can contain amounts and invoice references. A doctor
+-- cannot read invoices, so the message log must not become a bypass. This policy
+-- is kind-based; legacy misclassified bodies and branch-level isolation still
+-- need separate data review. No reminder row is rewritten or deleted.
+-- =============================================================================
+do $migration22$
+begin
+  if public.app_schema_version() >= 22 then
+    raise notice 'schema 22 (reminder role privacy) already applied - skipping';
+    return;
+  end if;
+  execute $sql22$
+    drop policy if exists reminders_read on public.reminders;
+    create policy reminders_read on public.reminders for select to authenticated
+      using (
+        public.has_role(clinic_id, array['owner','doctor','frontdesk'])
+        and (kind not in ('balance','invoice') or public.has_role(clinic_id, array['owner','frontdesk']))
+      );
+    drop policy if exists reminders_write on public.reminders;
+    create policy reminders_write on public.reminders for insert to authenticated
+      with check (
+        public.has_role(clinic_id, array['owner','doctor','frontdesk'])
+        and (kind not in ('balance','invoice') or public.has_role(clinic_id, array['owner','frontdesk']))
+      );
+    create or replace function public.reminder_kind_immutable()
+    returns trigger language plpgsql set search_path = public as $guard$
+    begin
+      if new.kind is distinct from old.kind or new.clinic_id is distinct from old.clinic_id then
+        raise exception 'reminder kind and clinic cannot be changed' using errcode = '23514';
+      end if;
+      return new;
+    end $guard$;
+    drop trigger if exists reminders_kind_immutable on public.reminders;
+    create trigger reminders_kind_immutable before update on public.reminders
+      for each row execute function public.reminder_kind_immutable();
+  $sql22$;
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (22, 'reminder-role-privacy', '1.44.1', 'financial reminder read and insert limited to owner and front desk')
+  on conflict (version) do nothing;
+  update public.app_meta set schema_version = 22, applied_at = now(),
+    notes = 'reminder role privacy' where schema_version < 22;
+end $migration22$;
 
 
 commit;
