@@ -189,7 +189,7 @@ test('Team branch entitlement and seats follow the effective plan', () => {
 
 test('Plan & data hides the local price and switch when Central owns the plan', () => {
   const plan = read('../src/components/settings/PlanDataTab.jsx');
-  assert.match(plan, /canChangePlan = !centralManaged/);
+  assert.match(plan, /canChangePlan = store\.mode === 'demo' && !centralManaged/);
   assert.match(plan, /open=\{planOpen && canChangePlan\}/);
   assert.match(plan, /Issued by Central/);
   assert.match(plan, /Plan is managed by Central Auto-Sync\./);

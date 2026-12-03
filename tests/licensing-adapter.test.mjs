@@ -132,52 +132,25 @@ test('a plan change is refused while Central is configured, with Central\'s own 
 
 /* ------------------------------------------------------------ demo arithmetic */
 
-test('a demo plan change starts now and runs one billing period', () => {
-  const monthly = demoPlanChange({ current: { collection_ref: 'pay-1' }, plan: 'chain', now: NOW });
-  assert.equal(monthly.plan, 'chain');
-  assert.equal(monthly.status, 'active');
-  assert.equal(monthly.interval, 'monthly');
-  assert.equal(monthly.current_period_start, NOW.toISOString());
-  // one calendar month on
-  assert.equal(new Date(monthly.current_period_end).getUTCMonth(), new Date(NOW).getUTCMonth() + 1);
-  assert.equal(monthly.collection_ref, 'pay-1', 'an unrelated field is carried, not dropped');
-
-  const yearly = demoPlanChange({ plan: 'chain', interval: 'yearly', now: NOW });
-  assert.equal(yearly.interval, 'yearly');
-  assert.equal(new Date(yearly.current_period_end).getUTCFullYear(), new Date(NOW).getUTCFullYear() + 1);
-
-  // the caller's billing details win over the arithmetic
-  const withBilling = demoPlanChange({ plan: 'chain', billing: { collection_ref: 'x', amount_paise: 500 }, now: NOW });
-  assert.equal(withBilling.collection_ref, 'x');
-  assert.equal(withBilling.amount_paise, 500);
+test('demo plan changes preserve term and status and reject over-capacity', () => {
+  const current = {status:'trial',current_period_start:inDays(-10),current_period_end:inDays(100),collection_ref:'pay-1'};
+  const row = demoPlanChange({current,plan:'growth',interval:'yearly',billing:{name:'Example',email:'fake@example.test'},usage:{doctors:2,frontdesk:1,branches:1}});
+  assert.equal(row.status,'trial'); assert.equal(row.current_period_end,current.current_period_end);
+  assert.equal(row.current_period_start,current.current_period_start); assert.equal(row.interval,'yearly');
+  assert.equal(row.billing_name,'Example'); assert.equal(row.billing_email,'fake@example.test');
+  assert.throws(() => demoPlanChange({current,plan:'solo',usage:{doctors:2}}),/Reduce usage/);
+  assert.throws(() => demoPlanChange({current,plan:'growth',usage:{branches:2}}),/Reduce usage/);
+  assert.throws(() => demoPlanChange({current,plan:'invalid'}),/valid plan/);
 });
 
-test('a demo renewal buys the plan\'s own term, never a hard-coded month', () => {
-  // the regression this guards: a yearly clinic renewed for 30 days and looked broken
-  const yearly = demoRenewal({
-    current: { plan: 'growth', interval: 'yearly', current_period_end: inDays(30), collection_ref: '' },
-    now: NOW,
-  });
-  const months = (new Date(yearly.current_period_end) - new Date(NOW)) / (30.44 * 86400000);
-  assert.ok(months > 11 && months < 14, `renewed for ${months.toFixed(1)} months`);
-
-  // an explicit term is honoured
-  const three = demoRenewal({ current: { interval: 'monthly', current_period_end: inDays(10) }, months: 3, now: NOW });
-  const span = (new Date(three.current_period_end) - new Date(NOW)) / (30.44 * 86400000);
-  assert.ok(span > 2.5 && span < 3.5, `renewed for ${span.toFixed(1)} months`);
-
-  // a nonsense term falls back to the plan's period rather than to zero
-  const monthly = demoRenewal({ current: { interval: 'monthly' }, months: 'abc', now: NOW });
-  assert.ok(new Date(monthly.current_period_end) > new Date(NOW));
-});
-
-test('a demo renewal keeps the reference it already had and records a new one', () => {
-  const kept = demoRenewal({ current: { interval: 'monthly', collection_ref: 'old' }, now: NOW });
-  assert.equal(kept.collection_ref, 'old');
-  const replaced = demoRenewal({ current: { interval: 'monthly', collection_ref: 'old' }, reference: 'new', now: NOW });
-  assert.equal(replaced.collection_ref, 'new');
-  const fresh = demoRenewal({ current: { interval: 'monthly' }, now: NOW });
-  assert.equal(fresh.collection_ref, '');
+test('a demo renewal uses its interval and requires a new reference', () => {
+  const current = {plan:'growth',interval:'yearly',current_period_end:inDays(30),collection_ref:'old-ref'};
+  assert.throws(() => demoRenewal({current,reference:'',now:NOW}),/reference/);
+  assert.throws(() => demoRenewal({current,reference:'old-ref',now:NOW}),/new reference/);
+  const row = demoRenewal({current,reference:'new-reference',now:NOW});
+  assert.equal(row.collection_ref,'new-reference');
+  const months = (new Date(row.current_period_end) - new Date(NOW)) / (30.44 * 86400000);
+  assert.ok(months > 11 && months < 14);
 });
 
 test('a demo trial is the default plan, fourteen days out, and keeps the row', () => {

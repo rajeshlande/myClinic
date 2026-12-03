@@ -92,20 +92,22 @@ export function licenseState(sub, now = new Date()) {
   const plan = base(row).plan;
   const shared = base(row);
   const endsAt = row.status === 'trial' ? row.trial_ends_at : row.current_period_end;
+  const endTime = toDate(endsAt)?.getTime();
+  const nowTime = new Date(now).getTime();
   const daysLeft = daysUntil(endsAt, now);
+  const graceDaysLeft = endTime == null ? null : Math.max(0, Math.ceil((endTime + GRACE_DAYS * DAY_MS - nowTime) / DAY_MS));
 
   if (raw === 'active') {
-    if (daysLeft !== null && daysLeft < 0) {
-      const overdue = Math.abs(daysLeft);
-      return { status: overdue <= GRACE_DAYS ? 'grace' : 'read_only', ...shared, plan, daysLeft, endsAt };
+    if (endTime != null && nowTime > endTime) {
+      return { status: nowTime - endTime <= GRACE_DAYS * DAY_MS ? 'grace' : 'read_only', ...shared, plan, daysLeft, graceDaysLeft, endsAt };
     }
     return { status: 'active', ...shared, plan, daysLeft, endsAt };
   }
   if (raw === 'trial') {
-    if (daysLeft !== null && daysLeft < 0) return { status: 'read_only', ...shared, plan, daysLeft, endsAt };
+    if (endTime != null && nowTime > endTime) return { status: 'read_only', ...shared, plan, daysLeft, endsAt };
     return { status: 'trial', ...shared, plan, daysLeft, endsAt };
   }
-  if (raw === 'grace') return { status: 'grace', ...shared, plan, daysLeft, endsAt };
+  if (raw === 'grace') return { status: endTime != null && nowTime - endTime > GRACE_DAYS * DAY_MS ? 'read_only' : 'grace', ...shared, plan, daysLeft, graceDaysLeft, endsAt };
   if (raw === 'read_only') return { status: 'read_only', ...shared, plan, daysLeft, endsAt };
   return { status: 'expired', ...shared, plan, daysLeft: daysLeft ?? 0, endsAt };
 }
@@ -140,7 +142,11 @@ export function extendPeriod(currentEnd, months, now = new Date()) {
   const from = currentEnd ? new Date(currentEnd) : null;
   const base = from && !Number.isNaN(from.getTime()) ? Math.max(from.getTime(), now.getTime()) : now.getTime();
   const end = new Date(base);
-  end.setMonth(end.getMonth() + Math.max(1, Math.round(Number(months) || 1)));
+  const day = end.getUTCDate();
+  end.setUTCDate(1);
+  end.setUTCMonth(end.getUTCMonth() + Math.max(1, Math.round(Number(months) || 1)));
+  const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
+  end.setUTCDate(Math.min(day, lastDay));
   return end.toISOString();
 }
 
@@ -164,7 +170,7 @@ export function licenseHeadline(license) {
     case 'active':
       return d === null ? 'Active' : `Active · renews in ${d} day${d === 1 ? '' : 's'}`;
     case 'grace':
-      return `Payment overdue · ${d === null ? '' : `${Math.abs(d)} day${Math.abs(d) === 1 ? '' : 's'} grace left`}`.trim();
+      return license.graceDaysLeft == null ? 'Payment overdue · grace period' : `Payment overdue · ${license.graceDaysLeft} day${license.graceDaysLeft === 1 ? '' : 's'} grace left`;
     case 'read_only':
       return 'Read-only · renew to keep writing';
     case 'expired':

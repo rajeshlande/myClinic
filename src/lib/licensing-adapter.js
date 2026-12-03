@@ -11,7 +11,7 @@
  */
 
 import { TRIAL_DAYS, billingPeriod, canWrite, extendPeriod, licenseState } from './license.mjs';
-import { DEFAULT_PLAN, FALLBACK_PLAN } from './plans.mjs';
+import { DEFAULT_PLAN, FALLBACK_PLAN, isPlanId, planLimits, planLabel } from './plans.mjs';
 import { CENTRAL_MANAGED_MESSAGE } from './central-sync.mjs';
 
 // The refusal every plan action uses, from the one place that words it.
@@ -79,23 +79,21 @@ export function assertPlanIsLocal(centralEnabled) {
   if (centralEnabled) throw new Error(CENTRAL_MANAGED_MESSAGE);
 }
 
-/**
- * The subscription a demo "switch plan" writes.
- *
- * Demo mode has no `change_plan()` RPC to call, so the same arithmetic runs in the
- * browser: the new plan, active from now, ending one billing period later.
- */
-export function demoPlanChange({ current = {}, plan, interval = 'monthly', billing = {}, now = new Date() }) {
-  const period = billingPeriod({ interval });
-  return {
-    ...current,
-    plan,
-    status: 'active',
-    interval: period.interval,
-    current_period_start: now.toISOString(),
-    current_period_end: extendPeriod(now, period.months, now),
-    ...billing,
-  };
+/** The demo preserves the recorded term and status; it does not calculate a payment or proration. */
+export function demoPlanChange({ current = {}, plan, interval = 'monthly', billing = {}, usage = {} }) {
+  if (!isPlanId(plan)) throw new Error('Choose a valid plan.');
+  if (!['monthly', 'yearly'].includes(interval)) throw new Error('Choose a valid billing interval.');
+  const limits = planLimits(plan);
+  for (const kind of ['doctors', 'frontdesk', 'branches']) {
+    if (limits[kind] !== null && Number(usage[kind] ?? 0) > limits[kind]) {
+      throw new Error(`${planLabel(plan)} allows ${limits[kind]} ${kind}; current usage is ${usage[kind]}. Reduce usage before switching.`);
+    }
+  }
+  const billingFields = {};
+  for (const [key, column] of [['name','billing_name'], ['email','billing_email'], ['phone','billing_phone'], ['gstin','billing_gstin']]) {
+    if (Object.hasOwn(billing, key)) billingFields[column] = String(billing[key] ?? '').trim();
+  }
+  return { ...current, plan, interval, ...billingFields };
 }
 
 /**
@@ -106,18 +104,22 @@ export function demoPlanChange({ current = {}, plan, interval = 'monthly', billi
  * yearly clinic renewed for a month and looked broken.
  */
 export function demoRenewal({ current = {}, months = null, reference = '', now = new Date() }) {
+  const cleanReference = String(reference ?? '').trim();
+  if (cleanReference.length < 4) throw new Error('Enter a collection reference of at least 4 characters.');
+  if (cleanReference === String(current.collection_ref ?? '').trim()) throw new Error('Use a new reference for each demo renewal.');
   const wanted = Number.isFinite(Number(months)) && Number(months) > 0 ? Number(months) : billingPeriod(current).months;
   return {
     ...current,
     status: 'active',
     current_period_start: current.current_period_start ?? now.toISOString(),
     current_period_end: extendPeriod(current.current_period_end, wanted, now),
-    collection_ref: reference || current.collection_ref || '',
+    collection_ref: cleanReference,
   };
 }
 
 /** The subscription a demo "start trial" writes: the default plan, on trial, 14 days out. */
 export function demoTrial({ current = {}, plan = undefined, now = new Date() }) {
+  if (current.trial_ends_at || current.trial_started_at || current.current_period_end || ['active', 'grace', 'read_only'].includes(current.status)) throw new Error('A trial has already been used for this demo clinic.');
   return {
     ...current,
     plan: plan ?? DEFAULT_PLAN,

@@ -653,7 +653,7 @@ test('licence: 7 days of grace after the period ends, then read-only', () => {
   const grace = licenseState({ status: 'active', plan: 'growth', current_period_end: day(-3) }, NOW);
   assert.equal(grace.status, 'grace');
   assert.equal(canWrite(grace), true, 'grace still allows clinical work');
-  assert.match(licenseHeadline(grace), /3 days grace left/);
+  assert.match(licenseHeadline(grace), /4 days grace left/);
 
   const lapsed = licenseState({ status: 'active', plan: 'growth', current_period_end: day(-30) }, NOW);
   assert.equal(lapsed.status, 'read_only');

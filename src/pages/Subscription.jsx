@@ -29,7 +29,7 @@ export default function Subscription() {
   const period = currentInterval(store);
   const term = billingPeriod({ interval: period });
   const [shopPeriod, setShopPeriod] = useState(period);
-  const [billing, setBilling] = useState({ name: store.clinic?.name ?? '', email: store.clinic?.email ?? user?.email ?? '', phone: store.clinic?.phone ?? '', gstin: store.clinic?.gstin ?? '', collection_ref: '' });
+  const [billing, setBilling] = useState({ name: store.subscription?.billing_name ?? store.clinic?.name ?? '', email: store.subscription?.billing_email ?? store.clinic?.email ?? user?.email ?? '', phone: store.subscription?.billing_phone ?? store.clinic?.phone ?? '', gstin: store.subscription?.billing_gstin ?? store.clinic?.gstin ?? '' });
   const [busy, setBusy] = useState(false);
   const [renewOpen, setRenewOpen] = useState(false);
   const [reference, setReference] = useState('');
@@ -55,7 +55,8 @@ export default function Subscription() {
         ? centralPresentation.tone
         : 'success';
 
-  const isOwner = store.role === 'owner';
+  const isOwner = store.role === 'owner' && store.currentStaff?.active !== false;
+  const canChangeLocally = store.mode === 'demo' && !centrallyManaged && isOwner;
   const writable = canWrite(license);
   const plan = currentPlan(store);
   const seats = store.licenseSeats ?? [];
@@ -73,7 +74,7 @@ export default function Subscription() {
     setBusy(true);
     try {
       await store.changePlan({ plan: open, interval: shopPeriod, billing });
-      toast.success(`${PLANS.find((p) => p.id === open)?.name} plan activated.`);
+      toast.success(`Demo plan set to ${PLANS.find((p) => p.id === open)?.name}. No payment was processed; the recorded term is unchanged.`);
       setOpen(null);
     } catch (e) {
       toast.error(e.message ?? 'Could not change the plan.');
@@ -87,7 +88,7 @@ export default function Subscription() {
       // The term comes from the subscription, not from the dialog's price toggle:
       // a yearly clinic that had been browsing monthly prices still buys a year.
       await store.renewSubscription({ reference: reference.trim(), months: term.months });
-      toast.success('Subscription renewed. The clinic is writable again.');
+      toast.success('Demo renewal recorded. No real payment was processed.');
       setRenewOpen(false); setReference('');
     } catch (e) {
       toast.error(e.message ?? 'Could not renew the subscription.');
@@ -127,7 +128,7 @@ export default function Subscription() {
     downloadFile(`myclinic-subscription-${today()}.csv`, toCSV(row, [
       { label: 'Clinic', key: 'clinic' }, { label: 'Plan', key: 'plan' }, { label: 'Status', key: 'status' },
       { label: 'Interval', key: 'interval' }, { label: 'Starts', key: 'starts' }, { label: 'Valid until', key: 'ends' },
-      { label: 'Amount (INR)', key: 'price_paise' }, { label: 'Reference', key: 'reference' },
+      { label: 'Catalogue price (INR), not payment', key: 'price_paise' }, { label: 'Reference', key: 'reference' },
       { label: 'Generated', key: 'generated_on' },
     ]));
     toast.success('Subscription summary exported.');
@@ -159,7 +160,7 @@ export default function Subscription() {
                 </span>
               ) : (
                 <>
-                  <span className="tiny muted">{period === 'yearly' ? 'Yearly' : 'Monthly'} billing</span>
+                  <span className="tiny muted">{period === 'yearly' ? 'Yearly' : 'Monthly'} interval · catalogue price, not payment confirmation</span>
                   <div className="kpi-value mono" style={{ fontSize: '1.3rem' }}>
                     {money(planPrice(plan, { interval: period }))}
                     <span className="tiny faint"> /{term.short}</span>
@@ -174,7 +175,7 @@ export default function Subscription() {
               <strong className="mono" style={{ fontSize: '1.05rem' }}>{startsAt ? formatExpiry(startsAt) : '—'}</strong>
               <span className="tiny muted">
                 {startsAt
-                  ? (centrallyManaged ? 'Issued with the plan by Central' : 'Beginning of this billing period')
+                  ? (centrallyManaged ? 'Issued with the plan by Central' : 'Recorded subscription start')
                   : (centrallyManaged ? 'Central did not send a start date' : 'No start date recorded')}
               </span>
             </div>
@@ -240,9 +241,7 @@ export default function Subscription() {
                 <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5 }}>
                   <WifiOff size={14} />
                   <span className="tiny">
-                    The central service could not be reached. This clinic keeps writing on its sealed cached licence until
-                    {' '}{endsAt ? formatExpiry(endsAt) : 'it expires'} — after that it becomes read-only,
-                    and every patient record stays readable and exportable throughout.
+                    The central service could not be reached. The cached licence is subject to both its contract and offline-grace limits. Other live safety stops may still prevent writes; consult the subscription provider.
                   </span>
                 </div>
               ) : null}
@@ -264,16 +263,16 @@ export default function Subscription() {
               ) : (
                 <span className="tiny muted">Only the clinic owner can ask Central to re-check the subscription.</span>
               )
-            ) : isOwner ? (
+            ) : canChangeLocally ? (
               <>
                 <Button variant="primary" icon={Sparkles} onClick={() => setOpen(plan)}>Change plan</Button>
-                <Button variant="subtle" icon={CalendarClock} onClick={() => setRenewOpen(true)}>Record a payment</Button>
+                <Button variant="subtle" icon={CalendarClock} onClick={() => setRenewOpen(true)}>Record demo renewal</Button>
               </>
             ) : (
-              <span className="tiny muted">Only the clinic owner can change the subscription.</span>
+              <span className="tiny muted">{store.mode === 'live' ? 'Live plan changes, trials and renewal recording are temporarily disabled pending server safeguards. Contact the subscription provider.' : 'Only an active clinic owner can change the demo subscription.'}</span>
             )}
             <Button variant="ghost" icon={Download} onClick={exportBilling}>Export summary</Button>
-            {isOwner && !writable && !centrallyManaged ? (
+            {canChangeLocally && !writable && !store.subscription?.trial_ends_at && !store.subscription?.trial_started_at && !store.subscription?.current_period_end ? (
               <Button variant="subtle" icon={BadgeCheck} onClick={() => store.startTrial().then(() => toast.success('Trial restarted.')).catch((e) => toast.error(e.message))}>
                 Restart 14-day trial
               </Button>
@@ -305,7 +304,7 @@ export default function Subscription() {
                   <span className="tiny faint">/{shopPeriod === 'yearly' ? 'yr' : 'mo'}</span>
                 </div>
                 {shopPeriod === 'yearly' ? (
-                  <span className="tiny" style={{ color: 'var(--success)' }}>Two months free versus monthly</span>
+                  <span className="tiny" style={{ color: 'var(--success)' }}>20% off twelve monthly catalogue prices</span>
                 ) : null}
                 <Badge tone="neutral">{p.limits}</Badge>
                 <ul className="tiny muted" style={{ margin: 0, paddingLeft: 0, listStyle: 'none', display: 'grid', gap: 5 }}>
@@ -322,17 +321,17 @@ export default function Subscription() {
                   <Button
                     variant={p.popular ? 'primary' : 'subtle'}
                     className="block"
-                    disabled={!isOwner || centrallyManaged}
+                    disabled={!canChangeLocally}
                     onClick={() => setOpen(p.id)}
                   >
                     {centrallyManaged
                       ? 'Managed centrally'
-                      : cost?.direction === 'upgrade' ? `Upgrade · +${money(cost.delta)}` : cost?.direction === 'downgrade' ? 'Downgrade' : 'Switch'}
+                      : store.mode === 'live' ? 'Live changes paused' : cost?.direction === 'upgrade' ? 'Switch demo plan' : cost?.direction === 'downgrade' ? 'Switch demo plan' : 'Switch'}
                   </Button>
                 )}
                 {cost && !current ? (
                   <span className="tiny faint" style={{ textAlign: 'center' }}>
-                    {cost.direction === 'downgrade' ? `Save ${money(-cost.delta)} / ${shopPeriod === 'yearly' ? 'yr' : 'mo'}` : `${money(cost.to)} billed ${shopPeriod}`}
+                    Catalogue comparison only; payment and proration are not calculated.
                   </span>
                 ) : null}
               </div>
@@ -346,10 +345,10 @@ export default function Subscription() {
         <CardHead title="What never changes on any plan" sub="Licensing must not hold patient data hostage" icon={ShieldCheck} />
         <div className="card-body grid two" style={{ gap: 10 }}>
           {[
-            ['Your data stays readable', 'Even expired, every chart, prescription and invoice opens — and CSV export always works.'],
+            ['Available records remain readable', 'The patient register provides a CSV export of its current view. It is not a full clinic backup.'],
             ['Nothing is deleted on expiry', 'Lapsing pauses writes. It never removes records, staff or history.'],
-            ['Enforced in the database', `Seat limits and the read-only gate are Postgres triggers and RLS, not just UI. Grace period: ${GRACE_DAYS} days.`],
-            ['No card data in myClinic', 'Collection references are recorded (UPI, bank transfer, reseller). Card details never touch this app.'],
+            ['Server safeguards require review', `Client grace calculation is ${GRACE_DAYS} days. Live authorization and payment enforcement require independent database verification.`],
+            ['Use a reference, not card details', 'The demo accepts a fictional reference only; it does not collect or verify a payment.'],
           ].map(([title, body]) => (
             <div key={title} className="row" style={{ gap: 9, alignItems: 'flex-start' }}>
               <BadgeCheck size={15} style={{ marginTop: 2, color: 'var(--success)' }} />
@@ -362,8 +361,6 @@ export default function Subscription() {
         </div>
       </Card>
 
-      {/* ---------------------------------------------------------- export hook for the banner */}
-      <button id="license-export" onClick={exportBilling} style={{ display: 'none' }} aria-hidden="true" />
 
       {/* ---------------------------------------------------------- change-plan modal */}
       <Modal
@@ -386,7 +383,7 @@ export default function Subscription() {
               <span className="muted">{PLANS.find((p) => p.id === open)?.name} · {shopPeriod}</span>
               <strong className="mono">{money(planPrice(open, { interval: shopPeriod }))}</strong>
             </div>
-            <span className="tiny faint">Inclusive of the 18% GST shown on your invoice. Cancel any time — the plan stays active until the period ends.</span>
+            <span className="tiny faint">Catalogue estimate only. Tax, payment, cancellation and proration must be confirmed separately.</span>
           </div>
 
           <div className="grid two" style={{ gap: 10 }}>
@@ -400,34 +397,34 @@ export default function Subscription() {
 
           <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5 }}>
             <IndianRupee size={14} />
-            <span className="tiny">This marks the plan active in your own project. Money collection stays outside myClinic — record the UPI/bank reference in Settings or the payment dialog.</span>
+            <span className="tiny">Demo only: switching changes the local plan and interval, preserving the existing status and term. No payment, tax or proration is calculated.</span>
           </div>
 
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={() => setOpen(null)}>Cancel</Button>
             <Button variant="primary" loading={busy} onClick={buy} icon={CreditCard}>
-              {open && open === plan ? 'Update plan' : `Activate ${PLANS.find((p) => p.id === open)?.name ?? ''}`}
+              {open && open === plan ? 'Update demo plan' : `Switch demo to ${PLANS.find((p) => p.id === open)?.name ?? ''}`}
             </Button>
           </div>
         </div>
       </Modal>
 
       {/* ---------------------------------------------------------- renewal modal */}
-      <Modal open={renewOpen} onClose={() => setRenewOpen(false)} title="Record a payment">
+      <Modal open={renewOpen} onClose={() => setRenewOpen(false)} title="Record a demo renewal">
         <div className="stack" style={{ gap: 12 }}>
           <p className="small muted" style={{ margin: 0 }}>
             Renews from {license?.endsAt && new Date(license.endsAt) > new Date() ? formatExpiry(license.endsAt) : 'today'} for{' '}
             <strong>{term.label}</strong> at{' '}
             <strong className="mono">{money(planPrice(plan, { interval: period }))}</strong> — the clinic is on{' '}
-            <strong>{period}</strong> billing.
+            <strong>{period}</strong> billing. This is fictional and does not process or verify a payment.
           </p>
           <label className="field" style={{ margin: 0 }}>
-            <span className="tiny muted">Collection reference (UPI / bank / reseller)</span>
+            <span className="tiny muted">New demo reference (at least 4 characters)</span>
             <input className="input" placeholder="e.g. UPI 4213… / INV-8891" value={reference} onChange={(e) => setReference(e.target.value)} />
           </label>
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={() => setRenewOpen(false)}>Cancel</Button>
-            <Button variant="primary" loading={busy} onClick={renew} icon={ReceiptText}>Mark as paid &amp; renew</Button>
+            <Button variant="primary" loading={busy} onClick={renew} icon={ReceiptText}>Record demo renewal</Button>
           </div>
         </div>
       </Modal>

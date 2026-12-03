@@ -184,7 +184,7 @@ export function planRow(plan) {
 export function planPrice(plan, { interval = 'monthly' } = {}) {
   const base = PLAN_PRICE_PAISE[plan];
   if (!base) return null;
-  if (interval === 'yearly') return Math.round(base * 12 * 0.8); // 20% off, two months free
+  if (interval === 'yearly') return Math.round(base * 12 * 0.8); // 20% off twelve monthly prices
   return base;
 }
 

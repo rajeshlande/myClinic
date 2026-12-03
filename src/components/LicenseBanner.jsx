@@ -2,7 +2,7 @@ import { AlertTriangle, Check, Download, Sparkles, Ticket } from 'lucide-react';
 import { Link } from 'react-router';
 import { licenseHeadline, licenseTone } from '../lib/license.mjs';
 import { useStore } from '../lib/store.jsx';
-import { Badge, Button } from './ui.jsx';
+import { Badge } from './ui.jsx';
 
 /**
  * The licensing banner that sits under the top bar.
@@ -29,27 +29,27 @@ export function LicenseBanner() {
   const copy = {
     trial: {
       title: `Trial ends in ${daysLeft ?? 0} day${daysLeft === 1 ? '' : 's'}`,
-      body: 'Pick a plan to keep appointments, prescriptions and billing running without interruption.',
+      body: 'Check the subscription with your provider; live plan changes and other clinical safety stops may still apply.',
       cta: 'Choose a plan',
     },
     grace: {
-      title: 'Payment overdue — clinic still works',
-      body: `Renew within ${Math.abs(daysLeft ?? 0)} day${Math.abs(daysLeft ?? 0) === 1 ? '' : 's'} to avoid read-only mode. Nothing has been deleted.`,
+      title: 'Subscription payment overdue',
+      body: license.graceDaysLeft == null ? 'Check the subscription end date with your provider.' : `Grace ends in ${license.graceDaysLeft} day${license.graceDaysLeft === 1 ? '' : 's'}. Nothing has been deleted.`,
       cta: 'Renew now',
     },
     active: {
       title: 'Subscription renews soon',
-      body: 'Your plan renews after the current period. You can change it any time from Subscription.',
+      body: 'The subscription period ends soon. Confirm renewal with your provider; live changes are temporarily paused.',
       cta: 'Manage subscription',
     },
     read_only: {
       title: 'Read-only mode',
-      body: 'The subscription has lapsed, so new records and edits are paused. Everything is still readable and exportable.',
+      body: 'The subscription has lapsed, so new records and edits are paused. Available records remain readable; patient-register export is available separately.',
       cta: 'Renew to keep writing',
     },
     expired: {
       title: 'Subscription expired',
-      body: 'Read-only: you can still open every chart, print prescriptions and export your data. Renew to resume writing.',
+      body: 'Read-only: available records remain readable. Open the patient register to export its current view.',
       cta: 'Renew subscription',
     },
   }[status] ?? null;
@@ -72,9 +72,9 @@ export function LicenseBanner() {
         <span className="tiny" style={{ opacity: 0.9 }}>{copy.body}</span>
       </div>
       {status === 'read_only' || status === 'expired' ? (
-        <Button size="sm" variant="subtle" icon={Download} onClick={() => document.getElementById('license-export')?.click()}>
-          Export data
-        </Button>
+        <Link to="/app/patients" className="btn subtle sm" style={{ textDecoration: 'none' }}>
+          <Download size={14} /> Open patient register export
+        </Link>
       ) : null}
       {store.role === 'owner' ? (
         <Link to="/app/subscription" className="btn primary sm" style={{ textDecoration: 'none' }}>

@@ -7,7 +7,7 @@
  */
 
 import { PLANS, downloadFile, formatMoney, toCSV, today } from '../../lib/logic.mjs';
-import { planLimits, planRow } from '../../lib/plans.mjs';
+import { planLimits, planRow, planPrice } from '../../lib/plans.mjs';
 import { currentInterval, currentPlan, isCentralManaged } from '../../lib/current-plan.mjs';
 import { Badge, Button, Card, CardHead, Modal } from '../ui.jsx';
 import { Download, RefreshCw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
@@ -25,7 +25,7 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
   // a legacy fallback. See docs/PLAN-v1.33.md §15.
   const activePlan = currentPlan(store);
   const centralManaged = isCentralManaged(store);
-  const canChangePlan = !centralManaged;
+  const canChangePlan = store.mode === 'demo' && !centralManaged;
   return (
     <>
         <div className="stack" style={{ gap: 16 }}>
@@ -39,20 +39,22 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
                   {centralManaged ? (
                     <div className="kpi-value mono" style={{ fontSize: '1.5rem' }}>Issued by Central</div>
                   ) : (
-                    <div className="kpi-value mono" style={{ fontSize: '1.5rem' }}>{formatMoney(planRow(activePlan).price_paise ?? 0)}<span className="tiny faint"> /mo</span></div>
+                    <div className="kpi-value mono" style={{ fontSize: '1.5rem' }}>{formatMoney(planPrice(activePlan, { interval: currentInterval(store) }) ?? 0)}<span className="tiny faint"> /{currentInterval(store) === 'yearly' ? 'yr' : 'mo'} catalogue</span></div>
                   )}
                 </div>
                 <span className="spacer" />
                 {centralManaged ? (
                   <span className="tiny muted">Plan is managed by Central Auto-Sync.</span>
+                ) : !canChangePlan ? (
+                  <span className="tiny muted">Live plan changes are temporarily disabled pending server safeguards.</span>
                 ) : (
                   <Button variant="primary" icon={Sparkles} onClick={() => setPlanOpen(true)}>Change plan</Button>
                 )}
               </div>
               <div className="grid three" style={{ gap: 8, marginTop: 14 }}>
                 {[
-                  ['Doctors', `${store.doctors.length} / ${cap(planLimits(activePlan).doctors)}`],
-                  ['Front desk', `${store.frontDesk.length} / ${cap(planLimits(activePlan).frontdesk)}`],
+                  ['Doctors', `${store.licenseUsage?.doctors ?? 0} / ${cap(planLimits(activePlan).doctors)}`],
+                  ['Front desk', `${store.licenseUsage?.frontdesk ?? 0} / ${cap(planLimits(activePlan).frontdesk)}`],
                   ['Patients', String(store.patients.length)],
                 ].map(([label, value]) => (
                   <div key={label} className="card pad" style={{ padding: 10, background: 'var(--surface-2)', boxShadow: 'none' }}>

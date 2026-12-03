@@ -106,7 +106,7 @@ export function StoreProvider({ children, session }) {
 
   const stateRef = useRef(state);
   stateRef.current = state;
-  const writableRef = useRef(true);
+  const licenseInputRef = useRef(null);
   const flushing = useRef(false);
   const userId = session?.user?.id ?? null;
 
@@ -842,10 +842,15 @@ export function StoreProvider({ children, session }) {
   // wrap these calls in try/catch and surface the message in a toast.
   // With Central configured, the licence comes from Central — never from the
   // clinic's own row, which the clinic could otherwise edit.
-  const license = useMemo(() => resolveLicense({
-    subscription: state.subscription,
-    central: { enabled: centralEnabled, subscription: centralSubscription },
-  }), [centralEnabled, centralSubscription, state.subscription]);
+  const [licenseClock, setLicenseClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setLicenseClock(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  const licenseInput = { subscription: state.subscription, central: { enabled: centralEnabled, subscription: centralSubscription } };
+  licenseInputRef.current = licenseInput;
+  const license = useMemo(() => resolveLicense({ ...licenseInput, now: new Date(licenseClock) }),
+    [centralEnabled, centralSubscription, state.subscription, licenseClock]);
 
   const licenseUsage = useMemo(() => seatUsageCounts(state.staff, state.branches), [state.staff, state.branches]);
 
@@ -855,9 +860,10 @@ export function StoreProvider({ children, session }) {
   // sandbox trial — the one divergence, and it is deliberate (licensing-adapter.js).
   const gate = useMemo(() => writeGate({ mode, license }), [mode, license]);
   const writable = gate.writable;
-  writableRef.current = !gate.readOnly;
-
-  const assertWritable = useCallback(() => assertCanWrite({ readOnly: !writableRef.current }), []);
+  const assertWritable = useCallback(() => {
+    const currentLicense = resolveLicense({ ...licenseInputRef.current, now: new Date() });
+    assertCanWrite({ readOnly: writeGate({ mode: 'live', license: currentLicense }).readOnly });
+  }, []);
 
   /** Mirror the server's answer into local state (both modes). */
   const applyLicense = useCallback((row) => {
@@ -872,43 +878,20 @@ export function StoreProvider({ children, session }) {
     return row;
   }, [mode, userId]);
 
-  const licenceRpc = useCallback(async (fn, args) => {
-    if (mode === 'demo') return null;            // demo keeps its local trial
-    const { data, error: e } = await supabase.rpc(fn, args);
-    if (e) throw e;
-    applyLicense(data);
-    return data;
-  }, [mode, applyLicense]);
 
   const changePlan = useCallback(async ({ plan, interval = 'monthly', billing = {} }) => {
-    // Central owns the plan while it is configured: a local click would be a lie
-    // the database is about to contradict. Demo mode is exempt — it is a sandbox
-    // with no clinic behind it.
     assertPlanIsLocal(centralEnabled);
-    if (mode === 'demo') {
-      return applyLicense(demoPlanChange({ current: stateRef.current.subscription, plan, interval, billing }));
-    }
-    return licenceRpc('change_plan', {
-      p_clinic: stateRef.current.clinic?.id, p_plan: plan, p_interval: interval, p_billing: billing,
-    });
-  }, [mode, applyLicense, licenceRpc, centralEnabled]);
+    if (mode !== 'demo') throw new Error('Live subscription changes are temporarily disabled pending payment and server-authorization safeguards. No change was saved.');
+    assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
+    return applyLicense(demoPlanChange({ current: stateRef.current.subscription, plan, interval, billing, usage: seatUsageCounts(stateRef.current.staff, stateRef.current.branches) }));
+  }, [mode, applyLicense, centralEnabled, session]);
 
   const renewSubscription = useCallback(async ({ reference = '', months = null } = {}) => {
-    // Central owns the plan while it is configured: a local click would be a lie
-    // the database is about to contradict. Demo mode is exempt — it is a sandbox
-    // with no clinic behind it.
     assertPlanIsLocal(centralEnabled);
-    if (mode === 'demo') {
-      // A payment buys the subscription's own period (12 months on a yearly plan)
-      // unless the caller states a term — the demo used to hard-code 30 days, so a
-      // yearly clinic renewed for a month and looked broken.
-      return applyLicense(demoRenewal({ current: stateRef.current.subscription, months, reference }));
-    }
-    return licenceRpc('renew_subscription', {
-      p_clinic: stateRef.current.clinic?.id, p_reference: reference, p_months: months,
-    });
-  }, [mode, applyLicense, licenceRpc, centralEnabled]);
-
+    if (mode !== 'demo') throw new Error('Live subscription renewal is temporarily disabled pending payment verification and reconciliation. No renewal was recorded.');
+    assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
+    return applyLicense(demoRenewal({ current: stateRef.current.subscription, months, reference }));
+  }, [mode, applyLicense, centralEnabled, session]);
 
   /**
    * Which email Central should match this clinic on.
@@ -1059,15 +1042,11 @@ export function StoreProvider({ children, session }) {
   }, [centralCfg, centralIdentity, centralProbe, mode, ready]);
 
   const startTrial = useCallback(async () => {
-    // Central owns the plan while it is configured: a local click would be a lie
-    // the database is about to contradict. Demo mode is exempt — it is a sandbox
-    // with no clinic behind it.
     assertPlanIsLocal(centralEnabled);
-    if (mode === 'demo') {
-      return applyLicense(demoTrial({ current: stateRef.current.subscription }));
-    }
-    return licenceRpc('start_trial', { p_clinic: stateRef.current.clinic?.id });
-  }, [mode, applyLicense, licenceRpc, centralEnabled]);
+    if (mode !== 'demo') throw new Error('Live trials are temporarily disabled pending server-authorization safeguards.');
+    assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
+    return applyLicense(demoTrial({ current: stateRef.current.subscription }));
+  }, [mode, applyLicense, centralEnabled, session]);
 
   /**
    * The drug directory (schema 14), searched on the server, or nothing at all.
