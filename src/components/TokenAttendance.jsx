@@ -1,7 +1,7 @@
 import { AlertTriangle, BadgeCheck, LogIn, RotateCcw, Ticket, UserX } from 'lucide-react';
 import { Badge, Button } from './ui.jsx';
 import { tokenLabel } from '../lib/logic.mjs';
-import { attendanceOf, lateStamp } from '../lib/token-policy.mjs';
+import { attendanceOf, isPriorityToken, lateStamp } from '../lib/token-policy.mjs';
 
 /**
  * Presentational pieces for token attendance. Everything that decides *what a
@@ -9,6 +9,10 @@ import { attendanceOf, lateStamp } from '../lib/token-policy.mjs';
  * refusal and the no-show strip here also means a smoke can server-render the
  * real screens without a store or a click.
  */
+
+export function PriorityBadge({ appt }) {
+  return isPriorityToken(appt) ? <Badge tone="warn">Priority · staff review</Badge> : null;
+}
 
 export function AttendanceBadge({ appt }) {
   const a = attendanceOf(appt);
@@ -25,13 +29,13 @@ export function attendanceActionsFor(appt) {
   };
 }
 
-export function AttendanceActions({ appt, onArrived, onArrivedLate, onNoShow }) {
+export function AttendanceActions({ appt, onArrived, onArrivedLate, onNoShow, disabled = false }) {
   const { canArrive, canReinstate, canMiss } = attendanceActionsFor(appt);
   return (
     <>
-      {canArrive ? <Button size="sm" variant="subtle" icon={LogIn} onClick={() => onArrived?.(appt)}>Arrived</Button> : null}
-      {canReinstate ? <Button size="sm" variant="subtle" icon={RotateCcw} onClick={() => onArrivedLate?.(appt)}>Arrived late</Button> : null}
-      {canMiss ? <Button size="sm" variant="ghost" icon={UserX} onClick={() => onNoShow?.(appt)}>No show</Button> : null}
+      {canArrive ? <Button size="sm" variant="subtle" icon={LogIn} disabled={disabled} onClick={() => onArrived?.(appt)}>Arrived</Button> : null}
+      {canReinstate ? <Button size="sm" variant="subtle" icon={RotateCcw} disabled={disabled} onClick={() => onArrivedLate?.(appt)}>Arrived late</Button> : null}
+      {canMiss ? <Button size="sm" variant="ghost" icon={UserX} disabled={disabled} onClick={() => onNoShow?.(appt)}>No show</Button> : null}
     </>
   );
 }
@@ -51,7 +55,7 @@ export function AttendanceSummary({ counts = {} }) {
  * No-show tokens used to disappear from the queue. They are listed here, out of
  * the waiting list, with the one action that puts the *same* number back in it.
  */
-export function MissedTokens({ tokens = [], patientOf = () => null, onArrivedLate }) {
+export function MissedTokens({ tokens = [], patientOf = () => null, onArrivedLate, disabled = false }) {
   if (!tokens.length) return null;
   return (
     <div className="card pad no-print" style={{ padding: 12, background: 'var(--surface-2)', borderColor: 'var(--border)', boxShadow: 'none' }}>
@@ -72,7 +76,7 @@ export function MissedTokens({ tokens = [], patientOf = () => null, onArrivedLat
             <span className="small truncate" style={{ flex: 1, minWidth: 110 }}>{patientOf(appt.patient_id)?.full_name ?? 'Patient'}</span>
             <AttendanceBadge appt={appt} />
             <Button size="sm" variant="subtle" icon={RotateCcw} aria-label={`Mark ${tokenLabel(appt.token_no)} arrived late`}
-              onClick={() => onArrivedLate?.(appt)}>Arrived late</Button>
+              disabled={disabled} onClick={() => onArrivedLate?.(appt)}>Arrived late</Button>
           </div>
         ))}
       </div>
@@ -89,6 +93,8 @@ export function ExistingTokenPanel({ check, onUse, onArrived, onArrivedLate }) {
   if (!existing) return null;
   const a = attendanceOf(existing);
   const { canArrive, canReinstate } = attendanceActionsFor(existing);
+  const multiple = check.count > 1;
+  const canUse = !multiple && ['checked-in', 'in-consult'].includes(existing.status);
   return (
     <div className="card pad stack" style={{ gap: 10, background: 'var(--warn-bg)', borderColor: 'var(--warn)' }} role="alert">
       <div className="row" style={{ gap: 8 }}>
@@ -103,16 +109,16 @@ export function ExistingTokenPanel({ check, onUse, onArrived, onArrivedLate }) {
         <span className="tiny faint">{a.label}{lateStamp(existing) ? ` at ${lateStamp(existing)}` : ''} · {check.count} token{check.count === 1 ? '' : 's'} today</span>
       </div>
       <div className="row wrap" style={{ gap: 8 }}>
-        <Button size="sm" variant="primary" icon={Ticket} onClick={() => onUse?.(existing)}>
+        {canUse ? <Button size="sm" variant="primary" icon={Ticket} onClick={() => onUse?.(existing)}>
           Use {tokenLabel(existing.token_no)}
-        </Button>
-        {canArrive ? <Button size="sm" variant="subtle" icon={LogIn} onClick={() => onArrived?.(existing)}>Mark arrived</Button> : null}
-        {canArrive || canReinstate
+        </Button> : null}
+        {canArrive && !multiple ? <Button size="sm" variant="subtle" icon={LogIn} onClick={() => onArrived?.(existing)}>Mark arrived</Button> : null}
+        {!multiple && (canArrive || canReinstate)
           ? <Button size="sm" variant="subtle" icon={RotateCcw} onClick={() => onArrivedLate?.(existing)}>Arrived late</Button>
           : null}
       </div>
       <p className="tiny faint" style={{ margin: 0 }}>
-        <BadgeCheck size={12} /> Printing, WhatsApp and billing all use the existing number. Nothing is written when a token is refused.
+        <BadgeCheck size={12} /> {multiple ? 'Multiple tokens need manual review before using one.' : 'Check the existing token and its status before printing or updating it.'}
       </p>
     </div>
   );

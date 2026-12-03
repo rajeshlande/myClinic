@@ -246,12 +246,13 @@ test('queueBoard splits serving / waiting / done per doctor', () => {
   const one = board.rows.find((r) => r.doctor.id === 'd1');
   assert.equal(one.serving.token_no, 2);
   assert.equal(one.next.token_no, 3);
-  assert.equal(one.waiting.length, 2);           // #3 checked-in + #4 booked
+  assert.equal(one.waiting.length, 1);           // only #3 checked in
+  assert.equal(one.booked.length, 1);
   assert.equal(one.completed.length, 1);
   assert.equal(one.nextToken, 10);
   assert.equal(one.issued, 4);                   // cancelled token excluded from today's count
 
-  assert.equal(board.totals.waiting, 3);
+  assert.equal(board.totals.waiting, 2);
   assert.equal(board.totals.serving, 1);   // only Dr. One has someone in the room
   assert.equal(board.totals.done, 1);
 });
@@ -278,15 +279,19 @@ test('wait times are human and sane', () => {
   assert.equal(humanWait(120), '2 h');
   assert.equal(humanWait(999), '4 h +');
   const at = new Date('2026-11-02T09:30:00');
-  assert.equal(waitedMinutes({ scheduled_on: TODAY, scheduled_at: '09:00' }, at), 30);
-  assert.equal(waitedMinutes({ scheduled_on: TODAY, scheduled_at: '10:00' }, at), 0);
+  assert.equal(waitedMinutes({ scheduled_on: TODAY, scheduled_at: '09:00' }, at), null, 'scheduled time is not arrival');
+  assert.equal(waitedMinutes({ checked_in_at: '2026-11-02T09:00:00' }, at), 30);
+  assert.equal(waitedMinutes({ checked_in_at: '2026-11-02T10:00:00' }, at), null);
 });
 
-test('averageWait uses appointment time vs when the consult was saved', () => {
-  const appts = [{ id: 'x1', token_no: 1, scheduled_at: '09:00' }];
+test('averageWait requires actual arrival and call timestamps, not consultation save time', () => {
+  const appts = [{ id: 'x1', scheduled_on: TODAY, token_no: 1, scheduled_at: '09:00' }];
   const cons = [{ visited_on: TODAY, appointment_id: 'x1', created_at: '2026-11-02T09:12:00' }];
+  assert.equal(averageWait(cons, appts, TODAY), null);
+  appts[0].checked_in_at = '2026-11-02T09:00:00';
+  appts[0].called_at = '2026-11-02T09:12:00';
   assert.equal(averageWait(cons, appts, TODAY), 12);
-  assert.equal(averageWait([], appts, TODAY), null);
+  assert.equal(averageWait([], [], TODAY), null);
 });
 
 // ---------------------------------------------------------------------------

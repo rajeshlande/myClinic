@@ -159,7 +159,7 @@ test('token issue wires the slip, the print and the WhatsApp composer', () => {
   assert.match(q, /withSlip: true/, 'the message says the slip is attached');
   assert.match(q, /slip=\{issuedModel\}/, 'the composer receives the same slip model');
   assert.doesNotMatch(q, /window\.print\(\)/, 'no bare print of the whole app any more');
-  assert.match(q, /setIssued\(\{[\s\S]{0,300}patient, doctor, fee, kind, ahead, slot/,
+  assert.match(q, /setIssued\(\{[\s\S]{0,300}patient, doctor, fee, kind, existing: false/,
     'the issued context is captured so Next patient cannot change the slip');
 });
 

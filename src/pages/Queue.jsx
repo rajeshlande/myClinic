@@ -9,11 +9,10 @@ import { useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Kpi, Modal
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
-import { invoiceForVisit } from '../lib/visit-flow.mjs';
 import MessageSheet from '../components/MessageSheet.jsx';
 import { tokenMessage } from '../lib/messages.mjs';
-import { attendanceCounts, arrivalPatch, noShowPatch } from '../lib/token-policy.mjs';
-import { AttendanceBadge, AttendanceActions, AttendanceSummary, MissedTokens } from '../components/TokenAttendance.jsx';
+import { appointmentInvoiceState, attendanceCounts, arrivalPatch, noShowPatch } from '../lib/token-policy.mjs';
+import { AttendanceBadge, AttendanceActions, AttendanceSummary, MissedTokens, PriorityBadge } from '../components/TokenAttendance.jsx';
 import {
   addDays, averageWait, canCallNext, formatDate, formatMoney, formatTime, humanWait, invoiceBalance, nextTokenNo, queueBoard, relativeDay, roomFullMessage, tokenLabel, today, waitedMinutes,
 } from '../lib/logic.mjs';
@@ -31,43 +30,50 @@ export default function Queue() {
   const [msgFor, setMsgFor] = useState(null); // { patient, message }
   const [displayOpen, setDisplayOpen] = useState(false);
   const [feeFor, setFeeFor] = useState(null);
+  const isToday = date === today();
+  const selectedAppointments = useMemo(() => store.appointments.filter((a) => doctorId === 'all' || a.doctor_id === doctorId), [store.appointments, doctorId]);
 
   const board = useMemo(
     () => queueBoard({ appointments: store.appointments, patients: store.patients, doctors: store.doctors, iso: date, doctorId }),
     [store.appointments, store.patients, store.doctors, date, doctorId],
   );
-  const avg = useMemo(() => averageWait(store.consultations, store.appointments, date), [store.consultations, store.appointments, date]);
-  const counts = useMemo(() => attendanceCounts(store.appointments, date), [store.appointments, date]);
+  const avg = useMemo(() => averageWait(store.consultations, selectedAppointments, date), [store.consultations, selectedAppointments, date]);
+  const counts = useMemo(() => attendanceCounts(selectedAppointments, date), [selectedAppointments, date]);
   const patientOf = (id) => store.patients.find((p) => p.id === id);
   const doctorOf = (id) => store.doctors.find((d) => d.id === id);
+  const issueToday = (id) => {
+    if (date !== today()) { toast.error('Switch to today before issuing a token.'); return; }
+    newToken({ doctor_id: id });
+  };
 
-  /**
-   * The bill this visit already has. The queue used to offer "Bill" unconditionally,
-   * so a second tap after the doctor's "Save & bill" raised a duplicate invoice for
-   * the same token. Now the button becomes "Collect" when there is something to
-   * collect, and only says "Bill" when nothing has been raised yet.
-   */
-  const billFor = (appt) => invoiceForVisit(store.invoices, {
-    appointmentId: appt.id, patientId: appt.patient_id, on: appt.scheduled_on ?? date,
-  });
+  const billingAction = (appt, variant = 'ghost') => {
+    const result = appointmentInvoiceState(appt, store.invoices);
+    if (result.kind === 'ambiguous') return <Button size="sm" variant={variant} icon={CreditCard} onClick={() => navigate('/app/billing')}>Review billing</Button>;
+    if (result.kind === 'one') {
+      const balance = invoiceBalance(result.invoice);
+      return balance > 0
+        ? <Button size="sm" variant={variant} icon={HandCoins} onClick={() => setPayFor(result.invoice)}>Collect {formatMoney(balance)}</Button>
+        : <Button size="sm" variant={variant} icon={CreditCard} onClick={() => navigate(`/invoice/${result.invoice.id}`)}>View invoice</Button>;
+    }
+    return <Button size="sm" variant={variant} icon={CreditCard} onClick={() => setFeeFor(appt)}>Bill</Button>;
+  };
 
   async function setStatus(appt, status, message) {
+    if (appt?.scheduled_on !== today() || !isToday) { toast.error('Historical or future queue records are read-only.'); return; }
     try {
       await store.update('appointments', appt.id, { status });
       toast.success(message);
     } catch (e) { toast.error(e.message ?? 'Could not update the queue.'); }
   }
 
-  // A click can come from a tab whose board is a few seconds old, or from a second
-  // receptionist. Re-read the room from the store at click time instead of trusting
-  // the row that was rendered, and hold a token id while its write is in flight so a
-  // double click cannot put two people through the same open seat.
+  // Re-check this tab's current state and serialize its calls per doctor. This is
+  // not a cross-tab or database lock; live queue writes remain disabled.
   const storeRef = useRef(store);
   storeRef.current = store;
   const callingRef = useRef(new Set());
 
   const callIn = async (row, appt = row.next) => {
-    if (!appt || callingRef.current.has(appt.id)) return;
+    if (!appt || !isToday || appt.scheduled_on !== today() || callingRef.current.has(row.doctor.id)) return;
     const fresh = queueBoard({
       appointments: storeRef.current.appointments,
       patients: storeRef.current.patients,
@@ -75,16 +81,18 @@ export default function Queue() {
       iso: date, doctorId: row.doctor.id,
     });
     const live = fresh.rows[0];
+    const current = live?.waiting.find((a) => a.id === appt.id && a.status === 'checked-in');
+    if (!current) { toast.error('This token is no longer waiting. Refresh the queue before calling.'); return; }
     if (!live || !canCallNext(live.inRoom)) {
       toast.error(roomFullMessage(live?.inRoom ?? []));
       return;
     }
-    callingRef.current.add(appt.id);
+    callingRef.current.add(row.doctor.id);
     try {
       const name = storeRef.current.patients.find((p) => p.id === appt.patient_id)?.full_name ?? 'patient';
-      await setStatus(appt, 'in-consult', `${tokenLabel(appt.token_no)} · ${name} — called in.`);
+      await setStatus(current, 'in-consult', `${tokenLabel(appt.token_no)} · ${name} — called in.`);
     } finally {
-      callingRef.current.delete(appt.id);
+      callingRef.current.delete(row.doctor.id);
     }
   };
 
@@ -99,6 +107,7 @@ export default function Queue() {
   const hhmm = (d = new Date()) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
   async function applyPatch(appt, patch, message) {
+    if (appt?.scheduled_on !== today() || !isToday) { toast.error('Historical or future queue records are read-only.'); return; }
     try {
       await store.update('appointments', appt.id, patch);
       toast.success(message);
@@ -107,16 +116,19 @@ export default function Queue() {
 
   function markArrived(appt) {
     const now = new Date();
-    const patch = arrivalPatch(appt, { at: hhmm(now), nowMinutes: now.getHours() * 60 + now.getMinutes() });
-    const late = patch.notes.includes('Arrived late');
-    applyPatch(appt, patch, late
-      ? `${tokenLabel(appt.token_no)} arrived late — back in the queue.`
-      : `${tokenLabel(appt.token_no)} is at the desk.`);
+    try {
+      const patch = arrivalPatch(appt, { at: hhmm(now), nowMinutes: now.getHours() * 60 + now.getMinutes() });
+      const late = patch.notes.includes('Arrived late');
+      applyPatch(appt, patch, late
+        ? `${tokenLabel(appt.token_no)} arrived late — back in the queue.`
+        : `${tokenLabel(appt.token_no)} is at the desk.`);
+    } catch (e) { toast.error(e.message ?? 'Could not record arrival.'); }
   }
 
   function markArrivedLate(appt) {
-    applyPatch(appt, arrivalPatch(appt, { at: hhmm(), forceLate: true }),
-      `${tokenLabel(appt.token_no)} is back in the queue — marked arrived late.`);
+    try { applyPatch(appt, arrivalPatch(appt, { at: hhmm(), forceLate: true }),
+      `${tokenLabel(appt.token_no)} is back in the queue — marked arrived late.`); }
+    catch (e) { toast.error(e.message ?? 'Could not record arrival.'); }
   }
 
   function markNoShow(appt) {
@@ -134,7 +146,7 @@ export default function Queue() {
         <div className="row wrap hero-actions" style={{ gap: 8 }}>
           <Button variant="subtle" icon={Volume2} onClick={() => setDisplayOpen(true)}>Display</Button>
           <Button variant="subtle" icon={UserPlus} onClick={() => registerPatient({ flow: 'token-workspace', defaults: { doctor_id: doctorId !== 'all' ? doctorId : undefined }, returnTo: '/app/queue' })}>Register</Button>
-          <Button variant="primary" icon={Ticket} onClick={() => newToken({ doctor_id: doctorId !== 'all' ? doctorId : undefined })}>Issue token</Button>
+          <Button variant="primary" icon={Ticket} disabled={!isToday} onClick={() => issueToday(doctorId !== 'all' ? doctorId : undefined)}>Issue token</Button>
         </div>
       </div>
 
@@ -155,11 +167,13 @@ export default function Queue() {
         />
       </div>
 
+      {!isToday ? <p role="status" className="small muted">This is a historical or future queue. Attendance actions and token issuance are available only for today.</p> : null}
+      {store.mode === 'live' ? <div role="status" className="small" style={{ padding: 10, background: 'var(--warn-bg)', color: 'var(--warn-ink)' }}>This queue is not automatically synchronized across devices. Live token and status changes remain disabled. <Button size="sm" variant="subtle" onClick={() => store.refresh()}>Refresh clinic data</Button></div> : null}
       <div className="grid kpis kpi-compactable queue-summary no-print">
         <Kpi quiet label="Tokens issued" value={board.totals.issued} icon={Ticket} meta={`${board.totals.done} completed`} accent />
         <Kpi quiet label="Waiting now" value={board.totals.waiting} icon={Users} meta={`${board.totals.serving} in the room`} />
-        <Kpi quiet label="Average wait" value={avg == null ? '—' : humanWait(avg)} icon={Timer} meta="issue → seen, today" />
-        <Kpi quiet label="Next to issue" value={tokenLabel(nextTokenNo(store.appointments, doctorId === 'all' ? store.doctors[0]?.id : doctorId, date))} icon={Clock} meta={doctorId === 'all' ? store.doctors.find((d) => d.role !== 'frontdesk')?.full_name ?? '' : doctorOf(doctorId)?.full_name ?? ''} />
+        <Kpi quiet label="Average wait" value={avg == null ? '—' : humanWait(avg)} icon={Timer} meta="arrival → called; unavailable without timestamps" />
+        <Kpi quiet label={store.mode === 'live' ? 'Next number not assigned' : 'Next to issue (demo)'} value={store.mode === 'live' ? '—' : tokenLabel(nextTokenNo(store.appointments, doctorId === 'all' ? store.doctors[0]?.id : doctorId, date))} icon={Clock} meta={doctorId === 'all' ? store.doctors.find((d) => d.role !== 'frontdesk')?.full_name ?? '' : doctorOf(doctorId)?.full_name ?? ''} />
       </div>
 
       <AttendanceSummary counts={counts} />
@@ -169,7 +183,7 @@ export default function Queue() {
           <CardHead
             className="queue-doctor-head"
             title={row.doctor.full_name} icon={Ticket}
-            sub={`${row.doctor.specialty} · next token ${tokenLabel(row.nextToken)} · ${row.issued} issued today`}
+            sub={`${row.doctor.specialty} · ${store.mode === 'live' ? 'next number not assigned' : `next demo token ${tokenLabel(row.nextToken)}`} · ${row.issued} issued for this day`}
             action={<div className="row wrap no-print queue-doctor-counts" style={{ gap: 6 }}>
               <Badge tone={row.waiting.length ? 'warn' : 'success'}>{row.waiting.length} waiting</Badge>
               {row.notArrived ? <Badge tone="info">{row.notArrived} not arrived</Badge> : null}
@@ -206,8 +220,8 @@ export default function Queue() {
                             <div className={seat.primary ? 'small strong truncate' : 'tiny strong truncate'}>{patientOf(seat.appt.patient_id)?.full_name}</div>
                             <div className="tiny muted">
                               {seat.primary
-                                ? `with ${row.doctor.full_name} · ${formatTime(seat.appt.scheduled_at)}`
-                                : `${humanWait(waitedMinutes(seat.appt))} waiting · ${formatTime(seat.appt.scheduled_at)}`}
+                                ? `with ${row.doctor.full_name} · scheduled ${formatTime(seat.appt.scheduled_at)}`
+                                : `Wait ${humanWait(waitedMinutes(seat.appt))} · scheduled ${formatTime(seat.appt.scheduled_at)}`}
                             </div>
                           </div>
                           <Badge tone={seat.tone}>{seat.label}</Badge>
@@ -216,12 +230,12 @@ export default function Queue() {
                           {canWriteConsults ? <Button
                             size="sm" variant={seat.primary ? 'primary' : 'subtle'} icon={PlayCircle}
                             aria-label={`Consult ${seat.token}`}
-                            onClick={() => startConsultation({ appointment: seat.appt })}
+                            disabled={!isToday} onClick={() => startConsultation({ appointment: seat.appt })}
                           >{seat.consultLabel}</Button> : null}
                           <Button
                             size="sm" variant="subtle" icon={CheckCircle2}
                             aria-label={`Mark ${seat.token} done`}
-                            onClick={() => markDone(seat.appt)}
+                            disabled={!isToday} onClick={() => markDone(seat.appt)}
                           >{seat.doneLabel}</Button>
                         </div>
                       </div>
@@ -230,7 +244,7 @@ export default function Queue() {
                 ) : (
                   <p className="small muted">{row.next ? 'Ready for the next patient.' : 'No one waiting.'}</p>
                 )}
-                {row.next && row.canCallNext ? (
+                {row.next && row.canCallNext && isToday ? (
                   <div className="row no-print" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
                     <Button size="sm" variant={row.roomCount ? 'subtle' : 'primary'} icon={Volume2} onClick={() => callIn(row)}>
                       {row.roomCount ? `Call ${tokenLabel(row.next.token_no)} in` : `Call ${tokenLabel(row.next.token_no)}`}
@@ -255,7 +269,7 @@ export default function Queue() {
                           <span className="mono small strong" style={{ minWidth: 38 }}>{tokenLabel(appt.token_no)}</span>
                           <span className="small truncate" style={{ flex: 1 }}>{patientOf(appt.patient_id)?.full_name}</span>
                           <span className="tiny faint nowrap">{['checked-in', 'in-consult'].includes(appt.status) ? humanWait(wait) : '—'}</span>
-                          <AttendanceBadge appt={appt} />
+                          <AttendanceBadge appt={appt} /><PriorityBadge appt={appt} />
                         </div>
                       );
                     })}
@@ -266,22 +280,22 @@ export default function Queue() {
                   {row.next ? (
                     <Button
                       size="sm" variant="subtle" icon={Volume2}
-                      disabled={!row.canCallNext}
+                      disabled={!row.canCallNext || !isToday}
                       title={row.canCallNext ? '' : row.roomFull}
                       aria-label={row.canCallNext ? 'Call next' : `Cannot call next: ${row.roomFull}`}
                       onClick={() => callIn(row)}
                     >Call next</Button>
                   ) : null}
-                  <Button size="sm" variant="ghost" icon={Ticket} onClick={() => newToken({ doctor_id: doctorId !== 'all' ? doctorId : undefined })}>New token</Button>
+                  <Button size="sm" variant="ghost" icon={Ticket} disabled={!isToday} onClick={() => issueToday(row.doctor.id)}>New token</Button>
                 </div>
                 {row.next && !row.canCallNext ? <p className="tiny muted" role="status" style={{ marginTop: 6 }}>{row.roomFull}</p> : null}
               </div>
             </div>
 
-            <MissedTokens tokens={row.missed} patientOf={patientOf} onArrivedLate={markArrivedLate} />
+            <MissedTokens tokens={row.missed} patientOf={patientOf} onArrivedLate={markArrivedLate} disabled={!isToday} />
 
             {/* full token table */}
-            {row.waiting.length || row.done || row.missed.length ? (
+            {row.waiting.length || row.booked.length || row.done || row.missed.length ? (
               <div className="table-wrap">
                 <table className="data">
                   <thead>
@@ -289,14 +303,14 @@ export default function Queue() {
                       <th>Token</th>
                       <th>Patient</th>
                       <th>Visit</th>
-                      <th>At desk</th>
+                      <th>Scheduled</th>
                       <th>Waiting</th>
                       <th>Status</th>
                       <th className="num no-print">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {[...row.waiting, ...row.completed, ...row.missed].map((appt) => {
+                    {[...row.waiting, ...row.booked, ...row.completed, ...row.missed].map((appt) => {
                       const patient = patientOf(appt.patient_id);
                       return (
                         <tr key={appt.id}>
@@ -310,27 +324,22 @@ export default function Queue() {
                           <td className="small">{appt.kind}{appt.reason ? <span className="tiny faint" style={{ display: 'block' }}>{appt.reason}</span> : null}</td>
                           <td className="small mono">{formatTime(appt.scheduled_at)}</td>
                           <td className="small">{['checked-in', 'in-consult'].includes(appt.status) ? humanWait(waitedMinutes(appt)) : '—'}</td>
-                          <td><AttendanceBadge appt={appt} /></td>
+                          <td><AttendanceBadge appt={appt} /> <PriorityBadge appt={appt} /></td>
                           <td className="num no-print">
                             <div className="row" style={{ gap: 4, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                              <AttendanceActions appt={appt} onArrived={markArrived}
+                              <AttendanceActions appt={appt} disabled={!isToday} onArrived={markArrived}
                                 onArrivedLate={markArrivedLate} onNoShow={markNoShow} />
-                              {appt.status === 'checked-in' ? <Button size="sm" variant="primary" onClick={() => callIn(row, appt)}>Call in</Button> : null}
-                              {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Consult</Button> : null}
-                              {appt.status === 'completed' ? (billFor(appt)
-                                ? <Button size="sm" variant="ghost" icon={HandCoins} onClick={() => setPayFor(billFor(appt))}>Collect {formatMoney(invoiceBalance(billFor(appt)))}</Button>
-                                : <Button size="sm" variant="ghost" icon={CreditCard} onClick={() => setFeeFor(appt)}>Bill</Button>) : null}
+                              {appt.status === 'checked-in' ? <Button size="sm" variant="primary" disabled={!isToday} onClick={() => callIn(row, appt)}>Call in</Button> : null}
+                              {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={PlayCircle} disabled={!isToday} onClick={() => startConsultation({ appointment: appt })}>Consult</Button> : null}
+                              {appt.status === 'completed' ? billingAction(appt) : null}
                               {appt.token_no ? (
                                 <Button
                                   size="sm"
                                   variant="ghost"
                                   icon={MessageSquare}
                                   aria-label="Send the token on WhatsApp"
+                                  disabled={!isToday || ['completed', 'no-show'].includes(appt.status)}
                                   onClick={() => {
-                                    const waiting = row.waiting ?? [];
-                                    const idx = waiting.findIndex((a) => a.id === appt.id);
-                                    const ahead = idx >= 0 ? idx : 0;
-                                    const slot = Number(row.doctor?.slot_minutes ?? store.clinic?.slot_minutes ?? 15);
                                     setMsgFor({
                                       patient,
                                       message: tokenMessage({
@@ -338,9 +347,9 @@ export default function Queue() {
                                         doctor: row.doctor,
                                         patient,
                                         appointment: appt,
-                                        ahead,
-                                        etaMinutes: ahead * slot,
-                                        at: appt.scheduled_at ? String(appt.scheduled_at).slice(0, 5) : '',
+                                        ahead: null,
+                                        etaMinutes: null,
+                                        at: '',
                                       }),
                                     });
                                   }}
@@ -359,7 +368,7 @@ export default function Queue() {
               <EmptyState
                 icon={Ticket} title="No tokens for this doctor yet"
                 description="Issue the first token when a patient walks in — booked patients can also be given a number at the desk."
-                action={<Button size="sm" variant="primary" icon={Ticket} onClick={() => newToken({ doctor_id: doctorId !== 'all' ? doctorId : undefined })}>Issue token</Button>}
+                action={<Button size="sm" variant="primary" icon={Ticket} disabled={!isToday} onClick={() => issueToday(row.doctor.id)}>Issue token</Button>}
               />
             )}
           </div>
@@ -370,7 +379,7 @@ export default function Queue() {
 
       {/* completed tokens, so the desk can still bill them */}
       <Card className="no-print">
-        <CardHead title="Completed today" sub="Bill or reprint any patient served today" icon={CheckCircle2}
+        <CardHead title="Completed tokens" sub="Billing for the selected day" icon={CheckCircle2}
           action={<Badge tone="success">{board.totals.done}</Badge>} />
         <div className="card-body" style={{ paddingTop: 8 }}>
           {store.appointments.filter((a) => a.scheduled_on === date && a.status === 'completed' && a.token_no && (doctorId === 'all' || a.doctor_id === doctorId)).length ? (
@@ -384,9 +393,7 @@ export default function Queue() {
                     <span className="li-title">{patientOf(appt.patient_id)?.full_name}</span>
                     <span className="li-sub">{doctorOf(appt.doctor_id)?.full_name} · {formatTime(appt.scheduled_at)} · {appt.kind}</span>
                   </span>
-                  {billFor(appt)
-                    ? <Button size="sm" variant="subtle" icon={HandCoins} onClick={() => setPayFor(billFor(appt))}>Collect {formatMoney(invoiceBalance(billFor(appt)))}</Button>
-                    : <Button size="sm" variant="subtle" icon={CreditCard} onClick={() => setFeeFor(appt)}>Bill</Button>}
+                  {billingAction(appt, 'subtle')}
                 </div>
               ))
           ) : <p className="small muted">No completed tokens for this day yet.</p>}
@@ -398,10 +405,10 @@ export default function Queue() {
       <Modal open={Boolean(feeFor)} onClose={() => setFeeFor(null)} title="Raise the fee" sub={feeFor ? `${tokenLabel(feeFor.token_no)} · ${patientOf(feeFor.patient_id)?.full_name}` : ''}
         footer={<>
           <Button variant="ghost" onClick={() => setFeeFor(null)}>Later</Button>
-          <Button variant="primary" icon={CreditCard} onClick={() => { const id = feeFor.patient_id; setFeeFor(null); navigate(`/app/billing/new?patient=${id}`); }}>Create invoice</Button>
+          <Button variant="primary" icon={CreditCard} onClick={() => { const appt = feeFor; setFeeFor(null); navigate(`/app/billing/new?patient=${encodeURIComponent(appt.patient_id)}&appointment=${encodeURIComponent(appt.id)}`, { state: { returnTo: '/app/queue' } }); }}>Create invoice</Button>
         </>}>
         <p className="small muted">
-          Opens the invoice with this patient pre-filled and the doctor’s consultation fee as the first line. Take cash, UPI, card or insurance on the same screen.
+          Opens an invoice linked to this appointment. Review the patient, doctor, visit type and charges before proceeding. Live billing remains disabled.
         </p>
       </Modal>
 
@@ -412,8 +419,8 @@ export default function Queue() {
         onDone={() => setPayFor(null)}
       />
 
-      <Modal open={displayOpen} onClose={() => setDisplayOpen(false)} title="Waiting-room display" sub="Show this on the lounge TV or a tablet at reception">
-        <WaitingDisplay board={board} patientOf={patientOf} />
+      <Modal open={displayOpen} onClose={() => setDisplayOpen(false)} overlayClassName="waiting-display-overlay" title="Waiting-room display" sub="Show this on the lounge TV or a tablet at reception">
+        <WaitingDisplay board={board} />
       </Modal>
 
       <MessageSheet
@@ -426,51 +433,23 @@ export default function Queue() {
   );
 }
 
-export function WaitingDisplay({ board, patientOf }) {
-  const rows = board.rows.filter((r) => r.seats.length || r.next);
+export function WaitingDisplay({ board }) {
+  // Numbers are allocated per doctor, so the same number can belong to more
+  // than one patient. This screen never instructs anyone to proceed on its own.
+  const called = [...new Set(board.rows.flatMap((row) => row.seats.map((seat) => seat.appt.token_no)).filter((no) => no != null))];
   return (
     <div className="stack" style={{ gap: 10 }}>
-      {rows.length ? rows.map((row) => (
-        <div key={row.doctor.id} className="card pad" style={{ padding: 14 }}>
-          <div className="row" style={{ gap: 8, marginBottom: 8 }}>
-            <strong className="small">{row.doctor.full_name}</strong>
-            <Badge tone="neutral">{row.doctor.specialty}</Badge>
-            <span className="spacer" />
-            <span className="tiny faint">next {tokenLabel(row.nextToken)}</span>
-          </div>
-          <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <div className="center card pad" style={{ padding: 10, background: 'var(--brand-50)', boxShadow: 'none', borderColor: 'var(--brand-300)' }}>
-              <span className="eyebrow">In the room · {row.roomCount} / {row.roomLimit}</span>
-              {row.seats.length ? (
-                <div className="stack" style={{ gap: 2 }}>
-                  {row.seats.map((seat) => seat.primary ? (
-                    <div key={seat.appt.id}>
-                      <div style={{ fontFamily: 'var(--font-display)', fontSize: '2rem', fontWeight: 800, lineHeight: 1.1 }}>{tokenLabel(seat.appt.token_no)}</div>
-                      <div className="tiny truncate">{patientOf(seat.appt.patient_id)?.full_name}</div>
-                    </div>
-                  ) : (
-                    <div key={seat.appt.id} className="row center" style={{ gap: 6, justifyContent: 'center', borderTop: '1px dashed var(--border)', marginTop: 5, paddingTop: 5 }}>
-                      <span className="mono small strong">{tokenLabel(seat.appt.token_no)}</span>
-                      <span className="tiny faint truncate">{patientOf(seat.appt.patient_id)?.full_name} · waiting in room</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <>
-                  <div style={{ fontFamily: 'var(--font-display)', fontSize: '2rem', fontWeight: 800, lineHeight: 1.1 }}>—</div>
-                  <div className="tiny truncate">Ready</div>
-                </>
-              )}
-            </div>
-            <div className="center card pad" style={{ padding: 10, background: 'var(--surface-2)', boxShadow: 'none' }}>
-              <span className="eyebrow">{row.canCallNext ? 'Please proceed' : 'Please wait'}</span>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2rem', fontWeight: 800, lineHeight: 1.1 }}>{row.next ? tokenLabel(row.next.token_no) : '—'}</div>
-              <div className="tiny truncate">{row.next ? patientOf(row.next.patient_id)?.full_name : 'No one waiting'}</div>
-            </div>
-          </div>
-        </div>
-      )) : <p className="small muted">No active tokens right now.</p>}
-      <p className="tiny faint center">Numbers refresh as the desk updates the queue. Keep patient names on screen only where the lounge can see it.</p>
+      <div className="center card pad" style={{ padding: 16, background: 'var(--brand-50)', boxShadow: 'none', borderColor: 'var(--brand-300)' }}>
+        <span className="eyebrow">Called by staff</span>
+        {called.length ? called.map((no) => (
+          <div key={no} style={{ fontFamily: 'var(--font-display)', fontSize: '2rem', fontWeight: 800 }}>{tokenLabel(no)}</div>
+        )) : <div className="small muted">No token called</div>}
+      </div>
+      <div className="center card pad" style={{ padding: 10, background: 'var(--surface-2)', boxShadow: 'none' }}>
+        <span className="eyebrow">Please wait for staff</span>
+        <div className="small muted">Token numbers can be shared. Wait until staff call you personally.</div>
+      </div>
+      <p className="tiny faint center">This display is not automatically synchronized across devices. Refresh clinic data at the desk.</p>
     </div>
   );
 }

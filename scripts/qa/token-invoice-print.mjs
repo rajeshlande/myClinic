@@ -269,7 +269,7 @@ const context = await browser.newContext({
   viewport: { width: 1440, height: 900 },
 });
 await context.addInitScript(
-  (state) => localStorage.setItem('myclinic.demo.v1', JSON.stringify(state)),
+  (state) => { if (!localStorage.getItem('myclinic.demo.v1')) localStorage.setItem('myclinic.demo.v1', JSON.stringify(state)); },
   seed,
 );
 const page = await context.newPage();
@@ -280,17 +280,18 @@ await page
   .locator('.hero-actions')
   .getByRole('button', { name: 'Issue token' })
   .click();
-const issue = page.getByRole('dialog', { name: 'Issue a token' });
-await issue.getByRole('button', { name: /register a new patient/i }).click();
-const patientForm = page.getByRole('dialog', { name: 'Register a patient' });
+await page.getByRole('heading', { name: 'Issue a token' }).waitFor();
+await page.getByRole('button', { name: /register a new patient/i }).click();
+await page.getByRole('heading', { name: 'Register a patient' }).waitFor();
+const patientForm = page.locator('.consultation-workspace');
 await patientForm.getByLabel('Full name *').fill('Fictional Test Patient');
 await patientForm.getByLabel('Mobile number').fill('9876501234');
 await patientForm
   .getByRole('button', { name: 'Register patient', exact: true })
   .click();
-await patientForm.waitFor({ state: 'hidden' });
-await issue.getByRole('button', { name: /^Issue T-/ }).click();
-await page.getByRole('dialog', { name: 'Token issued' }).waitFor();
+await page.getByRole('heading', { name: 'Issue a token' }).waitFor();
+await page.getByRole('button', { name: /^Issue T-/ }).click();
+await page.getByRole('heading', { name: 'Token issued' }).waitFor();
 const preview = await page
   .locator('.token-slip-preview img')
   .first()

@@ -46,7 +46,9 @@ export function lateStamp(appt) {
 export function withLateNote(notes = '', at = '') {
   const clean = String(notes ?? '').replace(LATE_RE, '').replace(/\s{2,}/g, ' ').trim();
   const mark = `[${LATE_MARK}${/^\d{2}:\d{2}$/.test(String(at)) ? ` ${at}` : ''}]`;
-  return `${clean ? `${clean} ` : ''}${mark}`.slice(0, NOTES_LIMIT);
+  const result = `${clean ? `${clean} ` : ''}${mark}`;
+  if (result.length > NOTES_LIMIT) throw new Error('The attendance note is full. Shorten the existing note before recording a late arrival; no change was saved.');
+  return result;
 }
 
 /** A plain-language badge for one token row. */
@@ -135,4 +137,20 @@ export function attendanceCounts(appointments = [], iso = '') {
     if (id in counts) counts[id] += 1;
   }
   return counts;
+}
+
+/** Priority is a staff-visible flag, not an automatic medical triage decision. */
+export function isPriorityToken(appt) {
+  return /(?:^|\s)Priority token(?:\s|$)/i.test(String(appt?.notes ?? '')) || /Urgent — seen out of turn/i.test(String(appt?.reason ?? ''));
+}
+
+/** A known appointment association is required; ambiguous legacy bills need review. */
+export function appointmentInvoiceState(appt, invoices = []) {
+  if (!appt?.id || !appt.patient_id) return { kind: 'ambiguous' };
+  const active = invoices.filter((i) => i && i.status !== 'void');
+  const exact = active.filter((i) => i.appointment_id === appt.id);
+  if (exact.length > 1 || exact.some((i) => i.patient_id !== appt.patient_id)) return { kind: 'ambiguous' };
+  if (exact.length === 1) return { kind: 'one', invoice: exact[0] };
+  if (active.some((i) => i.patient_id === appt.patient_id && (!i.appointment_id || i.issued_on === appt.scheduled_on))) return { kind: 'ambiguous' };
+  return { kind: 'none' };
 }

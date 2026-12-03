@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Plus, Trash2, Receipt } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
+import { appointmentInvoiceState } from '../lib/token-policy.mjs';
+import { canAutoPriceConsultation } from '../lib/consultation-screen.mjs';
 import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
 import { useToast, Button, Field, Input, Select, Avatar, Badge, IconButton } from './ui.jsx';
 import {
@@ -22,10 +24,12 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
   const [discount, setDiscount] = useState(invoice ? paiseToInput(invoice.discount_paise) : '0');
   const [lines, setLines] = useState(() => {
     if (invoice?.lines?.length) return invoice.lines.map((l) => ({ ...l, rate: paiseToInput(l.rate_paise), discount: paiseToInput(l.discount ?? 0) }));
-    const fee = appointment?.kind === 'Follow-up'
-      ? store.doctors.find((d) => d.id === doctorId)?.follow_up_fee_paise ?? 25000
-      : store.doctors.find((d) => d.id === doctorId)?.fee_paise ?? 50000;
-    return [{ service_id: 'svc-consult', name: 'Consultation', category: 'Consultation', qty: 1, rate: paiseToInput(fee), discount: '0', tax_rate: 0 }];
+    const doctor = store.doctors.find((d) => d.id === doctorId);
+    const fee = appointment && !canAutoPriceConsultation(appointment.kind) ? null
+      : appointment?.kind === 'Follow-up'
+        ? doctor?.follow_up_fee_paise ?? store.clinic?.follow_up_fee_paise ?? 25000
+        : doctor?.fee_paise ?? store.clinic?.consultation_fee_paise ?? 50000;
+    return [{ service_id: 'svc-consult', name: 'Consultation', category: 'Consultation', qty: 1, rate: fee == null ? '' : paiseToInput(fee), discount: '0', tax_rate: 0 }];
   });
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -70,6 +74,7 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
     if (savingRef.current) return;
     if (!patientId || !patient) { toast.error('Choose an available patient for this invoice.'); return; }
     if (!totals.total) { toast.error('Add at least one charge.'); return; }
+    if (!invoice && appointment && appointmentInvoiceState(appointment, store.invoices).kind !== 'none') { toast.error('An existing or ambiguous invoice needs review before billing this appointment.'); return; }
     if (invoice && totals.total < Number(invoice.paid_paise || 0)) { toast.error('The invoice total cannot be less than payments already recorded.'); return; }
     savingRef.current = true;
     setSaving(true);
@@ -119,6 +124,7 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
         <div><h1>{invoice ? `Edit ${invoice.number}` : 'New invoice'}</h1><p className="small muted">{invoice ? nextNumber : store.mode === 'live' ? 'No invoice number assigned' : nextNumber} · GST {store.clinic?.gst_enabled ? 'enabled' : 'off'} · all amounts in INR</p></div>
       </header>
       <div className="consultation-workspace-body card pad stack">
+      {appointment && !canAutoPriceConsultation(appointment.kind) ? <p className="small muted">Review and enter charges for this appointment type; no fee was guessed.</p> : null}
       <div className="stack">
         <div className="form-grid">
           <Field label="Patient *">
@@ -136,7 +142,7 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
             )}
           </Field>
           <Field label="Treating doctor">
-            <Select value={doctorId} onChange={(e) => setDoctorId(e.target.value)}>
+            <Select value={doctorId} disabled={Boolean(appointment)} onChange={(e) => setDoctorId(e.target.value)}>
               <option value="">Unassigned</option>
               {store.doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
             </Select>

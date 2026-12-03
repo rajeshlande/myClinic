@@ -3,11 +3,11 @@ import { ArrowLeft, Check, Ticket, UserPlus } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useToast, Avatar, Badge, Button, Field, Input, Select, Textarea, Segmented } from './ui.jsx';
 import {
-  APPOINTMENT_TYPES, formatMoney, nextTokenNo, patientSearch, tokenLabel, today,
+  APPOINTMENT_TYPES, feeForVisit, formatMoney, nextTokenNo, patientSearch, tokenLabel, today,
 } from '../lib/logic.mjs';
 import { canMessage, tokenMessage } from '../lib/messages.mjs';
 import { tokenSlipModel } from '../lib/token-slip.mjs';
-import { tokenIssueCheck, arrivalPatch } from '../lib/token-policy.mjs';
+import { tokenIssueCheck, tokensForPatientOnDay, arrivalPatch } from '../lib/token-policy.mjs';
 import { ExistingTokenPanel } from './TokenAttendance.jsx';
 import { downloadSlip, printTokenSlip } from '../lib/token-slip-image.js';
 import { TokenIssuedPanel, TokenSlipPrintPortal } from './TokenSlip.jsx';
@@ -53,17 +53,13 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
   const makeCheck = (source) => tokenIssueCheck({
     appointments: source.appointments, patientId, iso: today(),
     patientName: source.patients.find((x) => x.id === patientId)?.full_name ?? 'This patient',
-    doctorName: source.doctors.find((x) => x.id === doctorId)?.full_name ?? '',
+    doctorName: source.doctors.find((x) => x.id === tokensForPatientOnDay(source.appointments, patientId, today())[0]?.doctor_id)?.full_name ?? '',
   });
   const check = makeCheck(store);
-  const token = useMemo(
-    () => nextTokenNo(store.appointments, doctorId, today()),
-    [store.appointments, doctorId],
-  );
+  const token = nextTokenNo(store.appointments, doctorId, today());
   const dayCount = store.appointments.filter((a) => a.scheduled_on === today() && a.doctor_id === doctorId && a.token_no).length;
-  const ahead = store.appointments.filter((a) => a.scheduled_on === today() && a.doctor_id === doctorId && ['booked', 'checked-in'].includes(a.status) && a.token_no).length;
+  const waitingCount = store.appointments.filter((a) => a.scheduled_on === today() && a.doctor_id === doctorId && a.status === 'checked-in' && a.token_no).length;
   const fee = kind === 'Follow-up' ? (doctor?.follow_up_fee_paise ?? store.clinic?.follow_up_fee_paise ?? 0) : (doctor?.fee_paise ?? store.clinic?.consultation_fee_paise ?? 0);
-  const slot = Number(doctor?.slot_minutes ?? store.clinic?.slot_minutes ?? 15);
 
   const matches = useMemo(() => {
     const q = query.trim();
@@ -76,28 +72,29 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
   const issuedModel = useMemo(() => (issued ? tokenSlipModel({
     clinic: store.clinic, doctor: issued.doctor, patient: issued.patient,
     appointment: issued.record, token: issued.token, feePaise: issued.fee,
-    ahead: issued.ahead, etaMinutes: issued.ahead * issued.slot,
+    ahead: null, etaMinutes: null,
     issuedOn: issued.issuedOn, issuedAt: issued.issuedAt, kind: issued.kind,
   }) : null), [issued, store.clinic]);
 
   const issuedMessage = useMemo(() => (issued ? tokenMessage({
     clinic: store.clinic, doctor: issued.doctor, patient: issued.patient,
-    appointment: issued.record, ahead: issued.ahead,
-    etaMinutes: issued.ahead * issued.slot,
-    at: String(issued.record.scheduled_at ?? '').slice(0, 5),
+    appointment: issued.record, ahead: null,
+    etaMinutes: null,
+    at: '',
     withSlip: true,
   }) : null), [issued, store.clinic]);
 
   async function issue() {
     if (savingRef.current) return;
     if (!patientId || !patient) { toast.error('Choose or register a patient first.'); return; }
-    if (!doctorId) { toast.error('Choose the doctor this token is for.'); return; }
+    if (!doctorId || !doctor) { toast.error('Choose an available doctor this token is for.'); return; }
     const freshCheck = makeCheck(storeRef.current);
     if (!freshCheck.ok) { toast.error(freshCheck.reason || 'Could not issue the token.'); return; }
     savingRef.current = true;
     setSaving(true);
     try {
       const now = new Date();
+      const freshToken = nextTokenNo(storeRef.current.appointments, doctorId, today());
       const startAt = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       const record = await store.create('appointments', {
         patient_id: patientId,
@@ -107,16 +104,16 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
         duration_minutes: doctor?.slot_minutes ?? store.clinic?.slot_minutes ?? 15,
         kind,
         source: 'walk-in',
-        reason: reason.trim() || (priority === 'urgent' ? 'Urgent — seen out of turn' : ''),
+        reason: reason.trim(),
         notes: priority === 'urgent' ? 'Priority token' : '',
         status: 'checked-in',
-        token_no: token,
+        token_no: freshToken,
       });
       setIssued({
-        record, token, patient, doctor, fee, kind, ahead, slot,
+        record, token: record.token_no, patient, doctor, fee, kind, existing: false,
         issuedOn: today(), issuedAt: startAt,
       });
-      toast.success(`Token ${tokenLabel(token)} issued to ${patient?.full_name ?? 'patient'}.`);
+      toast.success(`Token ${tokenLabel(record.token_no)} issued to ${patient?.full_name ?? 'patient'}.`);
     } catch (e) {
       toast.error(e.message ?? 'Could not issue the token.');
     } finally {
@@ -128,9 +125,14 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
   /** The issued state is driven by one captured record, so "use the existing
    *  number" and "arrived late" can show/print/WhatsApp that very same token. */
   function showExisting(record) {
+    const recordDoctor = storeRef.current.doctors.find((d) => d.id === record.doctor_id);
+    const recordPatient = storeRef.current.patients.find((p) => p.id === record.patient_id);
+    if (!recordDoctor || !recordPatient) { toast.error('The existing token’s patient or doctor is unavailable. Review it before printing.'); return; }
+    const priceable = ['New consultation', 'Follow-up', 'Teleconsultation'].includes(record.kind);
+    const recordFee = priceable ? feeForVisit({ doctor: recordDoctor, clinic: storeRef.current.clinic, kind: record.kind }) : null;
     setIssued({
-      record, token: record.token_no, patient, doctor, fee,
-      kind: record.kind ?? kind, ahead, slot,
+      record, token: record.token_no, patient: recordPatient, doctor: recordDoctor, fee: recordFee,
+      kind: record.kind, existing: true,
       issuedOn: record.scheduled_on ?? today(),
       issuedAt: String(record.scheduled_at ?? '').slice(0, 5),
     });
@@ -141,10 +143,10 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
     savingRef.current = true;
     setSaving(true);
     const now = new Date();
-    const patch = arrivalPatch(appt, {
-      at: hhmm(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), forceLate,
-    });
     try {
+      const patch = arrivalPatch(appt, {
+        at: hhmm(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), forceLate,
+      });
       await store.update('appointments', appt.id, patch);
       showExisting({ ...appt, ...patch });
       toast.success(forceLate || patch.notes.includes('Arrived late')
@@ -168,14 +170,14 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
     }
   }
 
-  const waitingLabel = ahead ? `${ahead} patient${ahead > 1 ? 's' : ''} ahead · roughly ${ahead * (doctor?.slot_minutes ?? 15)} min` : 'Next to be called';
+  const waitingLabel = `${waitingCount} checked-in patient${waitingCount === 1 ? '' : 's'} waiting; position and wait time are not confirmed`;
 
   return (
     <>
       <div className="page consultation-workspace">
         <header className="consultation-workspace-head">
           <Button variant="ghost" icon={ArrowLeft} onClick={onClose} type="button">Back</Button>
-          <div><h1>{issued ? 'Token issued' : 'Issue a token'}</h1><p className="small muted">{issued ? 'Hand this slip to the patient — or send it on WhatsApp' : 'Walk-ins and booked patients both get a number at the desk'}</p></div>
+          <div><h1>{issued ? (issued.existing ? 'Existing token' : 'Token issued') : 'Issue a token'}</h1><p className="small muted">{issued ? 'Hand this slip to the patient — or send it on WhatsApp' : 'Walk-ins and booked patients both get a number at the desk'}</p></div>
         </header>
         <div className="consultation-workspace-body card pad stack" inert={saving}>
         {issued ? (
@@ -244,7 +246,7 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
                   {APPOINTMENT_TYPES.map((t) => <option key={t}>{t}</option>)}
                 </Select>
               </Field>
-              <Field label="Priority" hint="Urgent tokens are still numbered in order" className="span-2">
+              <Field label="Priority" hint="Flag for staff review; does not change call order or establish medical priority" className="span-2">
                 <Segmented value={priority} onChange={setPriority} ariaLabel="Priority" options={[{ value: 'normal', label: 'Normal' }, { value: 'urgent', label: 'Urgent / senior citizen' }]} />
               </Field>
               <Field label="Reason (optional)" className="span-2">
@@ -264,7 +266,7 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
                   <span className="tiny faint">{dayCount} token{dayCount === 1 ? '' : 's'} issued today · fee {formatMoney(fee)}</span>
                 </div>
                 <span className="spacer" />
-                <Badge tone={ahead > 5 ? 'warn' : 'success'}>{ahead ? `${ahead} waiting` : 'Queue empty'}</Badge>
+                <Badge tone={waitingCount > 5 ? 'warn' : 'success'}>{waitingCount ? `${waitingCount} checked in` : 'No checked-in patients'}</Badge>
               </div>
             </div>
           </div>
@@ -273,7 +275,7 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
         <div className="consultation-workspace-actions">
           {issued ? <>
             <Button variant="ghost" onClick={onClose}>Done</Button>
-            <Button variant="primary" icon={Ticket} onClick={() => onNext({ doctor_id: doctorId, kind, priority })}>Next patient</Button>
+            <Button variant="primary" icon={Ticket} onClick={() => onNext({ doctor_id: doctorId, kind, priority: 'normal' })}>Next patient</Button>
           </> : <>
             <Button variant="ghost" onClick={onClose} disabled={saving}>Cancel</Button>
             <Button variant="primary" icon={Check} onClick={issue} loading={saving} disabled={!patientId || check.code === 'duplicate'} title={check.code === 'duplicate' ? check.reason : ''}>Issue {store.mode === 'live' ? 'token' : tokenLabel(token)}</Button>

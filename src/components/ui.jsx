@@ -154,7 +154,7 @@ export function Kpi({ label, value, icon: Icon, trend, meta, accent = false, qui
 }
 
 /* --------------------------------------------------------------- modal */
-export function Modal({ open, onClose, title, sub, children, footer, wide = false, labelledBy }) {
+export function Modal({ open, onClose, title, sub, children, footer, wide = false, labelledBy, overlayClassName = '' }) {
   const ref = useRef(null);
   const titleId = useId();
   const returnFocusRef = useRef(null);
@@ -214,7 +214,7 @@ export function Modal({ open, onClose, title, sub, children, footer, wide = fals
 
   if (!open) return null;
   return (
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
+    <div className={`overlay ${overlayClassName}`.trim()} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
       <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy ?? titleId} tabIndex={-1} ref={ref}>
         <div className="modal-head">
           <div className="spacer">

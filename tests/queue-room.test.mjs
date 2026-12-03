@@ -111,7 +111,8 @@ test('queueBoard reports both people in the room, in token order', () => {
   assert.equal(row.serving.token_no, 9);
   assert.equal(row.serving, row.inRoom[0]);
   assert.equal(row.next.token_no, 11);
-  assert.equal(row.waiting.length, 2, 'in-consult tokens are not also queued as waiting');
+  assert.equal(row.waiting.length, 1, 'only checked-in tokens are waiting');
+  assert.equal(row.booked.length, 1, 'not-arrived tokens stay separate');
 });
 
 test('totals.serving counts people, not doctors with someone in the room', () => {
@@ -168,7 +169,8 @@ test('the existing one-token board is unchanged (older clients and seeds)', () =
   assert.equal(row.seats.length, 1);
   assert.equal(row.seats[0].label, 'Talking');
   assert.equal(row.next.token_no, 11);
-  assert.equal(row.waiting.length, 2);
+  assert.equal(row.waiting.length, 1);
+  assert.equal(row.booked.length, 1);
   assert.equal(row.completed.length, 1);
   assert.equal(row.issued, 4);
   assert.equal(row.nextToken, 13);
@@ -223,14 +225,17 @@ test('every control that calls a patient in goes through the guarded callIn', ()
   assert.match(q, /canCallNext\(live\.inRoom\)/, 'the limit is re-read from fresh state');
   assert.match(q, /callingRef\.current/, 'a double click cannot write twice');
   assert.doesNotMatch(q, /setStatus\(appt, 'in-consult', 'Called in\.'\)/, 'no unguarded write left');
-  assert.match(q, /disabled=\{!row\.canCallNext\}/, 'Call next is disabled when full');
+  assert.match(q, /disabled=\{!row\.canCallNext \|\| !isToday\}/, 'Call next is disabled when full');
 });
 
 test('the display and the dashboard read the whole room', () => {
   const q = code('src/pages/Queue.jsx');
-  assert.match(q, /board\.rows\.filter\(\(r\) => r\.seats\.length \|\| r\.next\)/, 'the display keeps both seats');
+  assert.match(q, /board\.rows\.flatMap\(\(row\) => row\.seats\.map/, 'the display keeps every called seat');
   assert.match(q, /seat\.appt\.token_no/, 'the display prints every token in the room');
-  assert.match(q, /row\.canCallNext \? 'Please proceed' : 'Please wait'/, 'a full room does not tell patients to proceed');
+  assert.match(q, /Please wait for staff/, 'never direct a waiting patient into the room before a call');
+  const display = q.slice(q.indexOf('export function WaitingDisplay('));
+  assert.doesNotMatch(display, /patientOf|full_name|specialty/, 'public display excludes patient and doctor details');
+  assert.match(display, /Token numbers can be shared/, 'colliding numbers cannot be treated as a personal call');
   const d = code('src/pages/Dashboard.jsx');
   assert.match(d, /board\.totals\.serving/, 'the "N in the room" count reads the total');
   assert.match(d, /r\.inRoom\.length \? r\.inRoom\.map/, 'the strip lists both tokens');

@@ -100,7 +100,10 @@ test('the late marker keeps the desk notes, replaces itself and cannot overflow'
   assert.equal(withLateNote('Priority token', '14:35'), 'Priority token [Arrived late 14:35]');
   assert.equal(withLateNote('Priority token [Arrived late 09:00]', '14:35'), 'Priority token [Arrived late 14:35]');
   assert.equal(withLateNote('Priority token', 'junk'), `Priority token [${LATE_MARK}]`);
-  assert.equal(withLateNote('x'.repeat(1200), '14:35').length, 1000);
+  assert.throws(() => withLateNote('x'.repeat(1000), '14:35'), /note is full/);
+  const fit = withLateNote('x'.repeat(978), '14:35');
+  assert.equal(isArrivedLate({ notes: fit }), true);
+  assert.ok(fit.length <= 1000);
   assert.equal(isArrivedLate({ notes: withLateNote('', '') }), true);
   assert.equal(isArrivedLate({ notes: 'Priority token' }), false);
   assert.equal(lateStamp({ notes: withLateNote('', '14:35') }), '14:35');
@@ -151,12 +154,13 @@ test('queueBoard keeps no-show tokens visible but out of the waiting list', () =
   const board = queueBoard({ appointments: rows, patients: [], doctors: [{ id: 'd1', full_name: 'Dr One' }], iso: ISO, doctorId: 'd1' });
   const row = board.rows[0];
   assert.deepEqual(row.missed.map((a) => a.token_no), [3]);
-  assert.deepEqual(row.waiting.map((a) => a.token_no), [5, 4], 'the late arrival leads the queue');
+  assert.deepEqual(row.waiting.map((a) => a.token_no), [5], 'only checked-in patients wait');
+  assert.deepEqual(row.booked.map((a) => a.token_no), [4]);
   assert.equal(row.notArrived, 1);
   assert.equal(row.next.token_no, 5);
   assert.equal(board.totals.noShow, 1);
   assert.equal(board.totals.notArrived, 1);
-  assert.equal(board.totals.waiting, 2, 'a no-show is not in the queue');
+  assert.equal(board.totals.waiting, 1, 'no-show and not-arrived tokens are excluded');
 });
 
 /* -------------------------------------------------------------- wiring ratchets */
@@ -180,7 +184,7 @@ test('the queue shows attendance and restores no-shows with the same number', ()
   assert.match(q, /<AttendanceActions appt=\{appt\}/);
   assert.match(q, /<AttendanceBadge appt=\{appt\}/);
   assert.match(q, /<AttendanceSummary counts=\{counts\}/);
-  assert.match(q, /attendanceCounts\(store\.appointments, date\)/);
+  assert.match(q, /attendanceCounts\(selectedAppointments, date\)/);
   assert.match(q, /arrivalPatch\(appt, \{ at: hhmm\(now\), nowMinutes/);
   assert.match(q, /forceLate: true/, 'an explicit arrived-late action');
   assert.match(q, /noShowPatch\(\)/);

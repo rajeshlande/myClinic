@@ -69,13 +69,13 @@ export function roomSeats(inRoom = []) {
   });
 }
 
-/** Minutes a patient has been waiting, from their issue/check-in time. */
-
+/** A wait is only known when an actual arrival timestamp exists. */
 export function waitedMinutes(appointment, now = new Date()) {
-  if (!appointment?.scheduled_on) return 0;
-  const [h, m] = String(appointment.scheduled_at || '00:00').split(':').map(Number);
-  const at = new Date(`${appointment.scheduled_on}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`);
-  return Math.max(0, Math.round((now - at) / 60000));
+  if (!appointment?.checked_in_at) return null;
+  const start = new Date(appointment.checked_in_at).getTime();
+  const end = appointment.called_at ? new Date(appointment.called_at).getTime() : now.getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  return Math.round((end - start) / 60000);
 }
 
 export function humanWait(mins) {
@@ -95,7 +95,7 @@ export function humanWait(mins) {
 
 export function queueBoard({ appointments = [], patients = [], doctors = [], iso = today(), doctorId = 'all', now = new Date() }) {
   const nameOf = (id) => patients.find((p) => p.id === id)?.full_name ?? 'Patient';
-  const day = appointments.filter((a) => a.scheduled_on === iso && a.status !== 'cancelled');
+  const day = appointments.filter((a) => a.scheduled_on === iso && a.status !== 'cancelled' && (doctorId === 'all' || a.doctor_id === doctorId));
   const list = doctors
     .filter((d) => d.role !== 'frontdesk')
     .filter((d) => doctorId === 'all' || d.id === doctorId)
@@ -122,7 +122,8 @@ export function queueBoard({ appointments = [], patients = [], doctors = [], iso
         roomFull: roomFullMessage(inRoom),
         seats: roomSeats(inRoom),
         next: called[0] ?? null,
-        waiting: [...called, ...booked],
+        waiting: called,
+        booked,
         done: done.length,
         completed: done.sort(byToken),
         missed,
@@ -161,21 +162,9 @@ export function queueState(appointment, doctor) {
   return { id: 'booked', label: 'Not arrived', tone: 'info' };
 }
 
-/** Average wait across tokens that were actually served today. */
-
+/** Average only confirmed arrival-to-call timestamps; old records lack these. */
 export function averageWait(consultations = [], appointments = [], iso = today()) {
-  const waits = consultations
-    .filter((c) => c.visited_on === iso)
-    .map((c) => {
-      const appt = appointments.find((a) => a.id === c.appointment_id);
-      if (!appt?.token_no || !appt.scheduled_at) return null;
-      const [h, m] = String(appt.scheduled_at).split(':').map(Number);
-      const arrived = new Date(`${iso}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`).getTime();
-      const seen = new Date(c.created_at ?? `${iso}T${appt.scheduled_at}:00`).getTime();
-      const mins = Math.round((seen - arrived) / 60000);
-      return mins >= 0 && mins < 300 ? mins : null;
-    })
-    .filter((v) => v != null);
-  if (!waits.length) return null;
-  return Math.round(waits.reduce((t, v) => t + v, 0) / waits.length);
+  const waits = appointments.filter((a) => a.scheduled_on === iso && a.token_no && a.checked_in_at && a.called_at)
+    .map((a) => waitedMinutes(a)).filter((v) => Number.isFinite(v));
+  return waits.length ? Math.round(waits.reduce((sum, v) => sum + v, 0) / waits.length) : null;
 }
