@@ -7,7 +7,7 @@ import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Kpi, Modal, Segmented } from '../components/ui.jsx';
 import TokenForm from '../components/TokenForm.jsx';
-import PatientForm from '../components/PatientForm.jsx';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
 import { invoiceForVisit } from '../lib/visit-flow.mjs';
@@ -26,7 +26,7 @@ export default function Queue() {
   const [doctorId, setDoctorId] = useState('all');
   const [date, setDate] = useState(today());
   const [tokenOpen, setTokenOpen] = useState(false);
-  const [patientOpen, setPatientOpen] = useState(false);
+  const { registerPatient } = useWorkspaceNavigation();
   const startConsultation = useStartConsultation();
   const canWriteConsults = can(store.role ?? 'owner', 'consultation:write');
   const [payFor, setPayFor] = useState(null);
@@ -135,7 +135,7 @@ export default function Queue() {
         </div>
         <div className="row wrap hero-actions" style={{ gap: 8 }}>
           <Button variant="subtle" icon={Volume2} onClick={() => setDisplayOpen(true)}>Display</Button>
-          <Button variant="subtle" icon={UserPlus} onClick={() => setPatientOpen(true)}>Register</Button>
+          <Button variant="subtle" icon={UserPlus} onClick={() => registerPatient({ flow: 'token', defaults: { doctor_id: doctorId !== 'all' ? doctorId : undefined } })}>Register</Button>
           <Button variant="primary" icon={Ticket} onClick={() => setTokenOpen(true)}>Issue token</Button>
         </div>
       </div>
@@ -396,13 +396,12 @@ export default function Queue() {
       </Card>
 
       <TokenForm open={tokenOpen} onClose={() => setTokenOpen(false)} defaults={{ doctor_id: doctorId !== 'all' ? doctorId : undefined }} />
-      <PatientForm open={patientOpen} onClose={() => setPatientOpen(false)} onCreated={() => { setPatientOpen(false); setTokenOpen(true); }} />
 
 
       <Modal open={Boolean(feeFor)} onClose={() => setFeeFor(null)} title="Raise the fee" sub={feeFor ? `${tokenLabel(feeFor.token_no)} · ${patientOf(feeFor.patient_id)?.full_name}` : ''}
         footer={<>
           <Button variant="ghost" onClick={() => setFeeFor(null)}>Later</Button>
-          <Button variant="primary" icon={CreditCard} onClick={() => { const id = feeFor.patient_id; setFeeFor(null); navigate(`/app/billing?new=1&patient=${id}`); }}>Create invoice</Button>
+          <Button variant="primary" icon={CreditCard} onClick={() => { const id = feeFor.patient_id; setFeeFor(null); navigate(`/app/billing/new?patient=${id}`); }}>Create invoice</Button>
         </>}>
         <p className="small muted">
           Opens the invoice with this patient pre-filled and the doctor’s consultation fee as the first line. Take cash, UPI, card or insurance on the same screen.

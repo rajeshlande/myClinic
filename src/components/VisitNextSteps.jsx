@@ -72,7 +72,7 @@ export default function VisitNextSteps({ open, onClose, visit = null, invoice = 
             <Button variant="primary" icon={CreditCard} onClick={() => setPayFor(invoice)}>Collect {formatMoney(balance)}</Button>
           ) : null}
           {primary === 'invoice' ? (
-            <Button variant="primary" icon={FileText} onClick={() => { onClose(); navigate(`/app/billing?new=1&patient=${visit.patient_id}`); }}>
+            <Button variant="primary" icon={FileText} onClick={() => { onClose(); navigate(`/app/billing/new?patient=${visit.patient_id}`); }}>
               Raise the invoice
             </Button>
           ) : null}

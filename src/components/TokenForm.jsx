@@ -12,7 +12,7 @@ import { ExistingTokenPanel } from './TokenAttendance.jsx';
 import { downloadSlip, printTokenSlip } from '../lib/token-slip-image.js';
 import { TokenIssuedPanel, TokenSlipPrintPortal } from './TokenSlip.jsx';
 import MessageSheet from './MessageSheet.jsx';
-import PatientForm from './PatientForm.jsx';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 
 /** Local HH:MM, passed into the pure attendance rules so they never read a clock. */
 function hhmm(now = new Date()) {
@@ -27,6 +27,7 @@ function hhmm(now = new Date()) {
 export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
   const store = useStore();
   const toast = useToast();
+  const { registerPatient } = useWorkspaceNavigation();
   const patientSearchId = useId();
   // A click can come from a board a few seconds old, or from a second desk: the
   // one-token-per-day decision is re-taken from the freshest store at click time.
@@ -35,12 +36,11 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
   const doctors = store.doctors.filter((d) => d.active !== false);
   const [patientId, setPatientId] = useState(defaults.patient_id ?? '');
   const [doctorId, setDoctorId] = useState(defaults.doctor_id ?? doctors[0]?.id ?? '');
-  const [kind, setKind] = useState('New consultation');
-  const [reason, setReason] = useState('');
+  const [kind, setKind] = useState(defaults.kind ?? 'New consultation');
+  const [reason, setReason] = useState(defaults.reason ?? '');
   const [query, setQuery] = useState('');
-  const [priority, setPriority] = useState('normal');
+  const [priority, setPriority] = useState(defaults.priority ?? 'normal');
   const [saving, setSaving] = useState(false);
-  const [registerOpen, setRegisterOpen] = useState(false);
   const [issued, setIssued] = useState(null);
   const [msgOpen, setMsgOpen] = useState(false);
 
@@ -224,7 +224,7 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
                         </span>
                       </button>
                     ))}
-                    <button type="button" className="list-item" onClick={() => setRegisterOpen(true)}>
+                    <button type="button" className="list-item" onClick={() => registerPatient({ flow: 'token', defaults: { doctor_id: doctorId, kind, reason, priority } })}>
                       <span className="kpi-icon" style={{ width: 30, height: 30 }}><UserPlus size={14} /></span>
                       <span className="li-main">
                         <span className="li-title">Register a new patient</span>
@@ -293,11 +293,6 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
         slip={issuedModel}
       />
 
-      <PatientForm
-        open={registerOpen}
-        onClose={() => setRegisterOpen(false)}
-        onCreated={(p) => { setRegisterOpen(false); setPatientId(p.id); }}
-      />
     </>
   );
 }

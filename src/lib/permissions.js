@@ -107,6 +107,8 @@ export function can(role, capability) {
  * permitted screen rather than shown an empty page.
  */
 export const ROUTE_CAPABILITY = {
+  '/app/patients/new': 'patient:write',
+  '/app/billing/new': 'invoice:create',
   '/app/consultations': 'consultation:read',
   '/app/consultations/new': 'consultation:write',
   '/app/follow-ups': 'consultation:read',

@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useStore } from '../lib/store.jsx';
-import { useToast, Button, Field, Input, Select, Textarea, Modal } from './ui.jsx';
+import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
+import { ArrowLeft } from 'lucide-react';
+import { useToast, Button, Field, Input, Select, Textarea } from './ui.jsx';
 import { BLOOD_GROUPS, CHRONIC_TAGS, GENDERS, ageLabel, patientCode, validatePatient } from '../lib/logic.mjs';
 
 const blank = {
@@ -9,12 +11,14 @@ const blank = {
   wa_opt_in: true, wa_opt_out_at: null,
 };
 
-export default function PatientForm({ open, onClose, patient, onCreated }) {
+export default function PatientForm({ onClose, patient, onCreated }) {
   const store = useStore();
   const toast = useToast();
   const [draft, setDraft] = useState(() => ({ ...blank, ...(patient ?? {}) }));
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const allowLeave = useWorkspaceGuard(draft, savingRef);
 
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target?.value ?? e }));
   const toggleTag = (tag) => setDraft((d) => ({ ...d, tags: d.tags.includes(tag) ? d.tags.filter((t) => t !== tag) : [...d.tags, tag] }));
@@ -26,10 +30,12 @@ export default function PatientForm({ open, onClose, patient, onCreated }) {
   }, [store.patients, patient]);
 
   async function submit(e) {
-    e.preventDefault();
+    e?.preventDefault();
+    if (savingRef.current) return;
     const found = validatePatient(draft);
     setErrors(found);
     if (Object.keys(found).length) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const payload = {
@@ -64,23 +70,23 @@ export default function PatientForm({ open, onClose, patient, onCreated }) {
         saved = await store.create('patients', payload);
         toast.success(`${payload.full_name} registered as ${payload.code}.`);
       }
+      allowLeave();
       onCreated?.(saved);
-      onClose();
     } catch (err) {
       toast.error(err.message ?? 'Could not save the patient.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   return (
-    <Modal
-      open={open} onClose={onClose} title={patient ? 'Edit patient' : 'Register a patient'} sub={`Patient ID ${nextCode} · created automatically`}
-      footer={<>
-        <Button variant="ghost" onClick={onClose} type="button">Cancel</Button>
-        <Button variant="primary" onClick={submit} loading={saving} type="button">{patient ? 'Save changes' : 'Register patient'}</Button>
-      </>}
-    >
+    <div className="page consultation-workspace">
+      <header className="consultation-workspace-head">
+        <Button variant="ghost" icon={ArrowLeft} onClick={onClose} type="button">Back</Button>
+        <div><h1>{patient ? 'Edit patient' : 'Register a patient'}</h1><p className="small muted">Patient ID {nextCode} · created automatically</p></div>
+      </header>
+      <div className="consultation-workspace-body card pad stack">
       <form className="stack" onSubmit={submit} noValidate>
         <div className="form-grid">
           <Field label="Full name *" error={errors.full_name} className="span-2">
@@ -156,6 +162,11 @@ export default function PatientForm({ open, onClose, patient, onCreated }) {
           Only your clinic’s staff can view this record. Nothing is shared with third parties, and the record is never deleted automatically.
         </p>
       </form>
-    </Modal>
+      </div>
+      <div className="consultation-workspace-actions">
+        <Button variant="ghost" onClick={onClose} disabled={saving} type="button">Cancel</Button>
+        <Button variant="primary" onClick={submit} loading={saving} type="button">{patient ? 'Save changes' : 'Register patient'}</Button>
+      </div>
+    </div>
   );
 }

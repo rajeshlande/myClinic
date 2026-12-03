@@ -8,10 +8,9 @@ import { can } from '../lib/permissions.js';
 import {
   useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Modal, Tabs, Progress,
 } from '../components/ui.jsx';
-import PatientForm from '../components/PatientForm.jsx';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import AppointmentForm from '../components/AppointmentForm.jsx';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
-import InvoiceForm from '../components/InvoiceForm.jsx';
 import CollectPayment from '../components/CollectPayment.jsx';
 import {
   ageLabel, formatDate, formatMoney, formatTime, invoiceBalance, invoiceStatus,
@@ -24,10 +23,9 @@ export default function PatientDetail() {
   const toast = useToast();
   const navigate = useNavigate();
   const [tab, setTab] = useState('overview');
-  const [editOpen, setEditOpen] = useState(false);
+  const { editPatient, newInvoice } = useWorkspaceNavigation();
   const [apptOpen, setApptOpen] = useState(false);
   const startConsultation = useStartConsultation();
-  const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [payFor, setPayFor] = useState(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -85,7 +83,7 @@ export default function PatientDetail() {
         <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => navigate('/app/patients')}>Patients</Button>
         <span className="spacer" />
         <Button size="sm" variant="ghost" icon={Printer} onClick={() => window.print()}>Print chart</Button>
-        <Button size="sm" variant="subtle" icon={Pencil} onClick={() => setEditOpen(true)}>Edit</Button>
+        <Button size="sm" variant="subtle" icon={Pencil} onClick={() => editPatient(patient.id)}>Edit</Button>
         {canWriteConsults ? (
           <Button size="sm" variant="primary" icon={Stethoscope} onClick={() => startConsultation({ patient, appointment: upcoming[0] ?? null })}>New consultation</Button>
         ) : null}
@@ -119,7 +117,7 @@ export default function PatientDetail() {
               <Button size="sm" variant="subtle" icon={CalendarPlus} className="block" onClick={() => setApptOpen(true)}>Book appointment</Button>
             </div>
             {canCreateInvoice ? (
-              <Button size="sm" variant="subtle" icon={CreditCard} className="block" onClick={() => setInvoiceOpen(true)}>Raise invoice</Button>
+              <Button size="sm" variant="subtle" icon={CreditCard} className="block" onClick={() => newInvoice(patient.id)}>Raise invoice</Button>
             ) : null}
             {canReadInvoices
               ? (dues
@@ -176,7 +174,7 @@ export default function PatientDetail() {
               ) : null}
             </>
           ) : canCreateInvoice ? (
-            <Button size="sm" variant="primary" icon={CreditCard} onClick={() => setInvoiceOpen(true)}>Raise invoice</Button>
+            <Button size="sm" variant="primary" icon={CreditCard} onClick={() => newInvoice(patient.id)}>Raise invoice</Button>
           ) : null}
         </div>
       ) : null}
@@ -293,7 +291,7 @@ export default function PatientDetail() {
                   <p className="tiny faint" style={{ marginTop: 6 }}>{lifetime ? Math.round(((lifetime - dues) / lifetime) * 100) : 100}% of lifetime billing collected</p>
                 </div>
                 {canCreateInvoice ? (
-                  <Button size="sm" variant="subtle" className="block" icon={CreditCard} style={{ marginTop: 10 }} onClick={() => setInvoiceOpen(true)}>Raise an invoice</Button>
+                  <Button size="sm" variant="subtle" className="block" icon={CreditCard} style={{ marginTop: 10 }} onClick={() => newInvoice(patient.id)}>Raise an invoice</Button>
                 ) : null}
               </div>
             </Card>
@@ -325,7 +323,7 @@ export default function PatientDetail() {
                     <Button size="sm" variant="subtle" icon={Printer} onClick={() => navigate(`/prescription/${visit.id}`)}>Prescription</Button>
                     {invoiceForVisit(visit)
                       ? <Button size="sm" variant="ghost" icon={Receipt} onClick={() => navigate(`/invoice/${invoiceForVisit(visit).id}`)}>Invoice</Button>
-                      : <Button size="sm" variant="ghost" icon={CreditCard} onClick={() => setInvoiceOpen(true)}>Bill this visit</Button>}
+                      : <Button size="sm" variant="ghost" icon={CreditCard} onClick={() => newInvoice(patient.id)}>Bill this visit</Button>}
                   </div>
                 )} />
               <div className="card-body stack" style={{ gap: 10, paddingTop: 12 }}>
@@ -379,7 +377,7 @@ export default function PatientDetail() {
       {activeTab === 'billing' ? (
         <Card>
           <CardHead title="Invoices" sub={`${formatMoney(dues)} outstanding across ${invoices.filter((i) => invoiceBalance(i) > 0).length} invoice(s)`} icon={CreditCard}
-            action={<Button size="sm" variant="primary" icon={CreditCard} onClick={() => setInvoiceOpen(true)}>New invoice</Button>} />
+            action={<Button size="sm" variant="primary" icon={CreditCard} onClick={() => newInvoice(patient.id)}>New invoice</Button>} />
           <div className="card-body" style={{ paddingTop: 10 }}>
             {invoices.length ? invoices.map((inv) => {
               const meta = invoiceStatus(inv);
@@ -401,7 +399,7 @@ export default function PatientDetail() {
                   </div>
                 </div>
               );
-            }) : <EmptyState icon={CreditCard} title="No invoices yet" description="Raise the first invoice for this patient." action={<Button size="sm" variant="primary" onClick={() => setInvoiceOpen(true)}>Raise invoice</Button>} />}
+            }) : <EmptyState icon={CreditCard} title="No invoices yet" description="Raise the first invoice for this patient." action={<Button size="sm" variant="primary" onClick={() => newInvoice(patient.id)}>Raise invoice</Button>} />}
           </div>
         </Card>
       ) : null}
@@ -425,10 +423,8 @@ export default function PatientDetail() {
         </Card>
       ) : null}
 
-      <PatientForm open={editOpen} onClose={() => setEditOpen(false)} patient={patient} />
       <AppointmentForm open={apptOpen} onClose={() => setApptOpen(false)} defaults={{ patient_id: patient.id }} />
 
-      <InvoiceForm open={invoiceOpen} onClose={() => setInvoiceOpen(false)} patient={patient} />
       <CollectPayment
         invoice={payFor}
         open={Boolean(payFor)}

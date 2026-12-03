@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { CalendarClock, UserPlus, AlertTriangle, Check, ChevronLeft, ChevronRight, Sparkles, Sun, Sunrise, Sunset, Clock } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useToast, Button, Field, IconButton, Input, Select, Textarea, Modal, Avatar, Badge } from './ui.jsx';
 import {
   APPOINTMENT_TYPES, addDays, formatMoney, formatSlotRange, relativeDay, today, validateAppointment,
@@ -8,9 +9,10 @@ import {
 import { availableSlots, detectClashes, explainConflict, groupSlots, suggestNext } from '../lib/schedule.mjs';
 import { doctorSessions } from '../lib/hours.mjs';
 
-export default function AppointmentForm({ open, onClose, appointment, defaults = {}, onCreated, onRegisterPatient }) {
+export default function AppointmentForm({ open, onClose, appointment, defaults = {}, onCreated }) {
   const store = useStore();
   const toast = useToast();
+  const { registerPatient } = useWorkspaceNavigation();
   const patientSearchId = useId();
   const patientErrorId = `${patientSearchId}-error`;
   const doctors = store.doctors.filter((d) => d.active !== false);
@@ -151,7 +153,7 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
                   </button>
                 ))}
                 {!matches.length ? (
-                  <button type="button" className="list-item" onClick={onRegisterPatient}>
+                  <button type="button" className="list-item" onClick={() => registerPatient({ flow: 'appointment', defaults: draft, appointmentId: appointment?.id ?? null })}>
                     <span className="kpi-icon" style={{ width: 30, height: 30 }}><UserPlus size={14} /></span>
                     <span className="li-main"><span className="li-title">Register a new patient</span><span className="li-sub">No match for “{query}”</span></span>
                   </button>

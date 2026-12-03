@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react';
-import { Plus, Trash2, Receipt } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Plus, Trash2, Receipt } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import { useToast, Button, Field, Input, Select, Modal, Avatar, Badge, IconButton } from './ui.jsx';
+import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
+import { useToast, Button, Field, Input, Select, Avatar, Badge, IconButton } from './ui.jsx';
 import {
   DEFAULT_SERVICES, PAYMENT_METHODS, computeInvoice, formatMoney, invoiceNumber, moneyToPaise,
   paiseToInput, today,
 } from '../lib/logic.mjs';
 
-export default function InvoiceForm({ open, onClose, invoice, patient: presetPatient, appointment, onCreated }) {
+export default function InvoiceForm({ onClose, invoice, patient: presetPatient, appointment, onCreated }) {
   const store = useStore();
   const toast = useToast();
   const catalogue = [...DEFAULT_SERVICES, ...(store.serviceCatalogue ?? [])];
@@ -27,6 +28,8 @@ export default function InvoiceForm({ open, onClose, invoice, patient: presetPat
     return [{ service_id: 'svc-consult', name: 'Consultation', category: 'Consultation', qty: 1, rate: paiseToInput(fee), discount: '0', tax_rate: 0 }];
   });
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const allowLeave = useWorkspaceGuard({ patientId, doctorId, issuedOn, method, notes, payNow, partial, discount, lines }, savingRef);
 
   const patient = store.patients.find((p) => p.id === patientId);
   const nextNumber = invoice?.number ?? invoiceNumber(store.invoices.length + 1, issuedOn);
@@ -64,8 +67,11 @@ export default function InvoiceForm({ open, onClose, invoice, patient: presetPat
   }
 
   async function submit() {
-    if (!patientId) { toast.error('Choose a patient for this invoice.'); return; }
+    if (savingRef.current) return;
+    if (!patientId || !patient) { toast.error('Choose an available patient for this invoice.'); return; }
     if (!totals.total) { toast.error('Add at least one charge.'); return; }
+    if (invoice && totals.total < Number(invoice.paid_paise || 0)) { toast.error('The invoice total cannot be less than payments already recorded.'); return; }
+    savingRef.current = true;
     setSaving(true);
     try {
       const payload = {
@@ -79,39 +85,40 @@ export default function InvoiceForm({ open, onClose, invoice, patient: presetPat
         discount_paise: totals.billDiscount,
         tax_paise: totals.tax,
         total_paise: totals.total,
-        paid_paise: Math.min(paidAmount, totals.total),
+        paid_paise: invoice ? Number(invoice.paid_paise || 0) : Math.min(paidAmount, totals.total),
         method,
-        status: paidAmount >= totals.total ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid',
+        status: (invoice ? Number(invoice.paid_paise || 0) : paidAmount) >= totals.total ? 'paid' : (invoice ? Number(invoice.paid_paise || 0) : paidAmount) > 0 ? 'partial' : 'unpaid',
         notes: notes.trim(),
       };
       let saved;
       if (invoice) {
-        await store.update('invoices', invoice.id, payload);
-        saved = { ...invoice, ...payload };
+        // Never write the payment amount during an edit: payments are recorded by
+        // Collect payment, and may have changed while this screen was open.
+        const { paid_paise: _paid, ...editPayload } = payload;
+        await store.update('invoices', invoice.id, editPayload);
+        saved = { ...invoice, ...editPayload };
         toast.success('Invoice updated.');
       } else {
         saved = await store.create('invoices', payload);
         toast.success(`Invoice ${payload.number} saved.`);
       }
+      allowLeave();
       onCreated?.(saved);
-      onClose();
     } catch (e) {
       toast.error(e.message ?? 'Could not save the invoice.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   return (
-    <Modal
-      open={open} onClose={onClose} wide
-      title={invoice ? `Edit ${invoice.number}` : 'New invoice'}
-      sub={`${nextNumber} · GST ${store.clinic?.gst_enabled ? 'enabled' : 'off'} · all amounts in INR`}
-      footer={<>
-        <Button variant="ghost" onClick={onClose} type="button">Cancel</Button>
-        <Button variant="primary" onClick={submit} loading={saving} type="button" icon={Receipt}>{invoice ? 'Save invoice' : `Save · ${formatMoney(totals.total)}`}</Button>
-      </>}
-    >
+    <div className="page consultation-workspace">
+      <header className="consultation-workspace-head">
+        <Button variant="ghost" icon={ArrowLeft} onClick={onClose} type="button">Back</Button>
+        <div><h1>{invoice ? `Edit ${invoice.number}` : 'New invoice'}</h1><p className="small muted">{nextNumber} · GST {store.clinic?.gst_enabled ? 'enabled' : 'off'} · all amounts in INR</p></div>
+      </header>
+      <div className="consultation-workspace-body card pad stack">
       <div className="stack">
         <div className="form-grid">
           <Field label="Patient *">
@@ -122,7 +129,7 @@ export default function InvoiceForm({ open, onClose, invoice, patient: presetPat
                 {!presetPatient ? <Button size="sm" variant="ghost" onClick={() => setPatientId('')}>Change</Button> : null}
               </div>
             ) : (
-              <Select value={patientId} onChange={(e) => setPatientId(e.target.value)}>
+              <Select aria-label="Patient" value={patientId} onChange={(e) => setPatientId(e.target.value)}>
                 <option value="">Select a patient…</option>
                 {store.patients.map((p) => <option key={p.id} value={p.id}>{p.full_name} — {p.code}</option>)}
               </Select>
@@ -192,7 +199,7 @@ export default function InvoiceForm({ open, onClose, invoice, patient: presetPat
               <span className="strong mono" style={{ fontSize: '1.1rem' }}>{formatMoney(totals.total)}</span>
             </div>
           </div>
-          <div className="row wrap" style={{ marginTop: 12, gap: 10 }}>
+          {invoice ? <p className="small muted">Previously recorded payment: {formatMoney(Number(invoice.paid_paise || 0))}. Use Collect payment to record additional payments.</p> : <div className="row wrap" style={{ marginTop: 12, gap: 10 }}>
             <label className="check"><input type="checkbox" checked={payNow} onChange={(e) => setPayNow(e.target.checked)} /> Record a payment now</label>
             {payNow ? (
               <div className="row" style={{ gap: 6, flex: 1, minWidth: 180 }}>
@@ -201,9 +208,14 @@ export default function InvoiceForm({ open, onClose, invoice, patient: presetPat
                 <Badge tone={paidAmount >= totals.total ? 'success' : 'warn'}>{paidAmount >= totals.total ? 'Paid in full' : `Part payment · balance ${formatMoney(Math.max(0, totals.total - paidAmount))}`}</Badge>
               </div>
             ) : <Badge tone="danger">Unpaid · added to dues</Badge>}
-          </div>
+          </div>}
         </div>
       </div>
-    </Modal>
+      </div>
+      <div className="consultation-workspace-actions">
+        <Button variant="ghost" onClick={onClose} disabled={saving} type="button">Cancel</Button>
+        <Button variant="primary" onClick={submit} loading={saving} type="button" icon={Receipt}>{invoice ? 'Save invoice' : `Save · ${formatMoney(totals.total)}`}</Button>
+      </div>
+    </div>
   );
 }

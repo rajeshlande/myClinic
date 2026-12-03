@@ -70,3 +70,29 @@ then completes the appointment and optionally creates an invoice as separate
 operations. A failure after the first operation can leave a partially completed
 visit; reconcile the chart and invoice before retrying. This change does not
 make those pre-existing operations atomic.
+
+## Patient and invoice workspaces
+
+Patient registration/editing and invoice creation/editing now use dedicated
+routes instead of modal forms. Patient registration started from a token or
+appointment continues that flow with the new patient selected; the prior
+in-progress token/appointment values are carried in navigation state. Patient
+and invoice editors warn before discarding unsaved changes and disallow branch
+switching and sign-out until the user leaves. Missing patient/invoice links and
+void-invoice editing fail closed. Doctors cannot open invoice editors.
+
+Invoice editing does not write the recorded payment amount, and rejects a total
+below the payment amount visible in the editor. Further payments are collected
+separately. This is not an atomic concurrent-payment guarantee: a payment on
+another device while an invoice is being edited needs live-system concurrency
+validation and reconciliation, especially for status and totals.
+
+Fictional demo-only Chromium checks exercised registration, patient editing,
+invoice creation and editing, payment preservation, below-paid validation,
+unsaved navigation, token and appointment continuation, invalid IDs, and
+owner/doctor/front-desk routes. Scoped axe checks passed on the new forms at
+390px. The existing Chromium consultation suite also passed. Run the optional
+browser smoke with `MYCLINIC_PLAYWRIGHT=/absolute/path/to/playwright/index.mjs
+MYCLINIC_QA_URL=http://localhost:4173 node scripts/qa/record-workspaces.mjs`;
+it must be an unconfigured local demo server, never a real clinic. These are not
+live Supabase, clinician, real-device or screen-reader validation.

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
-  ArrowLeft, CheckCircle2, Download, HandCoins, MessageSquare, Printer, ShieldCheck, Wallet,
+  ArrowLeft, CheckCircle2, Download, HandCoins, MessageSquare, Printer, ShieldCheck, Wallet, Pencil,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
+import { can } from '../lib/permissions.js';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useToast, Badge, Button, Card, EmptyState } from '../components/ui.jsx';
 import {
   PAYMENT_METHODS, amountInWords, downloadFile, formatDate, formatMoney, invoiceBalance, invoiceStatus, toCSV,
@@ -35,6 +37,7 @@ export default function InvoiceView() {
   const { id } = useParams();
   const store = useStore();
   const navigate = useNavigate();
+  const { editInvoice } = useWorkspaceNavigation();
   const toast = useToast();
   const [collectOpen, setCollectOpen] = useState(false);
   const [msgOpen, setMsgOpen] = useState(false);
@@ -84,6 +87,7 @@ export default function InvoiceView() {
         <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => navigate('/app/billing')}>Billing</Button>
         <span className="spacer" />
         <Badge tone={meta.tone}>{meta.label}</Badge>
+        {can(store.role ?? 'owner', 'invoice:create') && invoice.status !== 'void' ? <Button size="sm" variant="ghost" icon={Pencil} onClick={() => editInvoice(invoice.id)}>Edit invoice</Button> : null}
         <Button size="sm" variant="ghost" icon={MessageSquare} onClick={() => setMsgOpen(true)}>WhatsApp</Button>
         <Button size="sm" variant="subtle" icon={Download} onClick={exportCsv}>CSV</Button>
         <Button size="sm" variant="primary" icon={Printer} onClick={printSheet}>Print / PDF</Button>

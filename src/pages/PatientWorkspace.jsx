@@ -1,0 +1,27 @@
+import { useLocation, useNavigate, useParams } from 'react-router';
+import { ArrowLeft, Users } from 'lucide-react';
+import { useStore } from '../lib/store.jsx';
+import { workspaceReturnTo } from '../lib/workspace-navigation.js';
+import { Button, Card, EmptyState } from '../components/ui.jsx';
+import PatientForm from '../components/PatientForm.jsx';
+
+export default function PatientWorkspace() {
+  const { id } = useParams();
+  return <PatientWorkspaceContent key={id ?? 'new'} id={id} />;
+}
+function PatientWorkspaceContent({ id }) {
+  const store = useStore();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const patient = id ? store.patients.find((p) => p.id === id) : null;
+  const returnTo = workspaceReturnTo(location.state?.returnTo);
+  const continuation = location.state?.continuation;
+  const back = (saved = null) => {
+    if (!id && continuation && ['token', 'appointment'].includes(continuation.flow)) {
+      navigate(returnTo, { replace: true, state: { resumePatientFlow: { ...continuation, patientId: saved?.id ?? null } } });
+    } else if (!id && saved?.id) navigate(`/app/patients/${encodeURIComponent(saved.id)}`, { replace: true });
+    else navigate(returnTo, { replace: true });
+  };
+  if (id && !patient) return <div className="page"><Card><div className="card-body"><EmptyState icon={Users} title="Patient could not be opened" description="The patient is unavailable." action={<Button icon={ArrowLeft} onClick={() => back()}>Go back</Button>} /></div></Card></div>;
+  return <PatientForm patient={patient} onClose={() => back()} onCreated={back} />;
+}

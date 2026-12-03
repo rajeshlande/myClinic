@@ -7,7 +7,7 @@ import { useStore } from '../lib/store.jsx';
 import {
   useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Field, IconButton, Input, SearchInput, Select, Tabs,
 } from '../components/ui.jsx';
-import PatientForm from '../components/PatientForm.jsx';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import AppointmentForm from '../components/AppointmentForm.jsx';
 import {
   ageLabel, appointmentVisitsSince, downloadFile, formatDate, formatMoney, lastAppointmentVisit, lastVisit, outstandingByPatient, patientSearch, toCSV, today, visitFrequency,
@@ -22,7 +22,7 @@ export default function Patients() {
   const store = useStore();
   const toast = useToast();
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   // The register grows; a phone should not have to render all of it.
   const pageSize = () => (typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches ? 12 : 200);
   const [shown, setShown] = useState(pageSize);
@@ -36,19 +36,12 @@ export default function Patients() {
   const [fromDate, setFromDate] = useState(isoDay(params.get('from')));
   const [toDate, setToDate] = useState(isoDay(params.get('to')));
   const [preset, setPreset] = useState('');
-  const [formOpen, setFormOpen] = useState(params.get('new') === '1');
-  const [editing, setEditing] = useState(null);
+  const { registerPatient } = useWorkspaceNavigation();
   const [apptFor, setApptFor] = useState(null);
 
-  // React Router reuses the component between ?new=1 navigations, so key the
-  // effect on the parameter rather than running once on mount.
   useEffect(() => {
-    if (params.get('new') === '1') {
-      setFormOpen(true);
-      params.delete('new');
-      setParams(params, { replace: true });
-    }
-  }, [params, setParams]);
+    if (params.get('new') === '1') navigate('/app/patients/new', { replace: true, state: { returnTo: '/app/patients' } });
+  }, [params, navigate]);
 
   // The register is the front desk's screen, and the front desk may not read
   // consultation rows (schema 10) — so "last visit"/"visits" fall back to
@@ -126,7 +119,7 @@ export default function Patients() {
           <div className="sub">{store.patients.length} registered · searchable by name, phone or patient ID</div>
         </div>
         <Button variant="subtle" icon={Download} onClick={exportCsv}>Export</Button>
-        <Button variant="primary" icon={Plus} onClick={() => { setEditing(null); setFormOpen(true); }}>Register patient</Button>
+        <Button variant="primary" icon={Plus} onClick={() => registerPatient()}>Register patient</Button>
       </div>
       <div className="row wrap page-titlebar" style={{ gap: 10 }}>
         <div style={{ flex: 1, minWidth: 220 }}><SearchInput value={query} onChange={setQuery} placeholder="Search name, phone, patient ID or condition" /></div>
@@ -223,7 +216,7 @@ export default function Patients() {
               );
             }) : (
               <EmptyState icon={UserRound} title="No patients match" description="Try a different search, tab or date range — or register the patient now."
-                action={<Button size="sm" variant="primary" icon={Plus} onClick={() => setFormOpen(true)}>Register patient</Button>} />
+                action={<Button size="sm" variant="primary" icon={Plus} onClick={() => registerPatient()}>Register patient</Button>} />
             )}
             {rows.length > shown ? (
               <div className="list-more">
@@ -235,7 +228,6 @@ export default function Patients() {
         </Card>
       </div>
 
-      <PatientForm open={formOpen} onClose={() => setFormOpen(false)} patient={editing} onCreated={(p) => { if (!editing) navigate(`/app/patients/${p.id}`); }} />
       <AppointmentForm open={Boolean(apptFor)} onClose={() => setApptFor(null)} defaults={apptFor ?? {}} />
     </div>
   );

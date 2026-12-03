@@ -154,7 +154,7 @@ export default function DayClose() {
       size="sm" variant="subtle" icon={ArrowRight}
       onClick={() => {
         if (item.invoice_id) navigate(`/invoice/${item.invoice_id}`);
-        else navigate(`/app/billing?new=1&patient=${item.patient_id}`);
+        else navigate(`/app/billing/new?patient=${item.patient_id}`);
       }}
     >
       {item.action === 'collect' ? 'Collect' : 'Bill'}

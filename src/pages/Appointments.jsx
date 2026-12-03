@@ -11,7 +11,6 @@ import {
 } from '../components/ui.jsx';
 import AppointmentForm from '../components/AppointmentForm.jsx';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
-import PatientForm from '../components/PatientForm.jsx';
 import { DayBoard, WeekGrid } from '../components/DayBoard.jsx';
 import MessageSheet from '../components/MessageSheet.jsx';
 import { appointmentMessage } from '../lib/messages.mjs';
@@ -34,7 +33,6 @@ export default function Appointments() {
   const [query, setQuery] = useState('');
   const [formOpen, setFormOpen] = useState(params.get('new') === '1');
   const [editing, setEditing] = useState(null);
-  const [patientOpen, setPatientOpen] = useState(false);
   const startConsultation = useStartConsultation();
   const canWriteConsults = can(store.role ?? 'owner', 'consultation:write');
   const [cancelFor, setCancelFor] = useState(null);
@@ -314,9 +312,7 @@ export default function Appointments() {
         appointment={editing?.id ? editing : undefined}
         defaults={editing && !editing.id ? editing : {}}
         onCreated={(a) => { if (a?.scheduled_on) setDate(a.scheduled_on); }}
-        onRegisterPatient={() => { setFormOpen(false); setPatientOpen(true); }}
       />
-      <PatientForm open={patientOpen} onClose={() => setPatientOpen(false)} onCreated={(p) => { setEditing({ patient_id: p.id, scheduled_on: date }); setFormOpen(true); }} />
 
 
       <MessageSheet

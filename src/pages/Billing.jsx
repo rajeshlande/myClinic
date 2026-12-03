@@ -6,7 +6,7 @@ import {
 import { useStore } from '../lib/store.jsx';
 import { useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Kpi, SearchInput, Select, Tabs } from '../components/ui.jsx';
 import CollectPayment from '../components/CollectPayment.jsx';
-import InvoiceForm from '../components/InvoiceForm.jsx';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import {
   PAYMENT_METHODS, currentMonth, downloadFile, formatDate, formatMoney, invoiceBalance, invoiceStatus,
   monthLabel, sumBy, toCSV, today,
@@ -16,27 +16,22 @@ export default function Billing() {
   const store = useStore();
   const toast = useToast();
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const [tab, setTab] = useState('all');
   const [query, setQuery] = useState('');
   const [method, setMethod] = useState('all');
-  const [formOpen, setFormOpen] = useState(params.get('new') === '1');
-  const [editing, setEditing] = useState(null);
+  const { newInvoice, editInvoice } = useWorkspaceNavigation();
   const [payFor, setPayFor] = useState(null);
   // Long lists are paged: 80 invoice rows is a 10,000px column on a phone.
   const pageSize = () => (typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches ? 12 : 80);
   const [shown, setShown] = useState(pageSize);
-  const presetPatient = store.patients.find((p) => p.id === params.get('patient')) ?? null;
 
-  // React Router reuses the component when only the query string changes, so this
-  // must react to the parameter instead of running once on mount.
   useEffect(() => {
     if (params.get('new') === '1') {
-      setFormOpen(true);
-      params.delete('new');
-      setParams(params, { replace: true });
+      const patient = params.get('patient');
+      navigate(`/app/billing/new${patient ? `?patient=${encodeURIComponent(patient)}` : ''}`, { replace: true, state: { returnTo: '/app/billing' } });
     }
-  }, [params, setParams]);
+  }, [params, navigate]);
 
   const patientOf = (id) => store.patients.find((p) => p.id === id);
   const doctorOf = (id) => store.doctors.find((d) => d.id === id);
@@ -93,7 +88,7 @@ export default function Billing() {
           <div className="sub">{monthLabel(month)} · {store.branchScopeLabel ?? 'Main branch'} · {store.invoices.length} invoices in this view</div>
         </div>
         <Button variant="subtle" icon={Download} onClick={exportCsv}>Export</Button>
-        <Button variant="primary" icon={Plus} onClick={() => { setEditing(null); setFormOpen(true); }}>New invoice</Button>
+        <Button variant="primary" icon={Plus} onClick={() => newInvoice()}>New invoice</Button>
       </div>
       <div className="grid kpis kpi-compactable">
         <Kpi label="Collected today" value={formatMoney(collectedToday)} icon={IndianRupee} meta={`${monthLabel(month)} · ${formatMoney(collected, { compact: true })}`} accent />
@@ -144,13 +139,14 @@ export default function Billing() {
                   <button className="icon-btn plain sm invoice-open" aria-label="Open invoice" onClick={() => navigate(`/invoice/${inv.id}`)}><ChevronRight size={15} /></button>
                 </span>
                 <div className="invoice-actions no-print">
+                  {inv.status !== 'void' ? <Button size="sm" variant="ghost" onClick={() => editInvoice(inv.id)}>Edit</Button> : null}
                   {invoiceBalance(inv) > 0 ? <Button size="sm" variant="subtle" icon={HandCoins} onClick={() => setPayFor(inv)}>Collect</Button> : null}
                 </div>
               </div>
             );
           }) : (
             <EmptyState icon={FileText} title="No invoices here" description="Raise an invoice from a consultation or directly from this screen."
-              action={<Button size="sm" variant="primary" icon={Plus} onClick={() => setFormOpen(true)}>New invoice</Button>} />
+              action={<Button size="sm" variant="primary" icon={Plus} onClick={() => newInvoice()}>New invoice</Button>} />
           )}
           {rows.length > shown ? (
             <div className="list-more">
@@ -161,18 +157,6 @@ export default function Billing() {
         </div>
       </Card>
 
-      <InvoiceForm
-        open={formOpen}
-        invoice={editing}
-        patient={presetPatient}
-        onClose={() => { setFormOpen(false); if (params.get('patient')) { params.delete('patient'); params.delete('new'); setParams(params, { replace: true }); } }}
-        onCreated={(created) => {
-          // A brand-new invoice opens as a document: QR, totals and the collect
-          // button are all there, which is where the conversation continues.
-          if (created?.id && !editing) navigate(`/invoice/${created.id}`);
-          setEditing(null);
-        }}
-      />
       <CollectPayment
         invoice={payFor}
         open={Boolean(payFor)}

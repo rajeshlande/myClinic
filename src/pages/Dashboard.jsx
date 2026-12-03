@@ -11,7 +11,7 @@ import { useToast, Badge, Button, Card, CardHead, Kpi, EmptyState, Avatar } from
 import { TrendChart, BarList, Donut, WeekStrip, Columns } from '../components/Charts.jsx';
 import AppointmentForm from '../components/AppointmentForm.jsx';
 import TokenForm from '../components/TokenForm.jsx';
-import PatientForm from '../components/PatientForm.jsx';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import {
   addDays, appointmentsForDate, categoryRevenue, currentMonth, formatMoney, formatTime, followUpDue, monthTotals, monthLabel, revenueSeries, relativeDay, statusMeta, today, doctorPerformance, footfallSeries, outstandingByPatient, shiftMonth, formatDate, queueBoard, tokenLabel, humanWait, averageWait,
@@ -22,7 +22,7 @@ export default function Dashboard() {
   const toast = useToast();
   const navigate = useNavigate();
   const [apptOpen, setApptOpen] = useState(false);
-  const [patientOpen, setPatientOpen] = useState(false);
+  const { registerPatient } = useWorkspaceNavigation();
   const startConsultation = useStartConsultation();
   const [tokenOpen, setTokenOpen] = useState(false);
   const t = today();
@@ -108,7 +108,7 @@ export default function Dashboard() {
           </div>
         </div>
         <div className="row wrap hero-actions" style={{ gap: 8 }}>
-          <Button variant="subtle" icon={UserPlus} onClick={() => setPatientOpen(true)}>Register patient</Button>
+          <Button variant="subtle" icon={UserPlus} onClick={() => registerPatient()}>Register patient</Button>
           <Button variant="subtle" icon={CalendarPlus} onClick={() => setApptOpen(true)}>Book appointment</Button>
           <Button variant="primary" icon={Ticket} onClick={() => setTokenOpen(true)}>Issue token</Button>
         </div>
@@ -314,17 +314,16 @@ export default function Dashboard() {
             <p className="tiny muted" style={{ marginBottom: 10 }}>Walk-in at the desk? Register and book in one flow.</p>
             <div className="stack" style={{ gap: 7 }}>
               <Button size="sm" variant="primary" icon={Ticket} className="block" onClick={() => setTokenOpen(true)}>Issue token</Button>
-              <Button size="sm" variant="subtle" icon={UserPlus} className="block" onClick={() => setPatientOpen(true)}>New patient</Button>
+              <Button size="sm" variant="subtle" icon={UserPlus} className="block" onClick={() => registerPatient()}>New patient</Button>
               <Button size="sm" variant="subtle" icon={CalendarPlus} className="block" onClick={() => setApptOpen(true)}>Book appointment</Button>
-              {canSeeMoney ? <Button size="sm" variant="ghost" icon={CreditCard} className="block" onClick={() => navigate('/app/billing?new=1')}>Raise invoice</Button> : null}
+              {canSeeMoney ? <Button size="sm" variant="ghost" icon={CreditCard} className="block" onClick={() => navigate('/app/billing/new')}>Raise invoice</Button> : null}
             </div>
           </Card>
         </div>
       </div>
 
       <TokenForm open={tokenOpen} onClose={() => setTokenOpen(false)} />
-      <AppointmentForm open={apptOpen} onClose={() => setApptOpen(false)} onRegisterPatient={() => { setApptOpen(false); setPatientOpen(true); }} />
-      <PatientForm open={patientOpen} onClose={() => setPatientOpen(false)} onCreated={(p) => { setPatientOpen(false); setApptOpen(true); navigate(`/app/patients/${p.id}`); }} />
+      <AppointmentForm open={apptOpen} onClose={() => setApptOpen(false)} />
 
     </div>
   );

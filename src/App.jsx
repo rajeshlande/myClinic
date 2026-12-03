@@ -20,6 +20,8 @@ import Patients from './pages/Patients.jsx';
 import PatientDetail from './pages/PatientDetail.jsx';
 import Consultations from './pages/Consultations.jsx';
 import ConsultationWorkspace from './pages/ConsultationWorkspace.jsx';
+import PatientWorkspace from './pages/PatientWorkspace.jsx';
+import InvoiceWorkspace from './pages/InvoiceWorkspace.jsx';
 import Billing from './pages/Billing.jsx';
 import FollowUps from './pages/FollowUps.jsx';
 import DayClose from './pages/DayClose.jsx';
@@ -120,9 +122,13 @@ function ClinicApp() {
           <Route path="queue" element={<Queue />} />
           <Route path="appointments" element={<Appointments />} />
           <Route path="patients" element={<Patients />} />
+          <Route path="patients/new" element={<RequireCapability capability="patient:write"><PatientWorkspace /></RequireCapability>} />
+          <Route path="patients/:id/edit" element={<RequireCapability capability="patient:write"><PatientWorkspace /></RequireCapability>} />
           <Route path="patients/:id" element={<PatientDetail />} />
           <Route path="consultations" element={<RequireCapability capability="consultation:read"><Consultations /></RequireCapability>} />
           <Route path="consultations/new" element={<RequireCapability capability="consultation:write"><ConsultationWorkspace /></RequireCapability>} />
+          <Route path="billing/new" element={<RequireCapability capability="invoice:create"><InvoiceWorkspace /></RequireCapability>} />
+          <Route path="billing/:id/edit" element={<RequireCapability capability="invoice:create"><InvoiceWorkspace /></RequireCapability>} />
           <Route path="billing" element={<RequireCapability capability="invoice:read"><Billing /></RequireCapability>} />
           <Route path="day-close" element={<RequireCapability capability="day:close"><DayClose /></RequireCapability>} />
           <Route path="follow-ups" element={<RequireCapability capability="consultation:read"><FollowUps /></RequireCapability>} />

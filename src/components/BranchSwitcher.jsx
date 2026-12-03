@@ -16,7 +16,7 @@ export default function BranchSwitcher({ compact = false, locked = false } = {})
   const label = store.branchScopeLabel ?? 'Main branch';
   const canSwitch = Boolean(store.canSwitchBranches && options.length);
   const value = store.branchScope ?? options[0]?.id ?? '';
-  const note = locked ? 'Return from the consultation to change branch view.' : store.branchScope === ALL_BRANCH_SCOPE
+  const note = locked ? 'Return from the editor to change branch view.' : store.branchScope === ALL_BRANCH_SCOPE
     ? `Viewing ${label}. New entries go to ${store.activeBranchLabel ?? 'the active branch'}.`
     : `Branch: ${label}`;
 
