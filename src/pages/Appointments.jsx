@@ -279,7 +279,7 @@ export default function Appointments() {
                         </>
                       ) : null}
                       {canWriteConsults && appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Start</Button> : null}
-                      {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Resume</Button> : null}
+                      {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Write notes</Button> : null}
                       {appt.status === 'completed' ? <Button size="sm" variant="subtle" onClick={() => navigate(`/app/patients/${appt.patient_id}`)}>Chart</Button> : null}
                       {['cancelled', 'no-show'].includes(appt.status) ? <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => undoStatus(appt)}>Undo</Button> : null}
                       <IconButton icon={MessageSquare} label="Send the appointment on WhatsApp" size={15} onClick={() => setMsgFor({

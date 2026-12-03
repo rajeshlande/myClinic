@@ -19,3 +19,11 @@ This branch is an **interim mitigation**, not the requested finished system and 
 5. Apply the migration to an isolated Supabase project. Test RLS, branch/role isolation, simultaneous requests, rollback, response loss, reconnects, multiple tabs and devices, and backup/restore with synthetic data. Obtain clinical and finance acceptance before rollout.
 
 No scratch Supabase project, credentials or database runtime were available for this iteration. Local tests and the demo build do not validate live database behavior, security, concurrency or operational recovery.
+
+## Consultations screen follow-up
+
+The consultation screen now reports billing and follow-up errors, validates nested vital inputs, uses inclusive local-day date filters and opens the Follow-ups screen for its overdue-plus-upcoming count. “Write notes” replaces the misleading “Resume” action; unsaved consultation notes are not persisted as drafts.
+
+In demo mode, a consultation or appointment association is used to find existing non-void invoices before billing; a standalone legacy visit or an unsupported/unknown appointment type requires manual billing review instead of a guessed invoice. This is a **demo safeguard**, not a database uniqueness guarantee. Legacy invoices without a reliable association cannot be identified automatically. Live billing remains blocked and requires the server-side work above.
+
+The vital input bounds implement the existing temperature, pulse and SpO₂ checks, with broad numeric sanity checks for other vitals. They are not validated clinical reference ranges and may prevent entry of a genuine critical value. A clinician must approve an age-appropriate validation and override policy before clinical use; the current screen is not suitable for patient care.

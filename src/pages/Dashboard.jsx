@@ -186,7 +186,7 @@ export default function Dashboard() {
                         <div className="appt-actions no-print">
                           {appt.status === 'booked' ? <Button size="sm" variant="subtle" icon={LogIn} onClick={() => setStatus(appt, 'checked-in', 'checked in')}>Check in</Button> : null}
                           {canWriteConsults && appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Start</Button> : null}
-                          {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Resume</Button> : null}
+                          {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Write notes</Button> : null}
                         </div>
                       </div>
                     );

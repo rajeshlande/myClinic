@@ -68,13 +68,13 @@ for (const source of ['dashboard', 'queue', 'appointments', 'consultations', 'pa
     await page.getByRole('button', { name: 'New consultation', exact: true }).click();
   } else {
     await page.goto(`${base.origin}/#/app/${source}`, { waitUntil: 'networkidle' });
-    if (source === 'dashboard') await page.locator('.appt').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Resume', exact: true }).click();
+    if (source === 'dashboard') await page.locator('.appt').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
     if (source === 'queue') await page.getByRole('button', { name: 'Consult T-77' }).click();
     if (source === 'appointments') {
       await page.getByRole('tab', { name: 'List', exact: true }).click();
-      await page.locator('.appt-list-row').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Resume', exact: true }).click();
+      await page.locator('.appt-list-row').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
     }
-    if (source === 'consultations') await page.locator('.waiting-queue .appt').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Resume', exact: true }).click();
+    if (source === 'consultations') await page.locator('.waiting-queue .appt').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
   }
   await assertWorkspace(page);
   await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -209,7 +209,7 @@ for (const source of ['dashboard', 'queue', 'appointments', 'consultations', 'pa
 {
   const { context, page, errors } = await makePage(fixture());
   await page.goto(`${base.origin}/#/app/consultations`, { waitUntil: 'networkidle' });
-  await page.locator('.waiting-queue .appt').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Resume', exact: true }).click();
+  await page.locator('.waiting-queue .appt').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
   await assertWorkspace(page);
   await page.getByLabel('Presenting complaint *').fill('Fictional saved and billed note');
   await page.getByRole('button', { name: /Save & bill/ }).click();
@@ -250,9 +250,9 @@ for (const role of ['frontdesk', 'doctor']) {
     assert.equal(await page.locator('.consultation-workspace').count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Consult T-77' }).count(), 0);
     await page.goto(`${base.origin}/#/app/dashboard`, { waitUntil: 'networkidle' });
-    assert.equal(await page.getByRole('button', { name: 'Resume', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Write notes', exact: true }).count(), 0);
     await page.goto(`${base.origin}/#/app/appointments`, { waitUntil: 'networkidle' });
-    assert.equal(await page.getByRole('button', { name: 'Resume', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Write notes', exact: true }).count(), 0);
     await page.goto(`${base.origin}/#/app/patients/qa-patient-2`, { waitUntil: 'networkidle' });
     assert.equal(await page.getByRole('button', { name: 'New consultation', exact: true }).count(), 0);
   } else {

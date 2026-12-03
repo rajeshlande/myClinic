@@ -1,0 +1,106 @@
+// Synthetic, isolated browser regression; never run this against a live clinic.
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { addDays, today } from '../../src/lib/dates.mjs';
+const moduleName = process.env.MYCLINIC_PLAYWRIGHT ? pathToFileURL(path.resolve(process.env.MYCLINIC_PLAYWRIGHT)).href : 'playwright';
+const { chromium } = await import(moduleName);
+const base = new URL(process.env.MYCLINIC_QA_URL || 'http://localhost:5173');
+if (base.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) throw new Error('Use an unconfigured demo server on loopback only.');
+const browser = await chromium.launch();
+const initial = await browser.newPage();
+await initial.goto(`${base.origin}/#/app/consultations`, {waitUntil:'networkidle'});
+const seed = await initial.evaluate(() => JSON.parse(localStorage.getItem('myclinic.demo.v1')));
+assert.equal(seed?.mode, 'demo');
+await initial.close();
+const day=today(), patient=seed.patients[0], doctor=seed.staff.find(s=>s.role!=='frontdesk');
+const appt={...seed.appointments[0],id:'qa-findings-appt',patient_id:patient.id,doctor_id:doctor.id,scheduled_on:day,status:'completed',kind:'New consultation'};
+const visit={...seed.consultations[0],id:'qa-findings-visit',patient_id:patient.id,doctor_id:doctor.id,appointment_id:appt.id,visited_on:day,complaint:'Synthetic billing test',follow_up_on:day,follow_up_done:false};
+function fixture(){const s=structuredClone(seed);s.appointments.unshift(appt);s.consultations.unshift(visit, {...visit,id:'qa-future',appointment_id:null,visited_on:addDays(day,10),complaint:'Synthetic future visit'});s.invoices=s.invoices.filter(i=>i.appointment_id!==appt.id);return s;}
+async function open(s){
+  const context=await browser.newContext();
+  await context.addInitScript(x=>{ if (!localStorage.getItem('myclinic.demo.v1')) localStorage.setItem('myclinic.demo.v1',JSON.stringify(x)); },s);
+  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(`${base.origin}/#/app/consultations`,{waitUntil:'networkidle'});
+  return {context,page,errors};
+}
+const state=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('myclinic.demo.v1')));
+{
+  const {context,page,errors}=await open(fixture());
+  await page.getByRole('tab',{name:'Today',exact:true}).click();
+  await page.getByPlaceholder('Search by patient, complaint or diagnosis').fill('Synthetic future visit');
+  assert.equal(await page.getByText('Synthetic future visit',{exact:false}).count(),0);
+  await page.getByRole('tab',{name:'7 days',exact:true}).click();
+  assert.equal(await page.getByText('Synthetic future visit',{exact:false}).count(),0);
+  await page.getByPlaceholder('Search by patient, complaint or diagnosis').fill('');
+  await page.getByRole('button',{name:/overdue or due within 7 days/}).click();
+  await page.waitForURL('**/#/app/follow-ups');
+  await page.getByText('Due soon',{exact:true}).waitFor();
+  assert.deepEqual(errors,[]);await context.close();
+  console.log('Local date bounds and follow-up navigation PASS');
+}
+{
+  const {context,page,errors}=await open(fixture());
+  await page.getByPlaceholder('Search by patient, complaint or diagnosis').fill('Synthetic billing test');
+  await page.locator('.consult-list .list-item').getByRole('button',{name:'Bill',exact:true}).click();
+  await page.waitForURL('**/#/invoice/**');
+  let s=await state(page);let invoices=s.invoices.filter(i=>i.appointment_id===appt.id);
+  assert.equal(invoices.length,1);assert.equal(invoices[0].consultation_id,visit.id);
+  assert.equal(invoices[0].total_paise,doctor.fee_paise ?? s.clinic.consultation_fee_paise ?? 50000);
+  await page.goto(`${base.origin}/#/app/consultations`,{waitUntil:'networkidle'});
+  await page.getByPlaceholder('Search by patient, complaint or diagnosis').fill('Synthetic billing test');
+  await page.locator('.consult-list .list-item').getByRole('button',{name:'View invoice'}).click();
+  await page.waitForURL('**/#/invoice/**');s=await state(page);
+  assert.equal(s.invoices.filter(i=>i.appointment_id===appt.id).length,1);
+  assert.deepEqual(errors,[]);await context.close();
+  console.log('Visit-kind fee and existing-invoice check PASS');
+}
+{
+  const s=fixture();s.subscription={...s.subscription,status:'read_only'};
+  const {context,page,errors}=await open(s);
+  await page.getByPlaceholder('Search by patient, complaint or diagnosis').fill('Synthetic billing test');
+  await page.locator('.consult-list .list-item').getByRole('button',{name:'Bill',exact:true}).click();
+  await page.getByText(/subscription is read-only, so this change was not saved/i).waitFor();
+  assert.equal((await state(page)).invoices.filter(i=>i.appointment_id===appt.id).length,0);
+  await page.locator('.consult-list .list-item').getByRole('button',{name:'F/U done'}).click();
+  await page.getByText(/subscription is read-only, so this change was not saved/i).first().waitFor();
+  assert.equal((await state(page)).consultations.find(v=>v.id===visit.id).follow_up_done,false);
+  assert.deepEqual(errors,[]);await context.close();
+  console.log('Billing errors surfaced without JavaScript exception PASS');
+}
+{
+  const s=fixture();
+  s.consultations.unshift({...visit,id:'qa-standalone',appointment_id:null,complaint:'Synthetic standalone visit'});
+  const {context,page,errors}=await open(s);
+  await page.getByPlaceholder('Search by patient, complaint or diagnosis').fill('Synthetic standalone visit');
+  const before=(await state(page)).invoices.length;
+  await page.locator('.consult-list .list-item').getByRole('button',{name:'Bill',exact:true}).click();
+  await page.getByText(/needs a manual billing review/i).waitFor();
+  assert.equal((await state(page)).invoices.length,before);
+  assert.deepEqual(errors,[]);await context.close();
+  console.log('Unlinked legacy visit is not automatically billed PASS');
+}
+{
+  const {context,page,errors}=await open(fixture());
+  await page.getByRole('button',{name:'New consultation',exact:true}).first().click();
+  await page.getByLabel('Patient *').selectOption({index:1});
+  await page.getByLabel('Presenting complaint *').fill('Synthetic vital validation');
+  await page.getByPlaceholder('e.g. 98.6').fill('200');
+  await page.getByPlaceholder('e.g. 78').fill('999');
+  await page.getByPlaceholder('e.g. 98',{exact:true}).fill('999');
+  await page.getByRole('button',{name:'Save notes',exact:true}).click();
+  assert.ok(await page.getByText('Temperature must be between 90 and 110 °F.').isVisible());
+  assert.ok(await page.getByText('Pulse must be between 30 and 220 bpm.').isVisible());
+  assert.ok(await page.getByText('SpO₂ must be between 50 and 100%.').isVisible());
+  assert.equal((await state(page)).consultations.filter(v=>v.complaint==='Synthetic vital validation').length,0);
+  assert.ok(await page.getByText(/Notes are not saved as a draft/).isVisible());
+  await page.getByPlaceholder('e.g. 98.6').fill('98.6');
+  await page.getByPlaceholder('e.g. 78').fill('78');
+  await page.getByPlaceholder('e.g. 98',{exact:true}).fill('98');
+  await page.getByRole('button',{name:'Save notes',exact:true}).click();
+  await page.getByRole('dialog',{name:'Visit saved — what next?'}).waitFor();
+  assert.equal((await state(page)).consultations.filter(v=>v.complaint==='Synthetic vital validation').length,1);
+  assert.deepEqual(errors,[]);await context.close();
+  console.log('Nested vitals rejected, valid vitals saved and unsaved-note warning PASS');
+}
+await browser.close();

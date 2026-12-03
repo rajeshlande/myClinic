@@ -8,9 +8,10 @@ import {
   FORMULARY_VERSION, SCHEDULES, checkPrescriptionSafety, medicineToLine, recentMedicines, requiresAcknowledgement,
 } from '../lib/medicines.mjs';
 import { useStore } from '../lib/store.jsx';
+import { canAutoPriceConsultation, linkedConsultationInvoices } from '../lib/consultation-screen.mjs';
 import { can } from '../lib/permissions.js';
 import { useToast, Button, Field, Input, Select, Textarea, Badge, IconButton } from './ui.jsx';
-import { addDays, ageLabel, formatDate, formatMoney, nextRxNumber, today, validateConsultation } from '../lib/logic.mjs';
+import { addDays, ageLabel, formatDate, formatMoney, feeForVisit, invoiceNumber, nextRxNumber, today, validateConsultation } from '../lib/logic.mjs';
 import {
   FREQUENCIES, FREQUENCY_SHORTHAND, PATTERN_PRESETS, RELATIONS, RX_LANGUAGES,
   doseChoicesFor, dosePattern, durationInDays, formatDosePattern, frequencyForPattern,
@@ -161,6 +162,14 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
       toast.error(`Review ${blockers.length} safety alert${blockers.length === 1 ? '' : 's'} before saving.`);
       return;
     }
+    if (createInvoice && !canAutoPriceConsultation(appointment?.kind)) {
+      toast.error('Save notes without billing and review the visit type and any existing invoices before billing manually.');
+      return;
+    }
+    if (createInvoice && store.mode === 'demo' && appointment && linkedConsultationInvoices({ appointment_id: appointment.id, patient_id: activePatient.id }, store.invoices).length) {
+      toast.error('An invoice is already associated with this appointment. Save notes without billing and review the existing invoice.');
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     try {
@@ -203,13 +212,14 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
 
       let raised = null;
       if (createInvoice && canBill) {
-        const fee = appointment?.kind === 'Follow-up' ? (doctor?.follow_up_fee_paise ?? 25000) : (doctor?.fee_paise ?? 50000);
+        const fee = feeForVisit({ doctor, clinic: store.clinic, kind: appointment?.kind });
         const count = store.invoices.length + 1;
         raised = await store.create('invoices', {
-          number: `INV/2526/${String(count).padStart(4, '0')}`,
+          number: invoiceNumber(count, today()),
           patient_id: activePatient?.id,
           doctor_id: doctor?.id ?? null,
           appointment_id: appointment?.id ?? null,
+          ...(store.mode === 'demo' ? { consultation_id: saved.id } : {}),
           issued_on: today(),
           lines: [{ service_id: 'svc-consult', name: 'Consultation', category: 'Consultation', qty: 1, rate_paise: fee, discount: 0, tax_rate: 0, total: fee }],
           subtotal_paise: fee, discount_paise: 0, tax_paise: 0, total_paise: fee, paid_paise: 0,
@@ -231,7 +241,7 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
     }
   }
 
-  const fee = appointment?.kind === 'Follow-up' ? (doctor?.follow_up_fee_paise ?? 0) : (doctor?.fee_paise ?? 0);
+  const fee = feeForVisit({ doctor, clinic: store.clinic, kind: appointment?.kind });
 
   // Patient not explicitly chosen yet — show a selector instead of silently defaulting.
   const patientSelector = !patient ? (
@@ -276,6 +286,8 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
         </div>
       </header>
       <div className="consultation-workspace-body card pad stack">
+      <p className="small muted">Notes are not saved as a draft. Leaving this page or closing the browser discards unsaved notes.</p>
+      {canBill && !canAutoPriceConsultation(appointment?.kind) ? <p className="small muted">This visit needs manual billing review. Save notes without billing, then check the visit type and existing invoices.</p> : null}
       <div className="stack">
         {patientSelector}
 
@@ -388,13 +400,13 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
                 <span className="tiny faint">{VITAL_RANGE.pulse_bpm.label}</span>
               </div>
             </Field>
-            <Field label="BP sys">
+            <Field label="BP sys" error={errors.bp_systolic}>
               <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
                 <Input value={draft.vitals.bp_systolic} onChange={setVital('bp_systolic')} inputMode="numeric" placeholder="e.g. 120" />
                 <span className="tiny faint">{VITAL_RANGE.bp_systolic.label}</span>
               </div>
             </Field>
-            <Field label="BP dia">
+            <Field label="BP dia" error={errors.bp_diastolic}>
               <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
                 <Input value={draft.vitals.bp_diastolic} onChange={setVital('bp_diastolic')} inputMode="numeric" placeholder="e.g. 80" />
                 <span className="tiny faint">{VITAL_RANGE.bp_diastolic.label}</span>
@@ -406,7 +418,7 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
                 <span className="tiny faint">{VITAL_RANGE.spo2.label}</span>
               </div>
             </Field>
-            <Field label="Weight kg">
+            <Field label="Weight kg" error={errors.weight_kg}>
               <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
                 <Input value={draft.vitals.weight_kg} onChange={setVital('weight_kg')} inputMode="decimal" placeholder="e.g. 64" />
                 <span className="tiny faint">{VITAL_RANGE.weight_kg.label}</span>
@@ -694,7 +706,7 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
           <Save size={14} /> Save notes
         </Button>
         {canBill ? (
-          <Button variant="primary" onClick={() => submit(true)} loading={saving} disabled={!activePatient} type="button" icon={Plus}>Save &amp; bill {formatMoney(fee)}</Button>
+          <Button variant="primary" onClick={() => submit(true)} loading={saving} disabled={!activePatient || !canAutoPriceConsultation(appointment?.kind)} title={!canAutoPriceConsultation(appointment?.kind) ? 'Save notes and review billing manually when the visit type is unavailable or needs itemized pricing.' : undefined} type="button" icon={Plus}>Save &amp; bill {formatMoney(fee)}</Button>
         ) : null}
       </div>
     </div>

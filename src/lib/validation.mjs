@@ -30,9 +30,25 @@ export function validateAppointment(draft) {
 export function validateConsultation(draft) {
   const errors = {};
   if (!draft.complaint?.trim()) errors.complaint = 'Record the presenting complaint.';
-  if (draft.temperature_c != null && draft.temperature_c !== '' && (Number(draft.temperature_c) < 90 || Number(draft.temperature_c) > 110)) errors.temperature_c = 'Temperature looks out of range.';
-  if (draft.pulse_bpm && (Number(draft.pulse_bpm) < 30 || Number(draft.pulse_bpm) > 220)) errors.pulse_bpm = 'Pulse must be between 30 and 220 bpm.';
-  if (draft.spo2 && (Number(draft.spo2) < 50 || Number(draft.spo2) > 100)) errors.spo2 = 'SpO₂ must be 50–100%.';
+  // The consultation form nests vitals. Accept legacy flat inputs too, but never
+  // let malformed or non-finite values become NaN/null on serialization.
+  const vitals = draft.vitals ?? draft;
+  const ranges = {
+    temperature_c: [90, 110, 'Temperature must be between 90 and 110 °F.'],
+    pulse_bpm: [30, 220, 'Pulse must be between 30 and 220 bpm.'],
+    spo2: [50, 100, 'SpO₂ must be between 50 and 100%.'],
+    bp_systolic: [1, 400, 'Enter a systolic pressure between 1 and 400 mmHg.'],
+    bp_diastolic: [1, 400, 'Enter a diastolic pressure between 1 and 400 mmHg.'],
+    weight_kg: [0.1, 500, 'Enter a weight between 0.1 and 500 kg.'],
+    height_cm: [1, 300, 'Enter a height between 1 and 300 cm.'],
+  };
+  for (const [key, [min, max, message]] of Object.entries(ranges)) {
+    const value = vitals[key];
+    if (value == null || String(value).trim() === '') continue;
+    const text = String(value).trim();
+    const number = Number(text);
+    if (!/^\d+(?:\.\d+)?$/.test(text) || !Number.isFinite(number) || number < min || number > max) errors[key] = message;
+  }
   // Investigations are a short list, not a lab report: the database refuses more
   // than 1,000 characters, so the form says so before the save is attempted.
   if (typeof draft.investigations === 'string' && draft.investigations.trim().length > 1000) {

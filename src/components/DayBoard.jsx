@@ -108,7 +108,7 @@ function ScheduleSlot({ slot, doctor, iso, nowM, firstBooked, onNew, onEdit, onS
       <div className="schedule-actions no-print">
         {appt.status === 'booked' ? <Button size="sm" variant={appt.id === firstBooked ? 'primary' : 'subtle'} icon={LogIn} onClick={() => onStatus(appt, 'checked-in', 'Patient checked in.')}>Check in</Button> : null}
         {onConsult && appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => onConsult(appt)}>Start</Button> : null}
-        {onConsult && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => onConsult(appt)}>Resume</Button> : null}
+        {onConsult && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => onConsult(appt)}>Write notes</Button> : null}
         {onConsult && appt.status === 'completed' ? <Button size="sm" variant="subtle" onClick={() => onConsult(appt)}>Open note</Button> : null}
         <span className="spacer" />
         {onMessage ? <IconButton icon={MessageSquare} label="Send on WhatsApp" size={14} className="plain sm" onClick={() => onMessage(appt)} /> : null}
