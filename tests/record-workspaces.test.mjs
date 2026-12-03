@@ -30,9 +30,8 @@ test('invoice editing keeps recorded payments and refuses totals below them', ()
   assert.match(read('src/pages/InvoiceWorkspace.jsx'), /invoice\.status === 'void'/);
 });
 
-test('patient registration continues the token or appointment workflow', () => {
-  assert.match(read('src/components/TokenForm.jsx'), /flow: 'token'/);
-  assert.match(read('src/components/AppointmentForm.jsx'), /flow: 'appointment'.*appointmentId/);
-  assert.match(read('src/pages/PatientWorkspace.jsx'), /resumePatientFlow/);
-  assert.match(read('src/components/AppLayout.jsx'), /resumeFlow\.patientId/);
+test('patient registration continues the token or appointment workspace', () => {
+  assert.match(read('src/pages/TokenWorkspace.jsx'), /flow: 'token-workspace'/);
+  assert.match(read('src/pages/AppointmentWorkspace.jsx'), /flow: 'appointment-workspace'.*appointmentId/);
+  assert.match(read('src/pages/PatientWorkspace.jsx'), /continuation\.defaults/);
 });

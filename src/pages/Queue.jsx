@@ -6,7 +6,6 @@ import {
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Kpi, Modal, Segmented } from '../components/ui.jsx';
-import TokenForm from '../components/TokenForm.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
@@ -25,8 +24,7 @@ export default function Queue() {
   const navigate = useNavigate();
   const [doctorId, setDoctorId] = useState('all');
   const [date, setDate] = useState(today());
-  const [tokenOpen, setTokenOpen] = useState(false);
-  const { registerPatient } = useWorkspaceNavigation();
+  const { registerPatient, newToken } = useWorkspaceNavigation();
   const startConsultation = useStartConsultation();
   const canWriteConsults = can(store.role ?? 'owner', 'consultation:write');
   const [payFor, setPayFor] = useState(null);
@@ -135,8 +133,8 @@ export default function Queue() {
         </div>
         <div className="row wrap hero-actions" style={{ gap: 8 }}>
           <Button variant="subtle" icon={Volume2} onClick={() => setDisplayOpen(true)}>Display</Button>
-          <Button variant="subtle" icon={UserPlus} onClick={() => registerPatient({ flow: 'token', defaults: { doctor_id: doctorId !== 'all' ? doctorId : undefined } })}>Register</Button>
-          <Button variant="primary" icon={Ticket} onClick={() => setTokenOpen(true)}>Issue token</Button>
+          <Button variant="subtle" icon={UserPlus} onClick={() => registerPatient({ flow: 'token-workspace', defaults: { doctor_id: doctorId !== 'all' ? doctorId : undefined }, returnTo: '/app/queue' })}>Register</Button>
+          <Button variant="primary" icon={Ticket} onClick={() => newToken({ doctor_id: doctorId !== 'all' ? doctorId : undefined })}>Issue token</Button>
         </div>
       </div>
 
@@ -274,7 +272,7 @@ export default function Queue() {
                       onClick={() => callIn(row)}
                     >Call next</Button>
                   ) : null}
-                  <Button size="sm" variant="ghost" icon={Ticket} onClick={() => setTokenOpen(true)}>New token</Button>
+                  <Button size="sm" variant="ghost" icon={Ticket} onClick={() => newToken({ doctor_id: doctorId !== 'all' ? doctorId : undefined })}>New token</Button>
                 </div>
                 {row.next && !row.canCallNext ? <p className="tiny muted" role="status" style={{ marginTop: 6 }}>{row.roomFull}</p> : null}
               </div>
@@ -361,7 +359,7 @@ export default function Queue() {
               <EmptyState
                 icon={Ticket} title="No tokens for this doctor yet"
                 description="Issue the first token when a patient walks in — booked patients can also be given a number at the desk."
-                action={<Button size="sm" variant="primary" icon={Ticket} onClick={() => setTokenOpen(true)}>Issue token</Button>}
+                action={<Button size="sm" variant="primary" icon={Ticket} onClick={() => newToken({ doctor_id: doctorId !== 'all' ? doctorId : undefined })}>Issue token</Button>}
               />
             )}
           </div>
@@ -395,7 +393,6 @@ export default function Queue() {
         </div>
       </Card>
 
-      <TokenForm open={tokenOpen} onClose={() => setTokenOpen(false)} defaults={{ doctor_id: doctorId !== 'all' ? doctorId : undefined }} />
 
 
       <Modal open={Boolean(feeFor)} onClose={() => setFeeFor(null)} title="Raise the fee" sub={feeFor ? `${tokenLabel(feeFor.token_no)} · ${patientOf(feeFor.patient_id)?.full_name}` : ''}

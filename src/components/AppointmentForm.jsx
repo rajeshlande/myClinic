@@ -1,18 +1,17 @@
-import { useEffect, useId, useMemo, useState } from 'react';
-import { CalendarClock, UserPlus, AlertTriangle, Check, ChevronLeft, ChevronRight, Sparkles, Sun, Sunrise, Sunset, Clock } from 'lucide-react';
+import { useId, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, CalendarClock, UserPlus, AlertTriangle, Check, ChevronLeft, ChevronRight, Sparkles, Sun, Sunrise, Sunset, Clock } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
-import { useToast, Button, Field, IconButton, Input, Select, Textarea, Modal, Avatar, Badge } from './ui.jsx';
+import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
+import { useToast, Button, Field, IconButton, Input, Select, Textarea, Avatar, Badge } from './ui.jsx';
 import {
   APPOINTMENT_TYPES, addDays, formatMoney, formatSlotRange, relativeDay, today, validateAppointment,
 } from '../lib/logic.mjs';
 import { availableSlots, detectClashes, explainConflict, groupSlots, suggestNext } from '../lib/schedule.mjs';
 import { doctorSessions } from '../lib/hours.mjs';
 
-export default function AppointmentForm({ open, onClose, appointment, defaults = {}, onCreated }) {
+export default function AppointmentForm({ onClose, appointment, defaults = {}, onCreated, onRegister, baseline }) {
   const store = useStore();
   const toast = useToast();
-  const { registerPatient } = useWorkspaceNavigation();
   const patientSearchId = useId();
   const patientErrorId = `${patientSearchId}-error`;
   const doctors = store.doctors.filter((d) => d.active !== false);
@@ -24,24 +23,9 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
-
-  // Re-seed the whole draft every time the sheet opens. A click on an empty board
-  // slot, "New", a reschedule and "register patient then book" all arrive here —
-  // previously only the doctor and patient were carried over, so the slot the
-  // receptionist clicked was silently replaced by the 09:00 default.
-  useEffect(() => {
-    if (!open) return;
-    const seed = appointment?.id
-      ? { ...appointment }
-      : {
-          patient_id: '', doctor_id: doctors[0]?.id ?? '', scheduled_on: today(), scheduled_at: '09:00',
-          duration_minutes: store.clinic?.slot_minutes ?? 15, kind: 'New consultation',
-          source: 'walk-in', reason: '', notes: '', token_no: null, ...defaults,
-        };
-    setDraft((d) => ({ ...d, ...seed, doctor_id: seed.doctor_id || doctors[0]?.id || d.doctor_id }));
-    setErrors({});
-    setQuery('');
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const savingRef = useRef(false);
+  const initialDraft = useRef(baseline ?? draft);
+  const allowLeave = useWorkspaceGuard(draft, savingRef, { initialValue: initialDraft.current });
 
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target?.value ?? e }));
   const doctor = doctors.find((d) => d.id === draft.doctor_id);
@@ -76,6 +60,7 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
   const fee = draft.kind === 'Follow-up' ? (doctor?.follow_up_fee_paise ?? store.clinic?.follow_up_fee_paise) : (doctor?.fee_paise ?? store.clinic?.consultation_fee_paise);
 
   async function submit() {
+    if (savingRef.current) return;
     const found = validateAppointment(draft);
     const startM = Number(draft.scheduled_at.slice(0, 2)) * 60 + Number(draft.scheduled_at.slice(3, 5));
     const endM = startM + (Number(draft.duration_minutes) || 15);
@@ -84,8 +69,11 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
       found.scheduled_at = explainConflict(clashes[0]);
     }
     if (endM > closeM) found.scheduled_at = 'That visit runs past the doctor’s finishing time.';
+    if (draft.patient_id && !selectedPatient) found.patient_id = 'Choose an available patient.';
+    if (draft.doctor_id && !doctor) found.doctor_id = 'Choose an available doctor.';
     setErrors(found);
     if (Object.keys(found).length) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const payload = {
@@ -109,25 +97,23 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
         saved = await store.create('appointments', payload);
         toast.success(`Booked ${relativeDay(payload.scheduled_on)} at ${payload.scheduled_at}.`);
       }
+      allowLeave();
       onCreated?.(saved);
-      onClose();
     } catch (e) {
       toast.error(e.message ?? 'Could not save the appointment.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   return (
-    <Modal
-      open={open} onClose={onClose}
-      title={appointment ? 'Reschedule appointment' : 'New appointment'}
-      sub={`${doctor?.full_name ?? 'Doctor'} · ${formatMoney(fee ?? 0)} ${draft.kind === 'Follow-up' ? 'follow-up fee' : 'consultation fee'}`}
-      footer={<>
-        <Button variant="ghost" onClick={onClose} type="button">Cancel</Button>
-        <Button variant="primary" onClick={submit} loading={saving} type="button" icon={Check}>{appointment ? 'Save' : 'Confirm booking'}</Button>
-      </>}
-    >
+    <div className="page consultation-workspace">
+      <header className="consultation-workspace-head">
+        <Button variant="ghost" icon={ArrowLeft} onClick={onClose} type="button">Back</Button>
+        <div><h1>{appointment ? 'Reschedule appointment' : 'New appointment'}</h1><p className="small muted">{doctor?.full_name ?? 'Doctor'} · {formatMoney(fee ?? 0)} {draft.kind === 'Follow-up' ? 'follow-up fee' : 'consultation fee'}</p></div>
+      </header>
+      <div className="consultation-workspace-body card pad stack" inert={saving}>
       <div className="stack">
         <Field label="Patient *" htmlFor={selectedPatient ? undefined : patientSearchId} error={errors.patient_id} messageId={patientErrorId}>
           {selectedPatient ? (
@@ -153,7 +139,7 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
                   </button>
                 ))}
                 {!matches.length ? (
-                  <button type="button" className="list-item" onClick={() => registerPatient({ flow: 'appointment', defaults: draft, appointmentId: appointment?.id ?? null })}>
+                  <button type="button" className="list-item" onClick={() => { if (savingRef.current) return; allowLeave(); onRegister(draft, initialDraft.current); }}>
                     <span className="kpi-icon" style={{ width: 30, height: 30 }}><UserPlus size={14} /></span>
                     <span className="li-main"><span className="li-title">Register a new patient</span><span className="li-sub">No match for “{query}”</span></span>
                   </button>
@@ -281,7 +267,12 @@ export default function AppointmentForm({ open, onClose, appointment, defaults =
           </div>
         ) : null}
       </div>
-    </Modal>
+      </div>
+      <div className="consultation-workspace-actions">
+        <Button variant="ghost" onClick={onClose} disabled={saving} type="button">Cancel</Button>
+        <Button variant="primary" onClick={submit} loading={saving} type="button" icon={Check}>{appointment ? 'Save' : 'Confirm booking'}</Button>
+      </div>
+    </div>
   );
 }
 

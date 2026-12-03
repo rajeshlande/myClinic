@@ -22,6 +22,9 @@ import Consultations from './pages/Consultations.jsx';
 import ConsultationWorkspace from './pages/ConsultationWorkspace.jsx';
 import PatientWorkspace from './pages/PatientWorkspace.jsx';
 import InvoiceWorkspace from './pages/InvoiceWorkspace.jsx';
+import AppointmentWorkspace from './pages/AppointmentWorkspace.jsx';
+import TokenWorkspace from './pages/TokenWorkspace.jsx';
+import PatientHistory from './pages/PatientHistory.jsx';
 import Billing from './pages/Billing.jsx';
 import FollowUps from './pages/FollowUps.jsx';
 import DayClose from './pages/DayClose.jsx';
@@ -120,10 +123,14 @@ function ClinicApp() {
           <Route index element={<Navigate to="/app/dashboard" replace />} />
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="queue" element={<Queue />} />
+          <Route path="queue/issue" element={<RequireCapability capability="appointment:token"><TokenWorkspace /></RequireCapability>} />
           <Route path="appointments" element={<Appointments />} />
+          <Route path="appointments/new" element={<RequireCapability capability="appointment:write"><AppointmentWorkspace /></RequireCapability>} />
+          <Route path="appointments/:id/edit" element={<RequireCapability capability="appointment:write"><AppointmentWorkspace /></RequireCapability>} />
           <Route path="patients" element={<Patients />} />
           <Route path="patients/new" element={<RequireCapability capability="patient:write"><PatientWorkspace /></RequireCapability>} />
           <Route path="patients/:id/edit" element={<RequireCapability capability="patient:write"><PatientWorkspace /></RequireCapability>} />
+          <Route path="patients/:id/history" element={<RequireCapability capability="consultation:read"><PatientHistory /></RequireCapability>} />
           <Route path="patients/:id" element={<PatientDetail />} />
           <Route path="consultations" element={<RequireCapability capability="consultation:read"><Consultations /></RequireCapability>} />
           <Route path="consultations/new" element={<RequireCapability capability="consultation:write"><ConsultationWorkspace /></RequireCapability>} />

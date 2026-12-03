@@ -9,7 +9,6 @@ import {
   useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Modal, Tabs, Progress,
 } from '../components/ui.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
-import AppointmentForm from '../components/AppointmentForm.jsx';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
 import {
@@ -23,8 +22,7 @@ export default function PatientDetail() {
   const toast = useToast();
   const navigate = useNavigate();
   const [tab, setTab] = useState('overview');
-  const { editPatient, newInvoice } = useWorkspaceNavigation();
-  const [apptOpen, setApptOpen] = useState(false);
+  const { editPatient, newInvoice, newAppointment, patientHistory } = useWorkspaceNavigation();
   const startConsultation = useStartConsultation();
   const [payFor, setPayFor] = useState(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -114,7 +112,7 @@ export default function PatientDetail() {
           </div>
           <div className="stack" style={{ gap: 8, minWidth: 190 }}>
             <div className="row" style={{ gap: 8 }}>
-              <Button size="sm" variant="subtle" icon={CalendarPlus} className="block" onClick={() => setApptOpen(true)}>Book appointment</Button>
+              <Button size="sm" variant="subtle" icon={CalendarPlus} className="block" onClick={() => newAppointment({ patient_id: patient.id })}>Book appointment</Button>
             </div>
             {canCreateInvoice ? (
               <Button size="sm" variant="subtle" icon={CreditCard} className="block" onClick={() => newInvoice(patient.id)}>Raise invoice</Button>
@@ -205,7 +203,7 @@ export default function PatientDetail() {
       {activeTab === 'overview' ? (
         <div className="split">
           <Card>
-            <CardHead title={canReadConsults ? 'Clinical timeline' : 'Appointments & records'} sub="Most recent first" icon={Activity} />
+            <CardHead title={canReadConsults ? 'Clinical timeline' : 'Appointments & records'} sub="Most recent first" icon={Activity} action={canReadConsults ? <Button size="sm" variant="subtle" onClick={() => patientHistory(patient.id)}>Patient history</Button> : null} />
             <div className="card-body" style={{ paddingTop: 14 }}>
               {!canReadConsults ? (
                 <p className="small muted" style={{ margin: 0 }}>
@@ -407,7 +405,7 @@ export default function PatientDetail() {
       {activeTab === 'appointments' ? (
         <Card>
           <CardHead title="Appointment history" sub="Booked, completed and missed visits" icon={CalendarPlus}
-            action={<Button size="sm" variant="primary" icon={CalendarPlus} onClick={() => setApptOpen(true)}>Book</Button>} />
+            action={<Button size="sm" variant="primary" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: patient.id })}>Book</Button>} />
           <div className="card-body" style={{ paddingTop: 10 }}>
             {appts.length ? appts.map((a) => (
               <div key={a.id} className="list-item" style={{ cursor: 'default' }}>
@@ -423,7 +421,6 @@ export default function PatientDetail() {
         </Card>
       ) : null}
 
-      <AppointmentForm open={apptOpen} onClose={() => setApptOpen(false)} defaults={{ patient_id: patient.id }} />
 
       <CollectPayment
         invoice={payFor}

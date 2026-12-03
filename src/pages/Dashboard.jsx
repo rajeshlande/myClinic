@@ -9,8 +9,6 @@ import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { useToast, Badge, Button, Card, CardHead, Kpi, EmptyState, Avatar } from '../components/ui.jsx';
 import { TrendChart, BarList, Donut, WeekStrip, Columns } from '../components/Charts.jsx';
-import AppointmentForm from '../components/AppointmentForm.jsx';
-import TokenForm from '../components/TokenForm.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import {
@@ -21,10 +19,8 @@ export default function Dashboard() {
   const store = useStore();
   const toast = useToast();
   const navigate = useNavigate();
-  const [apptOpen, setApptOpen] = useState(false);
-  const { registerPatient } = useWorkspaceNavigation();
+  const { registerPatient, newAppointment, newToken } = useWorkspaceNavigation();
   const startConsultation = useStartConsultation();
-  const [tokenOpen, setTokenOpen] = useState(false);
   const t = today();
   const month = currentMonth();
 
@@ -109,8 +105,8 @@ export default function Dashboard() {
         </div>
         <div className="row wrap hero-actions" style={{ gap: 8 }}>
           <Button variant="subtle" icon={UserPlus} onClick={() => registerPatient()}>Register patient</Button>
-          <Button variant="subtle" icon={CalendarPlus} onClick={() => setApptOpen(true)}>Book appointment</Button>
-          <Button variant="primary" icon={Ticket} onClick={() => setTokenOpen(true)}>Issue token</Button>
+          <Button variant="subtle" icon={CalendarPlus} onClick={() => newAppointment()}>Book appointment</Button>
+          <Button variant="primary" icon={Ticket} onClick={() => newToken()}>Issue token</Button>
         </div>
       </div>
 
@@ -152,7 +148,7 @@ export default function Dashboard() {
           <div className="token-strip-actions row wrap" style={{ gap: 6, minWidth: 0 }}>
             <Badge tone="neutral">Avg wait {avgWait == null ? '—' : humanWait(avgWait)}</Badge>
             <Button size="sm" variant="subtle" icon={Volume2} onClick={() => navigate('/app/queue')}>Open queue</Button>
-            <Button size="sm" variant="primary" icon={Ticket} onClick={() => setTokenOpen(true)}>Issue token</Button>
+            <Button size="sm" variant="primary" icon={Ticket} onClick={() => newToken()}>Issue token</Button>
           </div>
         </div>
       </Card>
@@ -205,7 +201,7 @@ export default function Dashboard() {
                   ) : null}
                 </div>
               ) : (
-                <EmptyState icon={CalendarPlus} title="No appointments today" description="The day is empty. Book a patient or register a walk-in." action={<Button size="sm" variant="primary" icon={CalendarPlus} onClick={() => setApptOpen(true)}>Book appointment</Button>} />
+                <EmptyState icon={CalendarPlus} title="No appointments today" description="The day is empty. Book a patient or register a walk-in." action={<Button size="sm" variant="primary" icon={CalendarPlus} onClick={() => newAppointment()}>Book appointment</Button>} />
               )}
             </div>
           </Card>
@@ -313,17 +309,15 @@ export default function Dashboard() {
             </div>
             <p className="tiny muted" style={{ marginBottom: 10 }}>Walk-in at the desk? Register and book in one flow.</p>
             <div className="stack" style={{ gap: 7 }}>
-              <Button size="sm" variant="primary" icon={Ticket} className="block" onClick={() => setTokenOpen(true)}>Issue token</Button>
+              <Button size="sm" variant="primary" icon={Ticket} className="block" onClick={() => newToken()}>Issue token</Button>
               <Button size="sm" variant="subtle" icon={UserPlus} className="block" onClick={() => registerPatient()}>New patient</Button>
-              <Button size="sm" variant="subtle" icon={CalendarPlus} className="block" onClick={() => setApptOpen(true)}>Book appointment</Button>
+              <Button size="sm" variant="subtle" icon={CalendarPlus} className="block" onClick={() => newAppointment()}>Book appointment</Button>
               {canSeeMoney ? <Button size="sm" variant="ghost" icon={CreditCard} className="block" onClick={() => navigate('/app/billing/new')}>Raise invoice</Button> : null}
             </div>
           </Card>
         </div>
       </div>
 
-      <TokenForm open={tokenOpen} onClose={() => setTokenOpen(false)} />
-      <AppointmentForm open={apptOpen} onClose={() => setApptOpen(false)} />
 
     </div>
   );

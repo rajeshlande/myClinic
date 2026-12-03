@@ -6,7 +6,7 @@ import {
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { useToast, Badge, Button, Modal } from './ui.jsx';
-import AppointmentForm from './AppointmentForm.jsx';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import CollectPayment from './CollectPayment.jsx';
 import { formatDate, formatMoney, invoiceBalance, today } from '../lib/logic.mjs';
 import { followUpDateFor, visitFlowState, visitNextActions } from '../lib/visit-flow.mjs';
@@ -34,7 +34,7 @@ export default function VisitNextSteps({ open, onClose, visit = null, invoice = 
   const toast = useToast();
   const navigate = useNavigate();
   const [payFor, setPayFor] = useState(null);
-  const [bookOpen, setBookOpen] = useState(false);
+  const { newAppointment } = useWorkspaceNavigation();
 
   if (!open || !visit) return null;
 
@@ -63,7 +63,7 @@ export default function VisitNextSteps({ open, onClose, visit = null, invoice = 
         footer={<>
           <Button variant="ghost" onClick={onClose}>Done</Button>
           {has('book-followup') ? (
-            <Button variant="subtle" icon={CalendarPlus} onClick={() => setBookOpen(true)}>
+            <Button variant="subtle" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: visit.patient_id, doctor_id: visit.doctor_id ?? undefined, scheduled_on: followUpOn, kind: 'Follow-up', source: 'walk-in', reason: visit.diagnoses?.[0] ?? visit.complaint ?? 'Follow-up' }, `/app/patients/${encodeURIComponent(visit.patient_id)}`)}>
               {visit.follow_up_on ? `Follow-up ${formatDate(visit.follow_up_on)}` : 'Book follow-up'}
             </Button>
           ) : null}
@@ -140,19 +140,6 @@ export default function VisitNextSteps({ open, onClose, visit = null, invoice = 
         onDone={() => { setPayFor(null); toast.success('Payment recorded.'); }}
       />
 
-      <AppointmentForm
-        open={bookOpen}
-        onClose={() => setBookOpen(false)}
-        defaults={{
-          patient_id: visit.patient_id,
-          doctor_id: visit.doctor_id ?? undefined,
-          scheduled_on: followUpOn,
-          kind: 'Follow-up',
-          source: 'walk-in',
-          reason: visit.diagnoses?.[0] ?? visit.complaint ?? 'Follow-up',
-        }}
-        onCreated={() => { setBookOpen(false); onClose(); }}
-      />
     </>
   );
 }

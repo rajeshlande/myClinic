@@ -9,7 +9,7 @@ import { can } from '../lib/permissions.js';
 import {
   useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, IconButton, Kpi, Modal, Segmented,
 } from '../components/ui.jsx';
-import AppointmentForm from '../components/AppointmentForm.jsx';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import {
   addDays, daysBetween, followUpDue, formatDate, relativeDay, today,
 } from '../lib/logic.mjs';
@@ -22,7 +22,7 @@ export default function FollowUps() {
   const toast = useToast();
   const navigate = useNavigate();
   const [window_, setWindow] = useState('7');
-  const [bookFor, setBookFor] = useState(null);
+  const { newAppointment } = useWorkspaceNavigation();
   const [messageFor, setMessageFor] = useState(null);
   const [draftsShown, setDraftsShown] = useState(6);
 
@@ -165,7 +165,7 @@ export default function FollowUps() {
         <div className="row-actions no-print">
           {patient?.phone ? <a className="icon-btn plain sm" aria-label="Call patient" href={`tel:${patient.phone.replace(/\s/g, '')}`}><Phone size={14} /></a> : null}
           <Button size="sm" variant="ghost" icon={MessageSquare} onClick={() => setMessageFor({ consultation, patient })}>Remind</Button>
-          <Button size="sm" variant="subtle" icon={CalendarPlus} onClick={() => setBookFor({ patient_id: consultation.patient_id })}>Book</Button>
+          <Button size="sm" variant="subtle" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: consultation.patient_id })}>Book</Button>
           <Button size="sm" variant="ghost" icon={Check} onClick={() => markDone(consultation)}>Done</Button>
         </div>
       </div>
@@ -322,7 +322,7 @@ export default function FollowUps() {
                       <span className="li-title">{patient?.full_name ?? 'Patient'}</span>
                       <span className="li-sub">last seen {formatDate(c.visited_on, { withYear: false })} · {c.diagnoses?.[0] ?? 'visit'}</span>
                     </button>
-                    <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={() => setBookFor({ patient_id: c.patient_id })}>Book</Button>
+                    <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: c.patient_id })}>Book</Button>
                   </div>
                 );
               }) : <p className="small muted">Every patient has visited in the last two months.</p>}
@@ -342,7 +342,6 @@ export default function FollowUps() {
         </div>
       </div>
 
-      <AppointmentForm open={Boolean(bookFor)} onClose={() => setBookFor(null)} defaults={bookFor ?? {}} />
 
       <Modal
         open={Boolean(messageFor)} onClose={() => setMessageFor(null)}

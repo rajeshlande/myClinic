@@ -96,3 +96,30 @@ browser smoke with `MYCLINIC_PLAYWRIGHT=/absolute/path/to/playwright/index.mjs
 MYCLINIC_QA_URL=http://localhost:4173 node scripts/qa/record-workspaces.mjs`;
 it must be an unconfigured local demo server, never a real clinic. These are not
 live Supabase, clinician, real-device or screen-reader validation.
+
+## Appointment, token and patient-history workspaces
+
+New/rescheduled appointments and token issuing now use separate screens. Their
+existing patient, doctor and scheduling defaults are carried between entry
+points; registration from either editor returns to that editor with its draft
+and newly registered patient. Unsaved edits are guarded, including after that
+return, and branch switching and sign-out are disabled while editing. The token
+screen retains the existing duplicate-token checks, issued slip, print,
+download and WhatsApp actions. Post-consultation follow-up booking pre-fills
+the visit context and returns to the patient chart.
+
+The old consultations history overlay had no active opener. It has been removed;
+a new patient-history screen is linked from consultation rows and patient
+charts, and is protected by `consultation:read`. The consultation editor's
+inline history remains available without leaving an in-progress note.
+
+Fictional demo-mode Chromium browser checks covered appointment registration
+continuation, rejected discard, booking and rescheduling; token registration,
+issuing and next patient; history navigation; post-visit follow-up context;
+invalid IDs and doctor/front-desk route guards. Scoped axe and overflow checks
+passed for all three screens at 390px and 1440px. Run
+`MYCLINIC_PLAYWRIGHT=/absolute/path/to/playwright/index.mjs
+MYCLINIC_QA_URL=http://localhost:4173 node scripts/qa/visit-workspaces.mjs`
+against an unconfigured local demo server only. These checks do not establish
+live Supabase behavior, multi-device concurrent token/booking safety, real-device
+behavior, clinical review, or screen-reader usability.

@@ -9,7 +9,7 @@ import {
   useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, IconButton, Modal,
   SearchInput, Segmented, Select, Tabs,
 } from '../components/ui.jsx';
-import AppointmentForm from '../components/AppointmentForm.jsx';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import { DayBoard, WeekGrid } from '../components/DayBoard.jsx';
 import MessageSheet from '../components/MessageSheet.jsx';
@@ -24,27 +24,22 @@ export default function Appointments() {
   const store = useStore();
   const toast = useToast();
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const [date, setDate] = useState(params.get('date') || today());
   const [doctorId, setDoctorId] = useState('all');
   const [view, setView] = useState('day');
   const [msgFor, setMsgFor] = useState(null); // { patient, message }
   const [status, setStatus] = useState('all');
   const [query, setQuery] = useState('');
-  const [formOpen, setFormOpen] = useState(params.get('new') === '1');
-  const [editing, setEditing] = useState(null);
+  const { newAppointment, editAppointment } = useWorkspaceNavigation();
   const startConsultation = useStartConsultation();
   const canWriteConsults = can(store.role ?? 'owner', 'consultation:write');
   const [cancelFor, setCancelFor] = useState(null);
   const [lastCleared, setLastCleared] = useState(null);
 
   useEffect(() => {
-    if (params.get('new') === '1') {
-      setFormOpen(true);
-      params.delete('new');
-      setParams(params, { replace: true });
-    }
-  }, [params, setParams]);
+    if (params.get('new') === '1') navigate('/app/appointments/new', { replace: true, state: { returnTo: '/app/appointments', defaults: {} } });
+  }, [params, navigate]);
 
   const doctorsShown = useMemo(
     () => (doctorId === 'all' ? store.doctors.filter((d) => d.active !== false) : store.doctors.filter((d) => d.id === doctorId)),
@@ -107,8 +102,7 @@ export default function Appointments() {
   }
 
   const openNew = (slot, doctor) => {
-    setEditing({ scheduled_on: date, scheduled_at: slot ?? nextFree?.time ?? '09:00', doctor_id: doctor ?? nextFree?.doctor_id, duration_minutes: store.clinic?.slot_minutes ?? 15 });
-    setFormOpen(true);
+    newAppointment({ scheduled_on: date, scheduled_at: slot ?? nextFree?.time ?? '09:00', doctor_id: doctor ?? nextFree?.doctor_id, duration_minutes: store.clinic?.slot_minutes ?? 15 });
   };
 
   return (
@@ -227,7 +221,7 @@ export default function Appointments() {
           iso={date}
           duration={store.clinic?.slot_minutes ?? 15}
           onNew={openNew}
-          onEdit={(a) => { setEditing(a); setFormOpen(true); }}
+          onEdit={(a) => editAppointment(a.id)}
           onStatus={setApptStatus}
           onConsult={canWriteConsults ? (a) => startConsultation({ appointment: a }) : null}
           onCancel={(a) => setCancelFor(a)}
@@ -280,7 +274,7 @@ export default function Appointments() {
                       {appt.status === 'booked' ? (
                         <>
                           <Button size="sm" variant="subtle" icon={LogIn} onClick={() => setApptStatus(appt, 'checked-in', 'Patient checked in.')}>Check in</Button>
-                          <IconButton icon={Pencil} label="Reschedule" size={15} onClick={() => { setEditing(appt); setFormOpen(true); }} />
+                          <IconButton icon={Pencil} label="Reschedule" size={15} onClick={() => editAppointment(appt.id)} />
                           <IconButton icon={UserX} label="No-show" size={15} onClick={() => setApptStatus(appt, 'no-show', 'Marked as a no-show.')} />
                         </>
                       ) : null}
@@ -306,13 +300,6 @@ export default function Appointments() {
       ) : null}
 
       {/* ── dialogs ────────────────────────────────────────────────── */}
-      <AppointmentForm
-        open={formOpen}
-        onClose={() => { setFormOpen(false); setEditing(null); }}
-        appointment={editing?.id ? editing : undefined}
-        defaults={editing && !editing.id ? editing : {}}
-        onCreated={(a) => { if (a?.scheduled_on) setDate(a.scheduled_on); }}
-      />
 
 
       <MessageSheet

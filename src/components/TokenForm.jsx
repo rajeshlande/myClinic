@@ -1,7 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Check, Ticket, UserPlus } from 'lucide-react';
+import { useId, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Check, Ticket, UserPlus } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import { useToast, Avatar, Badge, Button, Field, Input, Modal, Select, Textarea, Segmented } from './ui.jsx';
+import { useToast, Avatar, Badge, Button, Field, Input, Select, Textarea, Segmented } from './ui.jsx';
 import {
   APPOINTMENT_TYPES, formatMoney, nextTokenNo, patientSearch, tokenLabel, today,
 } from '../lib/logic.mjs';
@@ -12,7 +12,7 @@ import { ExistingTokenPanel } from './TokenAttendance.jsx';
 import { downloadSlip, printTokenSlip } from '../lib/token-slip-image.js';
 import { TokenIssuedPanel, TokenSlipPrintPortal } from './TokenSlip.jsx';
 import MessageSheet from './MessageSheet.jsx';
-import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
+import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
 
 /** Local HH:MM, passed into the pure attendance rules so they never read a clock. */
 function hhmm(now = new Date()) {
@@ -24,10 +24,9 @@ function hhmm(now = new Date()) {
  * pick visit type → the next token number is reserved, shown on a redesigned
  * slip, printed, or sent on WhatsApp with the slip image attached.
  */
-export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
+export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, baseline }) {
   const store = useStore();
   const toast = useToast();
-  const { registerPatient } = useWorkspaceNavigation();
   const patientSearchId = useId();
   // A click can come from a board a few seconds old, or from a second desk: the
   // one-token-per-day decision is re-taken from the freshest store at click time.
@@ -44,13 +43,10 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
   const [issued, setIssued] = useState(null);
   const [msgOpen, setMsgOpen] = useState(false);
 
-  useEffect(() => {
-    if (!open) { setIssued(null); setReason(''); setQuery(''); setMsgOpen(false); }
-  }, [open]);
-
-  // The composer is a second modal; its cleanup deletes body[data-modal] when it
-  // closes, so re-assert it while this dialog is still open (toast placement).
-  useEffect(() => { if (open) document.body.dataset.modal = 'true'; }, [open, msgOpen]);
+  const savingRef = useRef(false);
+  const currentDraft = { patientId, doctorId, kind, reason, priority };
+  const initialDraft = useRef(baseline ?? currentDraft);
+  const allowLeave = useWorkspaceGuard(currentDraft, savingRef, { clean: Boolean(issued), initialValue: initialDraft.current });
 
   const doctor = doctors.find((d) => d.id === doctorId);
   const patient = store.patients.find((p) => p.id === patientId);
@@ -93,10 +89,12 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
   }) : null), [issued, store.clinic]);
 
   async function issue() {
-    if (!patientId) { toast.error('Choose or register a patient first.'); return; }
+    if (savingRef.current) return;
+    if (!patientId || !patient) { toast.error('Choose or register a patient first.'); return; }
     if (!doctorId) { toast.error('Choose the doctor this token is for.'); return; }
     const freshCheck = makeCheck(storeRef.current);
     if (!freshCheck.ok) { toast.error(freshCheck.reason || 'Could not issue the token.'); return; }
+    savingRef.current = true;
     setSaving(true);
     try {
       const now = new Date();
@@ -119,10 +117,10 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
         issuedOn: today(), issuedAt: startAt,
       });
       toast.success(`Token ${tokenLabel(token)} issued to ${patient?.full_name ?? 'patient'}.`);
-      onIssued?.(record);
     } catch (e) {
       toast.error(e.message ?? 'Could not issue the token.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -139,6 +137,9 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
   }
 
   async function applyAttendance(appt, forceLate = false) {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
     const now = new Date();
     const patch = arrivalPatch(appt, {
       at: hhmm(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), forceLate,
@@ -151,6 +152,9 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
         : `${tokenLabel(appt.token_no)} is at the desk.`);
     } catch (e) {
       toast.error(e.message ?? 'Could not update this token.');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -168,28 +172,12 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
 
   return (
     <>
-      <Modal
-        open={open} onClose={onClose}
-        title={issued ? 'Token issued' : 'Issue a token'}
-        sub={issued ? 'Hand this slip to the patient — or send it on WhatsApp' : 'Walk-ins and booked patients both get a number at the desk'}
-        footer={issued ? (
-          <>
-            <Button variant="ghost" onClick={onClose}>Done</Button>
-            <Button variant="primary" icon={Ticket} onClick={() => { setIssued(null); setQuery(''); setReason(''); setPatientId(''); }}>
-              Next patient
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button variant="primary" icon={Check} onClick={issue} loading={saving}
-              disabled={!patientId || check.code === 'duplicate'}
-              title={check.code === 'duplicate' ? check.reason : ''}>
-              Issue {tokenLabel(token)}
-            </Button>
-          </>
-        )}
-      >
+      <div className="page consultation-workspace">
+        <header className="consultation-workspace-head">
+          <Button variant="ghost" icon={ArrowLeft} onClick={onClose} type="button">Back</Button>
+          <div><h1>{issued ? 'Token issued' : 'Issue a token'}</h1><p className="small muted">{issued ? 'Hand this slip to the patient — or send it on WhatsApp' : 'Walk-ins and booked patients both get a number at the desk'}</p></div>
+        </header>
+        <div className="consultation-workspace-body card pad stack" inert={saving}>
         {issued ? (
           <TokenIssuedPanel
             model={issuedModel}
@@ -224,7 +212,7 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
                         </span>
                       </button>
                     ))}
-                    <button type="button" className="list-item" onClick={() => registerPatient({ flow: 'token', defaults: { doctor_id: doctorId, kind, reason, priority } })}>
+                    <button type="button" className="list-item" onClick={() => { if (savingRef.current) return; allowLeave(); onRegister({ patient_id: patientId, doctor_id: doctorId, kind, reason, priority }, initialDraft.current); }}>
                       <span className="kpi-icon" style={{ width: 30, height: 30 }}><UserPlus size={14} /></span>
                       <span className="li-main">
                         <span className="li-title">Register a new patient</span>
@@ -281,7 +269,17 @@ export default function TokenForm({ open, onClose, defaults = {}, onIssued }) {
             </div>
           </div>
         )}
-      </Modal>
+        </div>
+        <div className="consultation-workspace-actions">
+          {issued ? <>
+            <Button variant="ghost" onClick={onClose}>Done</Button>
+            <Button variant="primary" icon={Ticket} onClick={() => onNext({ doctor_id: doctorId, kind, priority })}>Next patient</Button>
+          </> : <>
+            <Button variant="ghost" onClick={onClose} disabled={saving}>Cancel</Button>
+            <Button variant="primary" icon={Check} onClick={issue} loading={saving} disabled={!patientId || check.code === 'duplicate'} title={check.code === 'duplicate' ? check.reason : ''}>Issue {tokenLabel(token)}</Button>
+          </>}
+        </div>
+      </div>
 
       {issued ? <TokenSlipPrintPortal model={issuedModel} /> : null}
 

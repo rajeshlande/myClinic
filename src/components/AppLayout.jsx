@@ -18,8 +18,6 @@ import { currentPlan } from '../lib/current-plan.mjs';
 import { Avatar, Button, IconButton, Modal, SearchInput } from './ui.jsx';
 import { BrandMark } from './Branding.jsx';
 import BranchSwitcher from './BranchSwitcher.jsx';
-import TokenForm from './TokenForm.jsx';
-import AppointmentForm from './AppointmentForm.jsx';
 
 const NAV = [
   { group: 'Clinic', items: [
@@ -81,18 +79,10 @@ export default function AppLayout() {
   const [title, sub] = pageTitle(location.pathname);
   // These actions can change data/session context without router navigation.
   // Leave the editor first so its unsaved-changes guard can run.
-  const consultationWorkspace = location.pathname === '/app/consultations/new' || /^\/app\/(?:patients|billing)\/(?:new|[^/]+\/edit)$/.test(location.pathname);
+  const consultationWorkspace = location.pathname === '/app/consultations/new' || location.pathname === '/app/queue/issue' || /^\/app\/(?:patients|billing|appointments)\/(?:new|[^/]+\/edit)$/.test(location.pathname);
 
   const role = store.role ?? 'owner';
   const [syncOpen, setSyncOpen] = useState(false);
-  const [resumeFlow, setResumeFlow] = useState(null);
-  useEffect(() => {
-    const resume = location.state?.resumePatientFlow;
-    if (!resume || !['token', 'appointment'].includes(resume.flow)) return;
-    setResumeFlow(resume);
-    navigate(location.pathname + location.search, { replace: true, state: null });
-  }, [location, navigate]);
-
   const counts = useMemo(() => {
     const t = today();
     return {
@@ -235,7 +225,7 @@ export default function AppLayout() {
               <kbd style={{ marginRight: 9 }}>⌘K</kbd>
             </button>
             <IconButton icon={theme === 'dark' ? Sun : MoonStar} label="Toggle theme" onClick={toggleTheme} />
-            <Button variant="primary" icon={Plus} onClick={() => navigate('/app/appointments?new=1')}>New appointment</Button>
+            <Button variant="primary" icon={Plus} onClick={() => navigate('/app/appointments/new')}>New appointment</Button>
           </div>
         </header>
 
@@ -277,8 +267,6 @@ export default function AppLayout() {
         </div>
       ) : null}
 
-      {resumeFlow?.flow === 'token' ? <TokenForm open onClose={() => setResumeFlow(null)} defaults={{ ...resumeFlow.defaults, patient_id: resumeFlow.patientId ?? '' }} /> : null}
-      {resumeFlow?.flow === 'appointment' && (!resumeFlow.appointmentId || store.appointments.some((a) => a.id === resumeFlow.appointmentId)) ? <AppointmentForm open onClose={() => setResumeFlow(null)} appointment={resumeFlow.appointmentId ? { ...store.appointments.find((a) => a.id === resumeFlow.appointmentId), ...resumeFlow.defaults, patient_id: resumeFlow.patientId ?? '' } : undefined} defaults={{ ...resumeFlow.defaults, patient_id: resumeFlow.patientId ?? '' }} /> : null}
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <SyncBadge onOpen={() => setSyncOpen(true)} />
       <SyncCenter open={syncOpen} onClose={() => setSyncOpen(false)} />
@@ -315,7 +303,7 @@ function CommandPalette({ open, onClose }) {
             <span className="eyebrow">Quick actions</span>
             {[
               { label: 'Issue a token for a walk-in', icon: Ticket, path: '/app/queue' },
-              { label: 'Book an appointment', icon: CalendarDays, path: '/app/appointments?new=1' },
+              { label: 'Book an appointment', icon: CalendarDays, path: '/app/appointments/new' },
               { label: 'Register a new patient', icon: Users, path: '/app/patients/new' },
               { label: 'Raise an invoice', icon: CreditCard, path: '/app/billing/new', capability: 'invoice:create' },
               { label: "Today's queue", icon: Stethoscope, path: '/app/appointments' },

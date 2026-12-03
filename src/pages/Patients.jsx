@@ -8,7 +8,6 @@ import {
   useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Field, IconButton, Input, SearchInput, Select, Tabs,
 } from '../components/ui.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
-import AppointmentForm from '../components/AppointmentForm.jsx';
 import {
   ageLabel, appointmentVisitsSince, downloadFile, formatDate, formatMoney, lastAppointmentVisit, lastVisit, outstandingByPatient, patientSearch, toCSV, today, visitFrequency,
 } from '../lib/logic.mjs';
@@ -36,8 +35,7 @@ export default function Patients() {
   const [fromDate, setFromDate] = useState(isoDay(params.get('from')));
   const [toDate, setToDate] = useState(isoDay(params.get('to')));
   const [preset, setPreset] = useState('');
-  const { registerPatient } = useWorkspaceNavigation();
-  const [apptFor, setApptFor] = useState(null);
+  const { registerPatient, newAppointment } = useWorkspaceNavigation();
 
   useEffect(() => {
     if (params.get('new') === '1') navigate('/app/patients/new', { replace: true, state: { returnTo: '/app/patients' } });
@@ -208,7 +206,7 @@ export default function Patients() {
                     </span>
                   </button>
                   <div className="patient-actions no-print">
-                    <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={() => setApptFor({ patient_id: patient.id })}>Book</Button>
+                    <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: patient.id })}>Book</Button>
                     <button className="icon-btn plain sm" aria-label="Open chart" onClick={() => navigate(`/app/patients/${patient.id}`)}><ChevronRight size={15} /></button>
                     <IconButton icon={MoreHorizontal} label="More actions" size={16} className="plain sm" style={{ color: 'var(--muted)' }} />
                   </div>
@@ -228,7 +226,6 @@ export default function Patients() {
         </Card>
       </div>
 
-      <AppointmentForm open={Boolean(apptFor)} onClose={() => setApptFor(null)} defaults={apptFor ?? {}} />
     </div>
   );
 }

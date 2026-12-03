@@ -17,8 +17,11 @@ function PatientWorkspaceContent({ id }) {
   const returnTo = workspaceReturnTo(location.state?.returnTo);
   const continuation = location.state?.continuation;
   const back = (saved = null) => {
-    if (!id && continuation && ['token', 'appointment'].includes(continuation.flow)) {
-      navigate(returnTo, { replace: true, state: { resumePatientFlow: { ...continuation, patientId: saved?.id ?? null } } });
+    if (!id && continuation && ['token-workspace', 'appointment-workspace'].includes(continuation.flow)) {
+      const isAppointment = continuation.flow === 'appointment-workspace';
+      const path = isAppointment && continuation.appointmentId ? `/app/appointments/${encodeURIComponent(continuation.appointmentId)}/edit` : isAppointment ? '/app/appointments/new' : '/app/queue/issue';
+      const defaults = { ...(continuation.defaults ?? {}), ...(saved?.id ? { patient_id: saved.id } : {}) };
+      navigate(path, { replace: true, state: { defaults, baseline: continuation.baseline, resume: true, returnTo: workspaceReturnTo(continuation.returnTo, isAppointment ? '/app/appointments' : '/app/queue') } });
     } else if (!id && saved?.id) navigate(`/app/patients/${encodeURIComponent(saved.id)}`, { replace: true });
     else navigate(returnTo, { replace: true });
   };

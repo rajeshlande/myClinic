@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Activity, Plus, Stethoscope, MoreHorizontal, Printer, FileText, Clock as ClockIcon, Clock, History, X } from 'lucide-react';
+import { Activity, Plus, Stethoscope, MoreHorizontal, Printer, FileText, Clock as ClockIcon, Clock, History } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { Avatar, Badge, Button, Card, CardHead, EmptyState, SearchInput, Select, Segmented, Kpi } from '../components/ui.jsx';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
+import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import {
   appointmentsForDate, currentMonth, formatDate, monthLabel, today, patientVisits, followUpDue,
 } from '../lib/logic.mjs';
@@ -24,7 +25,7 @@ export default function Consultations() {
   const [doctorId, setDoctorId] = useState('all');
   const [page, setPage] = useState(1);
   const startConsultation = useStartConsultation();
-  const [historyFor, setHistoryFor] = useState(null);
+  const { patientHistory } = useWorkspaceNavigation();
 
   const from = range === 'today' ? today() : range === 'week' ? new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10) : `${currentMonth()}-01`;
 
@@ -180,6 +181,7 @@ export default function Consultations() {
                       <span className="li-sub">{formatDate(visit.visited_on)} · {doctor?.full_name ?? 'Doctor'} · {visit.complaint}</span>
                     </div>
                     <div className="actions">
+                      {patient ? <Button size="sm" variant="ghost" icon={History} onClick={(e) => { e.stopPropagation(); patientHistory(patient.id); }} type="button">History</Button> : null}
                       <Button size="sm" variant="ghost" icon={Printer} onClick={(e) => { e.stopPropagation(); handlePrint(visit); }} type="button" title="Print prescription">Rx</Button>
                       {canBill ? (
                         <Button size="sm" variant="subtle" onClick={(e) => { e.stopPropagation(); handleInvoice(visit); }} type="button">Bill</Button>
@@ -200,54 +202,6 @@ export default function Consultations() {
         </div>
       </Card>
 
-      {/* Patient-history preview drawer */}
-      {historyFor ? (
-        <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setHistoryFor(null); }}>
-          <div className="modal wide" role="dialog" aria-modal="true">
-            <div className="modal-head">
-              <div className="spacer">
-                <h2>Patient history</h2>
-                <div className="sub">{historyFor.full_name} · {historyFor.code}</div>
-              </div>
-              <IconButtonClose onClick={() => setHistoryFor(null)} />
-            </div>
-            <div className="modal-body" style={{ padding: 0 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 0, border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)' }}>
-                {patientVisits(store.consultations, historyFor.id).map((v) => {
-                  const doctor = doctorOf(v.doctor_id);
-                  return (
-                    <div key={v.id} className="row wrap" style={{ gap: 10, alignItems: 'center', padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
-                      <div style={{ minWidth: 70 }}><span className="tiny faint">{formatDate(v.visited_on)}</span></div>
-                      <div className="who" style={{ minWidth: 0, flex: 1 }}>
-                        <span className="li-title">{v.complaint}</span>
-                        <span className="li-sub">{doctor?.full_name ?? 'Doctor'} · {(v.diagnoses ?? []).join(', ') || 'no diagnosis recorded'}</span>
-                      </div>
-                      <div className="stack" style={{ alignItems: 'flex-end', gap: 3, flex: 'none' }}>
-                        <Badge tone={v.follow_up_done ? 'success' : v.follow_up_on ? 'warn' : 'neutral'} size="sm">{v.follow_up_done ? 'F/U done' : v.follow_up_on ? `F/U ${formatDate(v.follow_up_on, { withYear: false })}` : '—'}</Badge>
-                        <span className="tiny faint">{(v.prescription ?? []).length} drugs</span>
-                      </div>
-                    </div>
-                  );
-                })}
-                {patientVisits(store.consultations, historyFor.id).length === 0 && (
-                  <div style={{ padding: '26px', textAlign: 'center', color: 'var(--muted)' }}>
-                    <History size={20} style={{ marginBottom: 8, opacity: 0.5 }} />
-                    <div>No consultation history yet.</div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
-  );
-}
-
-function IconButtonClose({ onClick }) {
-  return (
-    <button className="icon-btn plain sm" aria-label="Close" onClick={onClick}>
-      <X size={16} />
-    </button>
   );
 }
