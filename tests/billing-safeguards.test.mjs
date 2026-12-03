@@ -1,3 +1,4 @@
+import { assertFinalWriteAvailable } from '../src/lib/offline.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -64,6 +65,6 @@ test('void invoice requests no payment, QR or WhatsApp', () => {
 });
 
 test('live day-close writes join the guarded financial actions', () => {
-  assert.match(read('src/lib/offline.js'),/\['appointments', 'consultations', 'invoices', 'day_closes'\]/);
+  assert.throws(() => assertFinalWriteAvailable('live', 'day_closes'), /temporarily disabled/);
   assert.match(read('src/pages/DayClose.jsx'),/store\.mode === 'live' \|\| !money\.complete/);
 });

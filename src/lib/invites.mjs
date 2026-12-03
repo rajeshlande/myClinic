@@ -1,3 +1,5 @@
+import { clinicSessions } from './hours.mjs';
+
 /**
  * Staff invitations — the parts that can be reasoned about without a database.
  *
@@ -66,24 +68,26 @@ export function pickSeatColour(staff = []) {
  * hours and fees come from the clinic until the owner sets the person's own —
  * and a front-desk seat needs nothing but a name.
  *
- * This is the row the demo workspace writes directly; in a live clinic the same
- * fields travel on the invitation and `accept_invite()` copies them onto `staff`.
+ * This row is used in the demo only. Live invitation acceptance is paused;
+ * server-side defaults and authorization have not been verified.
  */
-export function inviteDefaults({ role = 'frontdesk', email = '', name = '', clinic = {}, staff = [] } = {}) {
+export function inviteDefaults({ role = 'frontdesk', email = '', name = '', specialty = '', qualification = '', clinic = {}, staff = [] } = {}) {
   const isDoctor = role !== 'frontdesk';
   const open = String(clinic.open_time || '09:00').slice(0, 5);
   const close = String(clinic.close_time || '20:00').slice(0, 5);
+  const sessions = isDoctor ? clinicSessions(clinic) : [];
   return {
     full_name: String(name || '').trim() || nameFromEmail(email),
     role,
     email: normalizeEmail(email),
-    specialty: '',
-    qualification: '',
+    specialty: isDoctor ? String(specialty ?? '').trim() : '',
+    qualification: isDoctor ? String(qualification ?? '').trim() : '',
     registration_no: '',
     phone: '',
     color: pickSeatColour(staff),
-    day_start: isDoctor ? open : '09:00',
-    day_end: isDoctor ? close : '13:00',
+    day_start: isDoctor ? (sessions[0]?.start ?? open) : '09:00',
+    day_end: isDoctor ? (sessions.at(-1)?.end ?? close) : '13:00',
+    sessions,
     slot_minutes: Number(clinic.slot_minutes) || 15,
     fee_paise: isDoctor ? Number(clinic.consultation_fee_paise ?? 50000) : 0,
     follow_up_fee_paise: isDoctor ? Number(clinic.follow_up_fee_paise ?? 25000) : 0,

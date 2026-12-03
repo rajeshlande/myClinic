@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import {
   Clock, Plus, Pencil, Stethoscope, Users, UserRound, ShieldCheck, Copy, Mail, Phone, Power,
-  Trash2, Link2, UserPlus, Hourglass, GitBranch,
+  Trash2, Hourglass, GitBranch,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useToast, Avatar, Badge, Button, Card, CardHead, Field, IconButton, Input, Modal, Select, Tabs } from '../components/ui.jsx';
-import { ROLES, formatMoney, moneyToPaise, paiseToInput } from '../lib/logic.mjs';
-import { canAddSeat } from '../lib/license.mjs';
+import { ROLES, formatMoney, paiseToInput } from '../lib/logic.mjs';
+import { doctorFees, staffSeatCheck, validateStaffTransition, validatedClinicSessions } from '../lib/team-safety.mjs';
 import { PLAN_SEATS, planLabel } from '../lib/plans.mjs';
 import { currentPlan } from '../lib/current-plan.mjs';
 import { branchForPlan, branchTone, staffBranchLabel } from '../lib/staff-branch.mjs';
@@ -24,7 +24,7 @@ import {
 const WEEKDAY_SHORT = Object.fromEntries(WEEKDAYS.map((d) => [d.id, d.short]));
 import { rememberError } from '../lib/errors.mjs';
 import {
-  daysLeft, inviteDefaults, inviteEmailError, inviteLink as buildInviteLink, pendingInvites, rememberInviteToken,
+  daysLeft, inviteDefaults, inviteEmailError, inviteLink as buildInviteLink, pendingInvites, inviteState,
 } from '../lib/invites.mjs';
 import { guardWrite } from '../components/LicenseBanner.jsx';
 
@@ -43,8 +43,8 @@ export default function Team() {
   });
   const [invite, setInvite] = useState(blankInvite);
   const [saving, setSaving] = useState(false);
-  const [sentInvite, setSentInvite] = useState(null);
   const [branchMember, setBranchMember] = useState(null);
+  const canManage = store.mode === 'demo' && Boolean(store.currentStaff) && can(store.role, 'team:write') && store.currentStaff.active !== false;
 
   const doctors = store.doctors;
   const staff = store.frontDesk;
@@ -61,6 +61,7 @@ export default function Team() {
   const set = (k) => (e) => setDraft((d) => ({ ...d, [k]: e.target?.value ?? e }));
 
   function openNew() {
+    if (!canManage) return;
     setEditing(null);
     setDraft({
       ...blank,
@@ -74,6 +75,7 @@ export default function Team() {
     setFormOpen(true);
   }
   function openEdit(member) {
+    if (!canManage) return;
     setEditing(member);
     setDraft({
       ...blank, ...member,
@@ -87,8 +89,16 @@ export default function Team() {
   }
 
   async function save() {
+    if (!canManage) { toast.error('Only an active owner can manage demo staff. Live staff management is temporarily disabled.'); return; }
     if (!draft.full_name.trim()) { toast.error('Add the person’s name.'); return; }
-    if (!seasonCheck(draft.role)) return;
+    const transitionError = validateStaffTransition(editing, draft);
+    if (transitionError) { toast.error(transitionError); return; }
+    if (!seasonCheck(draft.role, editing, draft.active !== false)) return;
+    let fees = { fee: 0, followUp: 0 };
+    if (draft.role !== 'frontdesk') {
+      try { fees = doctorFees(draft.fee, draft.follow_up_fee); }
+      catch (e) { toast.error(e.message); return; }
+    }
 
     // A doctor's hours must sit inside one of the clinic's sessions: the evening
     // doctor cannot be booked at 10 AM because the screen offered it.
@@ -99,8 +109,6 @@ export default function Team() {
     }
     setSaving(true);
     try {
-      let fee = 0, followUp = 0;
-      try { fee = moneyToPaise(draft.fee || 0); followUp = moneyToPaise(draft.follow_up_fee || 0); } catch { /* ignore */ }
       const payload = {
         full_name: draft.full_name.trim(),
         role: draft.role,
@@ -118,26 +126,17 @@ export default function Team() {
         closed_weekdays: normaliseWeekdays(draft.closed_weekdays),
         closed_dates: normaliseDates(draft.closed_dates),
         slot_minutes: Number(draft.slot_minutes) || 15,
-        fee_paise: fee,
-        follow_up_fee_paise: followUp,
+        fee_paise: fees.fee,
+        follow_up_fee_paise: fees.followUp,
         active: draft.active !== false,
       };
       if (editing) {
         // A role change is an owner operation and is mirrored by staff_guard() in Postgres.
         await store.update('staff', editing.id, payload);
         toast.success('Staff record updated.');
-      } else if (store.mode === 'demo') {
-        await store.create('staff', payload);
-        toast.success(`${payload.full_name} added to the clinic.`);
       } else {
-        // Live: membership is granted through a SECURITY DEFINER function, never a
-        // direct staff insert (the RLS policy refuses self-enrolment).
-        if (!payload.email) { toast.error('An email address is needed so the person can claim the seat.'); setSaving(false); return; }
-        await store.inviteStaff({
-          email: payload.email, role: payload.role === 'owner' ? 'doctor' : payload.role,
-          name: payload.full_name, branchId: store.activeBranchId,
-        });
-        toast.success(`Invitation sent to ${payload.email}. They appear here once they sign in.`);
+        await store.create('staff', payload);
+        toast.success(`${payload.full_name} added to the demo clinic.`);
       }
       setFormOpen(false);
     } catch (e) {
@@ -147,15 +146,16 @@ export default function Team() {
   }
 
   /** Licence gate: read-only clinics and full plans cannot take a new seat. */
-  function seasonCheck(role) {
-    if (!guardWrite(store, toast, 'add or change staff')) return false;
-    const kind = role === 'frontdesk' ? 'frontdesk' : 'doctors';
-    const verdict = canAddSeat(store.license, store.licenseUsage, kind);
+  function seasonCheck(role, previous = null, active = true) {
+    if (!canManage || !guardWrite(store, toast, 'add or change staff')) return false;
+    const verdict = staffSeatCheck({ license: store.license, usage: store.licenseUsage, role, previous, active });
     if (!verdict.allowed) { toast.error(verdict.message); return false; }
     return true;
   }
 
   async function toggleActive(member) {
+    if (!canManage || member.role === 'owner') return;
+    if (!seasonCheck(member.role, member, member.active === false)) return;
     try {
       await store.update('staff', member.id, { active: !member.active });
       toast.info(`${member.full_name} ${member.active ? 'deactivated' : 'reactivated'}.`);
@@ -163,35 +163,25 @@ export default function Team() {
   }
 
   async function sendInvite() {
+    if (!canManage) return;
     const emailError = inviteEmailError(invite.email);
     if (emailError) { toast.error(emailError); return; }
     if (!seasonCheck(invite.role)) return;
+    if (!activeBranchRows.some((b) => b.id === invite.branchId)) { toast.error('Choose an active branch.'); return; }
+    if (invite.role === 'doctor') {
+      const hours = validatedClinicSessions(store.clinic);
+      if (!hours.ok) { toast.error('Set valid clinic sessions before inviting a doctor.'); return; }
+    }
     setSaving(true);
     try {
-      if (store.mode === 'demo') {
-        // The demo has no server to invite anyone into, so the seat is created
-        // immediately — complete, because a doctor without hours or a fee breaks
-        // the day board and the invoice defaults.
-        const seat = inviteDefaults({
-          role: invite.role, email: invite.email, name: invite.name,
-          clinic: store.clinic ?? {}, staff: store.staff ?? [],
-        });
-        const seatRow = await store.create('staff', seat);
-        if (invite.branchId && seatRow?.id) await store.assignStaffBranches(seatRow.id, [invite.branchId]);
-        toast.success(invite.role === 'frontdesk'
-          ? `${seat.full_name} has the front desk.`
-          : `${seat.full_name} is on the rota with the clinic's hours — set their own in Doctors & staff.`);
-      } else {
-        const row = await store.inviteStaff({
-          email: invite.email, role: invite.role, name: invite.name,
-          specialty: invite.specialty, qualification: invite.qualification,
-          branchId: invite.branchId || store.activeBranchId,
-        });
-        setSentInvite(row);
-        toast.success(row?.alreadyPending
-          ? `An invitation for ${invite.email} is already open — copy the link again.`
-          : `Invitation for ${invite.email} is ready. Send them the link.`);
-      }
+      // The demo creates a local seat; it never sends an invitation.
+      const seat = inviteDefaults({
+        role: invite.role, email: invite.email, name: invite.name, specialty: invite.specialty, qualification: invite.qualification,
+        clinic: store.clinic ?? {}, staff: store.staff ?? [],
+      });
+      const seatRow = await store.create('staff', seat);
+      if (invite.branchId && seatRow?.id) await store.assignStaffBranches(seatRow.id, [invite.branchId]);
+      toast.success(`${seat.full_name} added to the demo. No invitation was sent.`);
       setInvite(blankInvite());
       setInviteOpen(false);
     } catch (e) {
@@ -211,8 +201,7 @@ export default function Team() {
 
   function copyInvite(inviteRow, role, email) {
     const link = buildInviteLink(inviteRow?.token ?? '', {});
-    if (!inviteRow?.token) { toast.error('This invitation has no link — invite them again.'); return; }
-    rememberInviteToken(inviteRow.token);
+    if (!inviteRow?.token || inviteState(inviteRow) !== 'pending') { toast.error('This invitation is unavailable or expired.'); return; }
     const text = `Join ${store.clinic?.name} on myClinic as ${(role ?? inviteRow.role) === 'doctor' ? 'a doctor' : 'front desk'}: ${link}`;
     navigator.clipboard?.writeText(text)
       .then(() => toast.success('Invitation link copied — send it on WhatsApp or email.'))
@@ -221,19 +210,17 @@ export default function Team() {
   }
 
   const pending = pendingInvites(store.invites ?? []);
-  const canInvite = can(store.role ?? 'owner', 'team:write');
+  const expiredInvites = (store.invites ?? []).filter((row) => inviteState(row) === 'expired');
+  const canInvite = Boolean(store.currentStaff) && can(store.role, 'team:write');
   const branchRows = store.branches ?? [];
   const assignments = store.staffBranches ?? [];
   const isOwner = store.role === ROLE_OWNER;
   /** Real assignments win; the label-only badge remains a pre-migration fallback. */
-  const memberBranchBadge = (member) => (
+  const memberBranchBadge = (member) => member.role === ROLE_OWNER ? 'All active branches' : (
     branchesForStaff(member.id, assignments, branchRows).length
       ? staffBranchBadge(member.id, assignments, branchRows)
       : branchRows.length ? 'No branch' : staffBranchLabel(plan, member)
   );
-  const inviteLink = sentInvite?.token
-    ? buildInviteLink(sentInvite.token, {})
-    : buildInviteLink('', {});
 
   return (
     <div className="page stack" style={{ gap: 16 }}>
@@ -245,10 +232,11 @@ export default function Team() {
             <Badge tone={branchTone(plan)}>{branchForPlan(plan)}</Badge>
           </div>
         </div>
-        <Button variant="subtle" icon={Mail} onClick={() => setInviteOpen(true)}>Invite staff</Button>
-        <Button variant="primary" icon={Plus} onClick={openNew}>Add doctor / staff</Button>
+        {canManage ? <Button variant="subtle" icon={Mail} onClick={() => { setInvite(blankInvite()); setInviteOpen(true); }}>Invite staff</Button> : null}
+        {canManage ? <Button variant="primary" icon={Plus} onClick={openNew}>Add doctor / staff</Button> : null}
       </div>
 
+      {store.mode === 'live' ? <Card className="pad"><p role="alert" className="small">Live staff and invitation changes are temporarily disabled until server authorization, invitations and scheduling are verified. No access change has been saved.</p></Card> : null}
       <Tabs
         ariaLabel="Team sections"
         value={tab} onChange={setTab}
@@ -287,9 +275,9 @@ export default function Team() {
                   ) : null}
                 </div>
                 <div className="row" style={{ gap: 4 }}>
-                  {isOwner ? <IconButton icon={GitBranch} label="Assign branches" size={15} onClick={() => setBranchMember(member)} /> : null}
-                  <IconButton icon={Pencil} label="Edit" size={15} onClick={() => openEdit(member)} />
-                  {member.role !== 'owner' ? <IconButton icon={Power} label={member.active === false ? 'Reactivate' : 'Deactivate'} size={15} onClick={() => toggleActive(member)} /> : null}
+                  {isOwner && canManage && member.role !== 'owner' ? <IconButton icon={GitBranch} label="Assign branches" size={15} onClick={() => setBranchMember(member)} /> : null}
+                  {canManage ? <IconButton icon={Pencil} label="Edit" size={15} onClick={() => openEdit(member)} /> : null}
+                  {canManage && member.role !== 'owner' ? <IconButton icon={Power} label={member.active === false ? 'Reactivate' : 'Deactivate'} size={15} onClick={() => toggleActive(member)} /> : null}
                 </div>
               </div>
             </Card>
@@ -359,8 +347,8 @@ export default function Team() {
                     ) : null}
                   </div>
                   <div className="row" style={{ gap: 4 }}>
-                    <Button size="sm" variant="subtle" icon={Copy} onClick={() => copyInvite(row)}>Link</Button>
-                    <IconButton icon={Trash2} label={`Withdraw the invitation for ${row.email}`} size={15} onClick={() => revokeInvite(row)} />
+                    <Button size="sm" variant="subtle" icon={Copy} disabled={!canManage} onClick={() => copyInvite(row)}>Link</Button>
+                    <IconButton icon={Trash2} label={`Withdraw the invitation for ${row.email}`} size={15} disabled={!canManage} onClick={() => revokeInvite(row)} />
                   </div>
                 </div>
               ))
@@ -373,6 +361,7 @@ export default function Team() {
         </Card>
       ) : null}
 
+      {canInvite && store.mode === 'live' && expiredInvites.length ? <Card className="pad"><p className="small">{expiredInvites.length} expired invitation(s) need owner/admin review before reissue. Live invitation changes are disabled; no expired link is reused.</p></Card> : null}
       <Card className="pad">
         <div className="row wrap" style={{ gap: 10 }}>
           <span className="kpi-icon"><Users size={15} /></span>
@@ -380,7 +369,7 @@ export default function Team() {
             <strong className="small">Seats on your plan</strong>
             <span className="tiny muted">{PLAN_SEATS[plan]} · {branchForPlan(plan)}</span>
           </div>
-          <Badge tone="brand">{doctors.length + staff.length} in use</Badge>
+          <Badge tone="brand">{(store.licenseUsage?.doctors ?? 0) + (store.licenseUsage?.frontdesk ?? 0)} in use</Badge>
         </div>
       </Card>
 
@@ -394,7 +383,7 @@ export default function Team() {
           <Field label="Full name *" className="span-2"><Input value={draft.full_name} onChange={set('full_name')} placeholder="Dr. Imran Sheikh" autoFocus /></Field>
           <Field label="Role">
             <Select value={draft.role} onChange={set('role')} disabled={editing?.role === 'owner'}>
-              {ROLES.filter((r) => r.id !== 'owner').map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+              {ROLES.filter((r) => r.id !== 'owner' || editing?.role === 'owner').map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
             </Select>
           </Field>
           <Field label="Specialty"><Input value={draft.specialty} onChange={set('specialty')} placeholder="Paediatrics" /></Field>
@@ -447,24 +436,18 @@ export default function Team() {
             </>
           ) : null}
           <label className="check span-2" style={{ marginTop: 4 }}>
-            <input type="checkbox" checked={draft.active !== false} onChange={(e) => setDraft((d) => ({ ...d, active: e.target.checked }))} />
+            <input type="checkbox" disabled={editing?.role === 'owner'} checked={draft.active !== false} onChange={(e) => setDraft((d) => ({ ...d, active: e.target.checked }))} />
             <span>Active — appears in booking and rota</span>
           </label>
         </div>
       </Modal>
 
       <Modal
-        open={inviteOpen} onClose={() => setInviteOpen(false)} title="Invite a staff member"
-        sub="They keep their own login — you grant the seat"
+        open={inviteOpen} onClose={() => setInviteOpen(false)} title="Add demo staff"
+        sub="This creates a local demo seat; it does not send an invitation"
         footer={<>
           <Button variant="ghost" onClick={() => setInviteOpen(false)}>Close</Button>
-          <Button
-            variant="subtle" icon={Copy} disabled={!sentInvite?.token}
-            onClick={() => copyInvite(sentInvite, invite.role, invite.email)}
-          >
-            Copy link
-          </Button>
-          <Button variant="primary" icon={Mail} loading={saving} onClick={sendInvite} disabled={!invite.email.trim()}>Send invite</Button>
+          <Button variant="primary" icon={Mail} loading={saving} onClick={sendInvite} disabled={!invite.email.trim()}>Add demo staff</Button>
         </>}
       >
         <div className="stack">
@@ -496,40 +479,7 @@ export default function Team() {
             {ROLES.find((r) => r.id === invite.role)?.hint}
           </p>
 
-          {store.mode === 'demo' ? (
-            <div className="notice tiny">
-              <span className="row" style={{ gap: 7, alignItems: 'flex-start' }}>
-                <UserPlus size={14} style={{ flex: 'none', marginTop: 1 }} />
-                <span>
-                  The demo has no server to invite anyone into, so this adds the seat straight away —
-                  with the clinic's hours and fees if it is a doctor. In a live clinic the seat is
-                  granted the moment they sign in with this email.
-                </span>
-              </span>
-            </div>
-          ) : (
-            <>
-              <div className="notice tiny">
-                <span className="row" style={{ gap: 7, alignItems: 'flex-start' }}>
-                  <Link2 size={14} style={{ flex: 'none', marginTop: 1 }} />
-                  <span>
-                    The link is created with the invitation. Send it on WhatsApp or email — they sign up
-                    with this address and the seat is granted by <code>accept_invite()</code> the first
-                    time they open the app. A doctor starts on the clinic's default hours; set their own
-                    afterwards in Doctors &amp; staff.
-                  </span>
-                </span>
-              </div>
-              {sentInvite?.token ? (
-                <pre className="tiny mono" style={{ background: 'var(--surface-2)', padding: 12, borderRadius: 5, whiteSpace: 'pre-wrap', wordBreak: 'break-all', margin: 0 }}>{inviteLink}</pre>
-              ) : (
-                <p className="tiny faint" style={{ margin: 0 }}>
-                  The invitation is created when you press Send invite; the link appears here and in
-                  Pending invitations.
-                </p>
-              )}
-            </>
-          )}
+          <div className="notice tiny">The demo adds a local seat with the clinic's hours and fees. No invitation is sent. Live invitation claims are temporarily paused.</div>
         </div>
       </Modal>
 

@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, supabaseConfigured } from './supabase.js';
 import { makeDemoWorkspace } from './demo-data.js';
-import { inviteDefaults, recallInviteToken, rememberInviteError, rememberInviteToken } from './invites.mjs';
+import { recallInviteToken, rememberInviteError } from './invites.mjs';
 import { nextId } from './logic.mjs';
+import { teamActor, assertDemoTeamOwner, validateStaffTransition } from './team-safety.mjs';
 import { nextDemoInvoiceNumber } from './billing-safety.mjs';
 import { DEFAULT_PLAN, planLabel, planLimits } from './plans.mjs';
 import { currentPlan } from './current-plan.mjs';
@@ -156,31 +157,10 @@ export function StoreProvider({ children, session }) {
   }, []);
 
   /* ------------------------------------------------------------------ live load */
-  /**
-   * Claim a seat that an owner has already offered.
-   *
-   * `accept_invite()` matches the invitation to the email in the caller's JWT, so
-   * the token is only a disambiguator; it is passed when the invitee arrived from
-   * the link (kept in sessionStorage across the sign-up and email-confirmation
-   * round trip). "No pending invitation" is the normal case for a brand-new clinic
-   * owner and must not surface as an error.
-   */
+  /** Live claims are paused until server-side invitation safety is verified. */
   const claimPendingInvite = useCallback(async () => {
-    try {
-      const token = recallInviteToken();
-      const { data, error } = await supabase.rpc('accept_invite', token ? { p_token: token } : {});
-      if (error) {
-        // 'no pending invitation for this email' is the ordinary answer for anyone
-        // who is not invited — anything else is a refusal the person must read.
-        const message = String(error.message ?? '');
-        rememberInviteError(/no pending invitation/i.test(message) ? '' : message);
-        return null;
-      }
-      if (!data) return null;
-      rememberInviteToken('');    // a token is good once
-      rememberInviteError('');
-      return data;
-    } catch { return null; }
+    if (recallInviteToken()) rememberInviteError('Joining an existing clinic is temporarily paused. Contact the clinic owner; do not create a separate clinic to accept this invitation');
+    return null;
   }, []);
 
   const loadLiveRef = useRef(null);
@@ -202,10 +182,7 @@ export function StoreProvider({ children, session }) {
 
       let mine = memberships?.[0];
       if (!mine && attempt === 0) {
-        // No membership yet: this account may have been invited by a clinic owner.
-        // accept_invite() is the only thing that can grant a seat, and it matches on
-        // the verified email in the JWT — so a person who signed up from an invite
-        // link lands in that clinic instead of being pushed to create their own.
+        // Live invitation claims are paused. A remembered link receives an explicit warning.
         const claimed = await claimPendingInvite();
         if (claimed) {
           loadLiveRef.current?.({ quiet: true, attempt: 1 });
@@ -261,8 +238,7 @@ export function StoreProvider({ children, session }) {
       const branchRows = results[8].data ?? [];
       const assignmentRows = (results[9].data ?? [])
         .filter((a) => staffRows.some((member) => member.id === a.staff_id));
-      const currentStaff = staffRows.find((member) => member.user_id && member.user_id === session.user.id)
-        ?? staffRows.find((member) => member.role === 'owner') ?? staffRows[0] ?? null;
+      const currentStaff = teamActor(staffRows, session.user.id);
       const visible = visibleBranchIds(currentStaff?.role, currentStaff?.id, assignmentRows, branchRows);
       const requested = profile?.active_branch_id;
       const activeBranchId = requested && visible.includes(requested) ? requested : (visible[0] ?? null);
@@ -392,7 +368,7 @@ export function StoreProvider({ children, session }) {
     catch (e) { setError(e.message); setSyncState('error'); return; }
     if (containsGuardedWrites(ops)) {
       setSyncState('error');
-      setError('This device has older clinical or billing changes that cannot be safely replayed. Do not clear browser data; arrange manual reconciliation before signing out.');
+      setError('This device has older clinical, billing or staff changes that cannot be safely replayed. Do not clear browser data; arrange manual reconciliation before signing out.');
       return;
     }
     // Four guards, one answer, and the pill's value travels with it.
@@ -449,6 +425,11 @@ export function StoreProvider({ children, session }) {
   const create = useCallback(async (table, row) => {
     if (!TABLES.includes(table)) throw new Error(`Unknown table ${table}`);
     assertFinalWriteAvailable(mode, table);
+    if (mode === 'demo' && table === 'staff') {
+      assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
+      const message = validateStaffTransition(null, row);
+      if (message) throw new Error(message);
+    }
     if (table !== 'profile') assertWritable();
     const clinicId = stateRef.current.clinic?.id;
     const clientId = row.client_id ?? newClientId();
@@ -482,7 +463,7 @@ export function StoreProvider({ children, session }) {
 
     if (navigator.onLine) flush();
     return record;
-  }, [mode, persistLocal, userId, flush]);
+  }, [mode, persistLocal, userId, flush, session]);
 
   const update = useCallback(async (table, id, patch) => {
     const target = table === 'clinic' ? 'clinics' : table === 'profile' ? 'profiles' : table;
@@ -493,6 +474,12 @@ export function StoreProvider({ children, session }) {
       : table === 'profile' ? stateRef.current.profile
         : (stateRef.current[table] ?? []).find((r) => r.id === id);
 
+    if (mode === 'demo' && table === 'staff') {
+      assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
+      if (!baseRow) throw new Error('Staff member not found.');
+      const message = validateStaffTransition(baseRow, { ...baseRow, ...patch });
+      if (message) throw new Error(message);
+    }
     if (mode !== 'demo') {
       enqueue(userId, {
         op_id: newClientId(), type: 'update', table: target, id,
@@ -508,11 +495,15 @@ export function StoreProvider({ children, session }) {
     });
     if (mode === 'demo') return;
     if (navigator.onLine) flush();
-  }, [mode, persistLocal, userId, flush]);
+  }, [mode, persistLocal, userId, flush, session]);
 
   const remove = useCallback(async (table, id) => {
     assertWritable();
     assertFinalWriteAvailable(mode, table);
+    if (mode === 'demo' && table === 'staff') {
+      assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
+      if ((stateRef.current.staff ?? []).find((row) => row.id === id)?.role === ROLE_OWNER) throw new Error('The clinic owner cannot be removed.');
+    }
     if (mode !== 'demo') {
       enqueue(userId, { op_id: newClientId(), type: 'delete', table, id, queued_at: new Date().toISOString() });
       setPending(readOutbox(userId));
@@ -520,7 +511,7 @@ export function StoreProvider({ children, session }) {
     persistLocal((prev) => ({ ...prev, [table]: (prev[table] ?? []).filter((r) => r.id !== id) }));
     if (mode === 'demo') return;
     if (navigator.onLine) flush();
-  }, [mode, persistLocal, userId, flush]);
+  }, [mode, persistLocal, userId, flush, session]);
 
   /**
    * Save through to the database, and answer with what the server said.
@@ -649,70 +640,13 @@ export function StoreProvider({ children, session }) {
     return data;
   }, [mode, persistLocal, loadLive]);
 
-  /**
-   * Owner-side: create an invitation.
-   *
-   * Written as a row rather than through invite_staff(): the RPC only carries
-   * email/role/name, while a doctor's invitation also has to carry a specialty and
-   * a qualification for `accept_invite()` to copy onto the seat. The owner-only
-   * insert policy (`is_clinic_owner(clinic_id) and invited_by = auth.uid()`) is the
-   * gate — the same gate the RPC uses — so nothing is weakened by it.
-   */
-  const inviteStaff = useCallback(async ({ email, role = 'frontdesk', name = '', specialty = '', qualification = '', branchId = null }) => {
-    if (mode === 'demo') return null;
-    const current = stateRef.current;
-    const clinic = current.clinic;
-    if (!clinic?.id) throw new Error('Open a clinic before inviting anyone.');
-    if (!userId) throw new Error('Sign in again to invite someone.');
-    const seat = inviteDefaults({ role, email, name, clinic, staff: current.staff ?? [] });
-    const wanted = branchId || current.activeBranchId;
-    const chosenBranch = (current.branches ?? []).some((b) => b?.id === wanted && b.active !== false)
-      ? wanted : null;
-    const payload = {
-      clinic_id: clinic.id,
-      email: seat.email,
-      role: role === 'owner' ? 'doctor' : role,
-      full_name: seat.full_name,
-      specialty: specialty || '',
-      qualification: qualification || '',
-      invited_by: userId,
-      branch_id: chosenBranch,
-    };
-
-    let result = await supabase.from('invites').insert(payload).select().maybeSingle();
-    // A database still on schema 20 has no invites.branch_id. The invitation is
-    // still worth sending: accept_invite() assigns its implicit Main branch.
-    if (result.error && unknownColumn(result.error) === 'branch_id') {
-      const legacyPayload = { ...payload };
-      delete legacyPayload.branch_id;
-      result = await supabase.from('invites').insert(legacyPayload).select().maybeSingle();
-    }
-    const { data, error: e } = result;
-
-    if (e) {
-      // 23505 = this email already has a pending invitation for this clinic. Hand
-      // back the one that exists instead of a red toast: the owner's goal — one
-      // open invitation — is already true.
-      if (e.code === '23505') {
-        const { data: existing } = await supabase.from('invites').select('*')
-          .eq('clinic_id', clinic.id).eq('email', seat.email).is('accepted_at', null)
-          .order('created_at', { ascending: false }).limit(1).maybeSingle();
-        if (existing) return { ...existing, alreadyPending: true };
-      }
-      throw e;
-    }
-
-    await loadLive({ quiet: true });
-    return data;
-  }, [mode, userId, loadLive]);
-
-  /** Owner-side: withdraw an invitation. RLS allows an owner to delete them. */
-  const revokeInvite = useCallback(async (id) => {
-    if (mode === 'demo' || !id) return;
-    const { error: e } = await supabase.from('invites').delete().eq('id', id);
-    if (e) throw e;
-    await loadLive({ quiet: true });
-  }, [mode, loadLive]);
+  // These operations remain unavailable until the live server implementation is verified.
+  const inviteStaff = useCallback(async () => {
+    throw new Error('Live invitations are temporarily disabled pending server-side safeguards.');
+  }, []);
+  const revokeInvite = useCallback(async () => {
+    throw new Error('Live invitation changes are temporarily disabled pending server-side safeguards.');
+  }, []);
 
   /* ------------------------------------------------------------- branches */
   /** Create a child branch. The database enforces the plan cap; demo mode does
@@ -758,48 +692,41 @@ export function StoreProvider({ children, session }) {
     return data;
   }, [mode, persistLocal, loadLive]);
 
-  /** Replace one staff row's assignments. The pure rule and the RPC agree. */
+  /** Replace one staff row's assignments in the demo only. */
   const assignStaffBranches = useCallback(async (staffId, branchIds) => {
+    if (mode !== 'demo') throw new Error('Live staff branch changes are temporarily disabled pending server-side safeguards.');
     const current = stateRef.current;
+    assertDemoTeamOwner(current.staff, session?.user?.id);
+    if ((current.staff ?? []).find((row) => row.id === staffId)?.role === ROLE_OWNER) throw new Error('Owners always have access to all active branches.');
     const member = (current.staff ?? []).find((row) => row.id === staffId);
     const validIds = (current.branches ?? []).filter((b) => b.active).map((b) => b.id);
     const check = validateAssignments({ role: member?.role, branchIds, validBranchIds: validIds });
     if (!check.ok) throw new Error(check.message);
-    if (mode === 'demo') {
-      const stamp = new Date().toISOString();
-      persistLocal((prev) => {
-        const rows = prev.staffBranches ?? [];
-        const retired = rows
-          .filter((a) => a.staff_id === staffId && !check.ids.includes(a.branch_id))
-          .map((a) => ({ ...a, active: false, updated_at: stamp }));
-        return {
-          ...prev,
-          staffBranches: [
-            ...rows.filter((a) => a.staff_id !== staffId),
-            ...retired,
-            ...check.ids.map((branch_id) => ({
-              staff_id: staffId, branch_id, active: true,
-              created_at: stamp, updated_at: stamp,
-            })),
-          ],
-        };
-      });
-      return;
-    }
-    const { error } = await supabase.rpc('set_staff_branches', {
-      p_staff: staffId, p_branch_ids: check.ids,
+    const stamp = new Date().toISOString();
+    persistLocal((prev) => {
+      const rows = prev.staffBranches ?? [];
+      const retired = rows
+        .filter((a) => a.staff_id === staffId && !check.ids.includes(a.branch_id))
+        .map((a) => ({ ...a, active: false, updated_at: stamp }));
+      return {
+        ...prev,
+        staffBranches: [
+          ...rows.filter((a) => a.staff_id !== staffId),
+          ...retired,
+          ...check.ids.map((branch_id) => ({
+            staff_id: staffId, branch_id, active: true,
+            created_at: stamp, updated_at: stamp,
+          })),
+        ],
+      };
     });
-    if (error) throw error;
-    await loadLive({ quiet: true });
-  }, [mode, persistLocal, loadLive]);
+  }, [mode, persistLocal, session]);
 
   /** Which branch new visits and invoices are tagged with. */
   const setActiveBranch = useCallback(async (branchId) => {
     if (!branchId) return;
     const current = stateRef.current;
-    const member = (current.staff ?? []).find((row) => row.user_id && row.user_id === session?.user?.id)
-      ?? (current.staff ?? []).find((row) => row.role === ROLE_OWNER)
-      ?? (current.staff ?? [])[0] ?? null;
+    const member = teamActor(current.staff ?? [], session?.user?.id);
     const visible = visibleBranchIds(member?.role, member?.id, current.staffBranches, current.branches);
     if (!visible.includes(branchId)) throw new Error('You are not assigned to that branch.');
     if (mode !== 'demo') {
@@ -817,9 +744,7 @@ export function StoreProvider({ children, session }) {
   /** Switch the owner's view without changing the real branch new rows use. */
   const setBranchScope = useCallback(async (scope) => {
     const current = stateRef.current;
-    const member = (current.staff ?? []).find((row) => row.user_id && row.user_id === session?.user?.id)
-      ?? (current.staff ?? []).find((row) => row.role === ROLE_OWNER)
-      ?? (current.staff ?? [])[0] ?? null;
+    const member = teamActor(current.staff ?? [], session?.user?.id);
     const allowed = visibleBranchIds(member?.role, member?.id, current.staffBranches, current.branches);
     const resolved = resolveBranchScope({
       role: member?.role, scope, activeBranchId: current.activeBranchId, allowedBranchIds: allowed,
@@ -1184,10 +1109,8 @@ export function StoreProvider({ children, session }) {
   // Branch visibility is derived from the same assignment table the database
   // reads. Lists are filtered in one place, so reports, dashboards, billing,
   // appointments, consultations and the day book cannot drift apart.
-  const currentStaff = useMemo(() => (state.staff ?? []).find((s) => s.user_id && s.user_id === session?.user?.id)
-    ?? (state.staff ?? []).find((s) => s.role === ROLE_OWNER) ?? (state.staff ?? [])[0] ?? null,
-  [state.staff, session]);
-  const role = currentStaff?.role ?? 'owner';
+  const currentStaff = useMemo(() => teamActor(state.staff ?? [], session?.user?.id), [state.staff, session]);
+  const role = currentStaff?.role ?? null;
   const allowedBranchIds = useMemo(
     () => visibleBranchIds(role, currentStaff?.id, state.staffBranches, state.branches),
     [role, currentStaff, state.staffBranches, state.branches],

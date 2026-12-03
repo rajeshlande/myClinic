@@ -96,10 +96,10 @@ test('lists, reports, day close, invitations and seat meters answer the same sco
   assert.match(dayClose, /store\.dayCloseBranchLabel/);
   assert.match(billing, /store\.branchScopeLabel/);
   assert.match(reports, /store\.branchScopeLabel/);
-  assert.match(team, /branchId: invite\.branchId \|\| store\.activeBranchId/);
+  assert.match(team, /activeBranchRows\.some\(\(b\) => b\.id === invite\.branchId\)/);
   assert.match(team, /store\.assignStaffBranches\(seatRow\.id, \[invite\.branchId\]\)/);
-  assert.match(store, /branch_id: chosenBranch/);
-  assert.match(store, /unknownColumn\(result\.error\) === 'branch_id'/);
+  assert.match(store, /Live invitations are temporarily disabled/);
+  assert.match(store, /Live staff branch changes are temporarily disabled/);
   assert.match(store, /seatUsageCounts\(state\.staff, state\.branches\)/);
   assert.match(adapter, /branches: Math\.max\(1, activeBranches\)/);
 });

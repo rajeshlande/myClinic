@@ -190,12 +190,13 @@ export default function Onboarding() {
         </div>
 
         <div style={{ padding: 22 }} className="stack">
+          <div className="small" role="status">Joining an existing clinic by invitation is temporarily paused. If you were invited, contact the clinic owner instead of creating a new clinic.</div>
           {inviteError ? (
             <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5, alignItems: 'flex-start' }}>
               <TriangleAlert size={15} style={{ flex: 'none', marginTop: 2 }} />
               <span className="small">
                 <strong style={{ display: 'block' }}>Your invitation could not be accepted</strong>
-                {inviteError}. Ask the clinic’s owner to re-invite you — or set up a clinic of your own below.
+                {inviteError}.
               </span>
             </div>
           ) : null}

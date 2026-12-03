@@ -61,7 +61,7 @@ export default function BranchAssignmentModal({
       <div className="stack" style={{ gap: 12 }}>
         <p className="tiny muted">
           {multi
-            ? 'Owners can be assigned several branches and see all of them.'
+            ? 'Owners can access every active branch regardless of these roster assignments. These checkboxes do not restrict owner access.'
             : `Doctors and front-desk seats are assigned exactly one branch (limit ${limit}).`}
         </p>
         {multi ? (

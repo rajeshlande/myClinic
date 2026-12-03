@@ -36,7 +36,7 @@ test('replay merge keeps operations enqueued during an in-flight flush', () => {
 });
 
 test('guarded live writes fail closed and legacy queued actions are detected', () => {
-  for (const table of ['appointments','consultations','invoices','day_closes']) {
+  for (const table of ['appointments','consultations','invoices','day_closes','staff']) {
     assert.throws(() => assertFinalWriteAvailable('live', table), /temporarily disabled/);
     assert.doesNotThrow(() => assertFinalWriteAvailable('demo', table));
     assert.equal(containsGuardedWrites([{table}]), true);

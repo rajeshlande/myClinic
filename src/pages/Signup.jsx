@@ -27,6 +27,7 @@ export default function Signup() {
 
   async function submit(e) {
     e.preventDefault();
+    if (inviteToken) { setLocalError('Clinic invitation claims are temporarily paused. Contact the clinic owner.'); return; }
     if (form.password.length < 8) { setLocalError('Use a password with at least 8 characters.'); return; }
     if (!form.fullName.trim()) {
       setLocalError(inviteToken ? 'Tell us your name.' : 'Tell us the doctor’s or owner’s name.');
@@ -62,10 +63,10 @@ export default function Signup() {
     <AuthShell
       title={inviteToken ? 'Join your clinic' : 'Create your clinic account'}
       sub={inviteToken
-        ? 'Sign up with the address the invitation was sent to — your seat is granted on the first sign-in.'
+        ? 'Clinic invitation claims are temporarily paused. Contact the clinic owner.'
         : 'Fourteen days on Growth, no card. Set up the clinic in about two minutes.'}
       aside={inviteToken
-        ? { heading: 'Your seat is already reserved.', body: 'Use the same email the clinic used to invite you; the app matches the invitation to your verified address, not to a link anyone could forward.' }
+        ? { heading: 'Invitation claims paused.', body: 'Contact the clinic owner. Do not create a separate clinic to accept an invitation.' }
         : { heading: 'Start with one doctor. Grow to a polyclinic.', body: 'Solo and multi-doctor clinics run the same workflow — you just add seats later.' }}
       footer={<p className="small muted center">Already have an account? <Link to="/login">Sign in</Link></p>}
     >
@@ -73,9 +74,8 @@ export default function Signup() {
         <div className="row" style={{ gap: 9, background: 'var(--brand-50)', color: 'var(--brand-700)', padding: '11px 12px', borderRadius: 5, alignItems: 'flex-start' }}>
           <UserPlus size={15} style={{ marginTop: 2, flex: 'none' }} />
           <div className="tiny">
-            <strong style={{ display: 'block', marginBottom: 2 }}>You have been invited</strong>
-            Sign up with the email the invitation was sent to. Your seat in the clinic is granted
-            automatically — you do not need to create a clinic of your own.
+            <strong style={{ display: 'block', marginBottom: 2 }}>Invitation claims are temporarily paused</strong>
+            Contact the clinic owner. Do not create a separate clinic to accept this invitation.
           </div>
         </div>
       ) : null}
@@ -110,7 +110,7 @@ export default function Signup() {
         <Field label="Password" htmlFor="signup-password" hint="At least 8 characters">
           <Input id="signup-password" type="password" value={form.password} onChange={set('password')} placeholder="••••••••" autoComplete="new-password" disabled={!configured} />
         </Field>
-        <Button type="submit" variant="primary" size="lg" className="block" loading={busy} disabled={!configured} icon={ArrowRight}>
+        <Button type="submit" variant="primary" size="lg" className="block" loading={busy} disabled={!configured || Boolean(inviteToken)} icon={ArrowRight}>
           {inviteToken ? 'Create account and join' : 'Create clinic account'}
         </Button>
         <p className="tiny faint">
