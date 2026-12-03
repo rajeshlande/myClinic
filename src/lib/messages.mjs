@@ -148,6 +148,10 @@ export function appointmentMessage({ clinic, doctor, patient, appointment, kind 
  * it without coming back.
  */
 export function invoiceMessage({ clinic, patient, invoice, balancePaise = null } = {}) {
+  if (invoice?.status === 'void') return {
+    kind: 'invoice', key: messageKey('invoice', invoice?.id), subject: `${invoice?.number ?? 'Bill'} · void`,
+    text: clip(`Hello ${firstName(patient?.full_name)},\n\nThis invoice has been voided. No payment is requested for this invoice.${sign(clinic)}`),
+  };
   const total = Number(invoice?.total_paise ?? 0);
   const paid = Number(invoice?.paid_paise ?? 0);
   const balance = balancePaise === null ? Math.max(total - paid, 0) : Number(balancePaise);

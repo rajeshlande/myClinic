@@ -22,6 +22,7 @@ import {
   formatTime, invoiceBalance, localISO,
 } from './logic.mjs';
 import { canMessage } from './messages.mjs';
+import { paymentCoverage, voidRequiresReconciliation } from './billing-safety.mjs';
 
 /** How the desk actually recorded a reminder. Never claims delivery it cannot prove. */
 export const REMINDER_STATUS = [
@@ -67,25 +68,24 @@ export function liveInvoices(invoices = []) {
 
 /** What came in on one day, split by payment method. */
 export function collectionsFor({ invoices = [], iso }) {
-  const paid = liveInvoices(invoices).filter((i) => Number(i.paid_paise || 0) > 0 && receivedOn(i) === iso);
+  const live = liveInvoices(invoices);
+  const coverage = live.map((invoice) => ({ invoice, ...paymentCoverage(invoice) }));
+  const unknown = coverage.filter((entry) => !entry.complete).length
+    + invoices.filter(voidRequiresReconciliation).length;
+  const paid = coverage.flatMap((entry) => entry.consistent
+    ? entry.events.filter((event) => event.paid_on === iso).map((event) => ({ event, invoice: entry.invoice })) : []);
   const rows = PAYMENT_METHODS.map((method) => {
-    const mine = paid.filter((i) => (i.method || 'cash') === method.id);
+    const mine = paid.filter(({ event }) => event.method === method.id);
     return {
-      method: method.id,
-      label: method.label,
-      count: mine.length,
-      amount: mine.reduce((total, i) => total + Number(i.paid_paise || 0), 0),
-      invoices: mine,
+      method: method.id, label: method.label, count: mine.length,
+      amount: mine.reduce((total, { event }) => total + event.amount_paise, 0),
+      invoices: mine.map(({ invoice }) => invoice),
     };
   });
   const total = rows.reduce((sum, r) => sum + r.amount, 0);
   const cash = rows.find((r) => r.method === 'cash')?.amount ?? 0;
   return {
-    iso,
-    total,
-    cash,
-    count: paid.length,
-    rows,
+    iso, total, cash, count: paid.length, rows, complete: unknown === 0, incompleteInvoices: unknown,
     used: rows.filter((r) => r.count > 0),
     average: paid.length ? Math.round(total / paid.length) : 0,
   };

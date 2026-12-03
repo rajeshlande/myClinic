@@ -2,11 +2,12 @@ import { useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Plus, Trash2, Receipt } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { appointmentInvoiceState } from '../lib/token-policy.mjs';
+import { paymentCoverage, validateInvoiceDraft } from '../lib/billing-safety.mjs';
 import { canAutoPriceConsultation } from '../lib/consultation-screen.mjs';
 import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
 import { useToast, Button, Field, Input, Select, Avatar, Badge, IconButton } from './ui.jsx';
 import {
-  DEFAULT_SERVICES, PAYMENT_METHODS, computeInvoice, formatMoney, invoiceNumber, moneyToPaise,
+  DEFAULT_SERVICES, PAYMENT_METHODS, computeInvoice, formatMoney, moneyToPaise, nextId,
   paiseToInput, today,
 } from '../lib/logic.mjs';
 
@@ -19,7 +20,9 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
   const [issuedOn, setIssuedOn] = useState(invoice?.issued_on ?? today());
   const [method, setMethod] = useState(invoice?.method ?? 'cash');
   const [notes, setNotes] = useState(invoice?.notes ?? '');
-  const [payNow, setPayNow] = useState(true);
+  const [payNow, setPayNow] = useState(false);
+  const [paymentRef, setPaymentRef] = useState('');
+  const rateEdited = useRef(false);
   const [partial, setPartial] = useState('');
   const [discount, setDiscount] = useState(invoice ? paiseToInput(invoice.discount_paise) : '0');
   const [lines, setLines] = useState(() => {
@@ -33,10 +36,10 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
   });
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const allowLeave = useWorkspaceGuard({ patientId, doctorId, issuedOn, method, notes, payNow, partial, discount, lines }, savingRef);
+  const allowLeave = useWorkspaceGuard({ patientId, doctorId, issuedOn, method, notes, payNow, partial, paymentRef, discount, lines }, savingRef);
 
   const patient = store.patients.find((p) => p.id === patientId);
-  const nextNumber = invoice?.number ?? invoiceNumber(store.invoices.length + 1, issuedOn);
+  const nextNumber = invoice?.number ?? (store.mode === 'demo' ? store.demoInvoiceNumber(issuedOn) : '');
 
   const totals = useMemo(() => {
     let mapped;
@@ -57,30 +60,40 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
     return computed;
   }, [lines, discount, store.clinic]);
 
-  const paidAmount = payNow ? (partial ? (() => { try { return moneyToPaise(partial); } catch { return 0; } })() : totals.total) : 0;
+  const paidAmount = payNow ? (() => { try { return moneyToPaise(partial); } catch { return 0; } })() : 0;
+  const formError = validateInvoiceDraft({ lines, billDiscount: discount, issuedOn, gstEnabled: store.clinic?.gst_enabled ?? true, payNow: !invoice && payNow, partial, method, existingPaid: invoice?.paid_paise ?? 0 })
+    || (!invoice && payNow && paidAmount > totals.total ? 'The payment cannot exceed the invoice total. Enter the actual amount applied.' : '')
+    || (!invoice && store.mode === 'demo' && !nextNumber ? 'Could not safely assign a demo invoice number.' : '');
 
   const setLine = (index, key) => (e) => {
     const value = e.target?.value ?? e;
+    if (index === 0 && key === 'rate') rateEdited.current = true;
     setLines((prev) => prev.map((l, i) => (i === index ? { ...l, [key]: value } : l)));
   };
 
   function pickService(index, serviceId) {
     const service = catalogue.find((s) => s.id === serviceId);
     if (!service) return;
+    if (index === 0) rateEdited.current = true;
     setLines((prev) => prev.map((l, i) => (i === index ? { ...l, service_id: service.id, name: service.name, category: service.category, rate: paiseToInput(service.price_paise) } : l)));
   }
 
   async function submit() {
     if (savingRef.current) return;
     if (!patientId || !patient) { toast.error('Choose an available patient for this invoice.'); return; }
+    if (formError) { toast.error(formError); return; }
+    const error = validateInvoiceDraft({ lines, billDiscount: discount, issuedOn, gstEnabled: store.clinic?.gst_enabled ?? true, payNow: !invoice && payNow, partial, method, existingPaid: invoice?.paid_paise ?? 0 });
+    if (error) { toast.error(error); return; }
     if (!totals.total) { toast.error('Add at least one charge.'); return; }
+    if (!invoice && payNow && paidAmount > totals.total) { toast.error('The payment cannot exceed the invoice total. Enter the actual amount applied.'); return; }
+    if (invoice && !paymentCoverage(invoice).consistent) { toast.error('Payment history is inconsistent. Review this invoice before editing.'); return; }
     if (!invoice && appointment && appointmentInvoiceState(appointment, store.invoices).kind !== 'none') { toast.error('An existing or ambiguous invoice needs review before billing this appointment.'); return; }
     if (invoice && totals.total < Number(invoice.paid_paise || 0)) { toast.error('The invoice total cannot be less than payments already recorded.'); return; }
     savingRef.current = true;
     setSaving(true);
     try {
       const payload = {
-        number: nextNumber,
+        number: invoice?.number ?? (store.mode === 'demo' ? store.demoInvoiceNumber(issuedOn) : ''),
         patient_id: patientId,
         doctor_id: doctorId || null,
         appointment_id: appointment?.id ?? invoice?.appointment_id ?? null,
@@ -91,7 +104,11 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
         tax_paise: totals.tax,
         total_paise: totals.total,
         paid_paise: invoice ? Number(invoice.paid_paise || 0) : Math.min(paidAmount, totals.total),
-        method,
+        method: invoice && Number(invoice.paid_paise || 0) > 0 ? invoice.method : method,
+        ...(!invoice && store.mode === 'demo' ? {
+          payment_events: payNow ? [{ id: nextId('payment'), amount_paise: paidAmount, method, paid_on: today(), reference: paymentRef.trim() }] : [],
+          paid_on: payNow ? today() : null, payment_ref: payNow ? paymentRef.trim() : '',
+        } : {}),
         status: (invoice ? Number(invoice.paid_paise || 0) : paidAmount) >= totals.total ? 'paid' : (invoice ? Number(invoice.paid_paise || 0) : paidAmount) > 0 ? 'partial' : 'unpaid',
         notes: notes.trim(),
       };
@@ -105,7 +122,7 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
         toast.success('Invoice updated.');
       } else {
         saved = await store.create('invoices', payload);
-        toast.success(`Invoice ${payload.number} saved.`);
+        toast.success(`Invoice ${saved.number} saved.`);
       }
       allowLeave();
       onCreated?.(saved);
@@ -142,14 +159,21 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
             )}
           </Field>
           <Field label="Treating doctor">
-            <Select value={doctorId} disabled={Boolean(appointment)} onChange={(e) => setDoctorId(e.target.value)}>
+            <Select value={doctorId} disabled={Boolean(appointment)} onChange={(e) => {
+              const id = e.target.value; setDoctorId(id);
+              if (!invoice && !rateEdited.current) {
+                const selected = store.doctors.find((d) => d.id === id);
+                const fee = selected?.fee_paise;
+                setLines((prev) => prev.map((line, i) => i === 0 && line.service_id === 'svc-consult' ? { ...line, rate: fee == null ? '' : paiseToInput(fee) } : line));
+              }
+            }}>
               <option value="">Unassigned</option>
               {store.doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
             </Select>
           </Field>
           <Field label="Invoice date"><Input type="date" value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} /></Field>
           <Field label="Payment method">
-            <Select value={method} onChange={(e) => setMethod(e.target.value)}>{PAYMENT_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Select>
+            <Select value={method} disabled={Boolean(invoice && Number(invoice.paid_paise || 0) > 0)} onChange={(e) => setMethod(e.target.value)}>{PAYMENT_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Select>
           </Field>
         </div>
 
@@ -195,7 +219,8 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
         </div>
 
         <div className="card pad" style={{ background: 'var(--surface-2)' }}>
-          <div className="stack" style={{ gap: 6 }}>
+          {formError ? <p role="alert" className="small" style={{ color: 'var(--danger)' }}>{formError}</p> : null}
+          {!formError ? <div className="stack" style={{ gap: 6 }}>
             <div className="row small"><span className="muted">Subtotal</span><span className="spacer" /><span className="mono">{formatMoney(totals.subtotal)}</span></div>
             {totals.lineDiscount + totals.billDiscount ? <div className="row small"><span className="muted">Discount</span><span className="spacer" /><span className="mono">−{formatMoney(totals.lineDiscount + totals.billDiscount)}</span></div> : null}
             {totals.tax ? <div className="row small"><span className="muted">GST</span><span className="spacer" /><span className="mono">{formatMoney(totals.tax)}</span></div> : null}
@@ -204,23 +229,24 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
               <span className="spacer" />
               <span className="strong mono" style={{ fontSize: '1.1rem' }}>{formatMoney(totals.total)}</span>
             </div>
-          </div>
+          </div> : null}
           {invoice ? <p className="small muted">Previously recorded payment: {formatMoney(Number(invoice.paid_paise || 0))}. Use Collect payment to record additional payments.</p> : <div className="row wrap" style={{ marginTop: 12, gap: 10 }}>
             <label className="check"><input type="checkbox" checked={payNow} onChange={(e) => setPayNow(e.target.checked)} /> Record a payment now</label>
             {payNow ? (
               <div className="row" style={{ gap: 6, flex: 1, minWidth: 180 }}>
                 <span className="tiny muted">Amount ₹</span>
-                <Input value={partial} onChange={(e) => setPartial(e.target.value)} placeholder={paiseToInput(totals.total)} inputMode="decimal" style={{ maxWidth: 130 }} />
-                <Badge tone={paidAmount >= totals.total ? 'success' : 'warn'}>{paidAmount >= totals.total ? 'Paid in full' : `Part payment · balance ${formatMoney(Math.max(0, totals.total - paidAmount))}`}</Badge>
+                <Input aria-label="Payment amount received" value={partial} onChange={(e) => setPartial(e.target.value)} placeholder="Enter amount" inputMode="decimal" style={{ maxWidth: 130 }} />
+                <Badge tone={paidAmount > totals.total ? 'danger' : paidAmount === totals.total && paidAmount > 0 ? 'success' : 'warn'}>{paidAmount > totals.total ? 'Exceeds total' : paidAmount === totals.total && paidAmount > 0 ? 'Paid in full' : `Balance ${formatMoney(Math.max(0, totals.total - paidAmount))}`}</Badge>
               </div>
             ) : <Badge tone="danger">Unpaid · added to dues</Badge>}
           </div>}
+          {!invoice && payNow ? <Field label="Payment reference (optional)"><Input value={paymentRef} onChange={(e) => setPaymentRef(e.target.value)} maxLength={60} /></Field> : null}
         </div>
       </div>
       </div>
       <div className="consultation-workspace-actions">
         <Button variant="ghost" onClick={onClose} disabled={saving} type="button">Cancel</Button>
-        <Button variant="primary" onClick={submit} loading={saving} type="button" icon={Receipt}>{invoice ? 'Save invoice' : `Save · ${formatMoney(totals.total)}`}</Button>
+        <Button variant="primary" onClick={submit} loading={saving} disabled={Boolean(formError)} type="button" icon={Receipt}>{invoice ? 'Save invoice' : formError ? 'Review invoice' : `Save · ${formatMoney(totals.total)}`}</Button>
       </div>
     </div>
   );

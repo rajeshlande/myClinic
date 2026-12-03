@@ -17,6 +17,7 @@ import { invoiceMessage } from '../lib/messages.mjs';
 import MessageSheet from '../components/MessageSheet.jsx';
 import UpiQr from '../components/UpiQr.jsx';
 import CollectPayment from '../components/CollectPayment.jsx';
+import { paymentCoverage } from '../lib/billing-safety.mjs';
 
 /** A labelled block used across the document: uppercase eyebrow over a value. */
 function DocField({ label, children, align = 'left' }) {
@@ -52,9 +53,12 @@ export default function InvoiceView() {
   const clinic = store.clinic ?? {};
   const meta = invoiceStatus(invoice);
   const balance = invoiceBalance(invoice);
+  const isVoid = invoice.status === 'void';
   const settled = balance <= 0;
+  const coverage = paymentCoverage(invoice);
+  const lineDiscounts = (invoice.lines ?? []).reduce((sum, line) => sum + Math.max(0, Number(line.discount) || 0), 0);
   const upiConfigured = isValidUpiId(clinic.upi_id);
-  const showQr = !settled && clinic.upi_qr_on_invoices !== false && upiConfigured;
+  const showQr = !isVoid && !settled && clinic.upi_qr_on_invoices !== false && upiConfigured;
   const upiLink = showQr ? invoiceUpiLink(invoice, clinic, balance) : null;
   const methodLabel = PAYMENT_METHODS.find((m) => m.id === invoice.method)?.label ?? invoice.method;
 
@@ -88,7 +92,7 @@ export default function InvoiceView() {
         <span className="spacer" />
         <Badge tone={meta.tone}>{meta.label}</Badge>
         {can(store.role ?? 'owner', 'invoice:create') && invoice.status !== 'void' ? <Button size="sm" variant="ghost" icon={Pencil} onClick={() => editInvoice(invoice.id)}>Edit invoice</Button> : null}
-        <Button size="sm" variant="ghost" icon={MessageSquare} onClick={() => setMsgOpen(true)}>WhatsApp</Button>
+        {!isVoid ? <Button size="sm" variant="ghost" icon={MessageSquare} onClick={() => setMsgOpen(true)}>WhatsApp</Button> : null}
         <Button size="sm" variant="subtle" icon={Download} onClick={exportCsv}>CSV</Button>
         <Button size="sm" variant="primary" icon={Printer} onClick={printSheet}>Print / PDF</Button>
       </div>
@@ -128,9 +132,9 @@ export default function InvoiceView() {
             </span>
           </DocField>
           <DocField label="Payment">
-            <strong>{methodLabel}</strong>
+            <strong>{isVoid ? 'Void' : Number(invoice.paid_paise || 0) > 0 ? `Last method: ${methodLabel}` : 'No payment recorded'}</strong>
             <span className="doc-sub">
-              {settled
+              {isVoid ? 'Voided — no payment requested' : settled
                 ? `Settled${invoice.paid_on ? ` on ${formatDate(invoice.paid_on)}` : ''}`
                 : `Due ${formatMoney(balance)}`}
               {invoice.payment_ref ? <><br />Ref {invoice.payment_ref}</> : null}
@@ -195,7 +199,9 @@ export default function InvoiceView() {
         <div className="inv-settle">
           {/* left: how to pay (only while money is owed) */}
           <div className="inv-pay">
-            {!settled && showQr && upiLink ? (
+            {isVoid ? (
+              <div className="inv-pay-note"><strong className="small">Voided invoice — do not pay</strong></div>
+            ) : !settled && showQr && upiLink ? (
               <div className="inv-upi">
                 <UpiQr value={upiLink} size={132} className="inv-upi-code" label={`Scan to pay ${formatMoney(balance)} to ${upiPayeeName(clinic)}`} />
                 <div className="inv-upi-text">
@@ -222,11 +228,13 @@ export default function InvoiceView() {
                 <div>
                   <strong className="small">Paid in full — thank you</strong>
                   <div className="tiny faint">
-                    {methodLabel}{invoice.paid_on ? ` · ${formatDate(invoice.paid_on)}` : ''}{invoice.payment_ref ? ` · Ref ${invoice.payment_ref}` : ''}
+                    {Number(invoice.paid_paise || 0) > 0 ? `Last recorded method: ${methodLabel}` : ''}{invoice.paid_on ? ` · ${formatDate(invoice.paid_on)}` : ''}{invoice.payment_ref ? ` · Ref ${invoice.payment_ref}` : ''}
                   </div>
                 </div>
               </div>
             )}
+            {!isVoid && coverage.consistent && coverage.events.length ? <div className="small"><strong>Tracked payments</strong>{coverage.events.map((event) => <div key={event.id}>{formatDate(event.paid_on)} · {PAYMENT_METHODS.find((m) => m.id === event.method)?.label ?? event.method} · {formatMoney(event.amount_paise)}{event.reference ? ` · Ref ${event.reference}` : ''}</div>)}</div> : null}
+            {!isVoid && !coverage.complete ? <p className="tiny muted">Payment history incomplete; earlier amounts and methods require reconciliation.</p> : null}
             {invoice.notes ? <p className="inv-notes"><strong>Notes:</strong> {invoice.notes}</p> : null}
           </div>
 
@@ -234,7 +242,8 @@ export default function InvoiceView() {
           <div className="inv-totals">
             {[
               ['Subtotal', invoice.subtotal_paise],
-              ...(invoice.discount_paise ? [['Discount', -invoice.discount_paise]] : []),
+              ...(lineDiscounts ? [['Line discounts', -lineDiscounts]] : []),
+              ...(invoice.discount_paise ? [['Bill discount', -invoice.discount_paise]] : []),
               ...(invoice.tax_paise ? [['GST', invoice.tax_paise]] : []),
             ].map(([label, value]) => (
               <div key={label} className="inv-total-row">
@@ -247,12 +256,12 @@ export default function InvoiceView() {
               <span className="mono">{formatMoney(invoice.total_paise)}</span>
             </div>
             <div className="inv-total-row">
-              <span>Paid · {methodLabel}</span>
+              <span>Paid · all methods</span>
               <span className="mono">{formatMoney(invoice.paid_paise)}</span>
             </div>
             <div className={`inv-total-row ${settled ? 'due-settled' : 'due'}`}>
-              <span>{settled ? 'Balance' : 'Balance due'}</span>
-              <span className="mono">{formatMoney(balance)}</span>
+              <span>{isVoid ? 'Balance' : settled ? 'Balance' : 'Balance due'}</span>
+              <span className="mono">{isVoid ? '—' : formatMoney(balance)}</span>
             </div>
             <p className="inv-in-words">{amountInWords(invoice.total_paise)}</p>
           </div>
@@ -277,7 +286,7 @@ export default function InvoiceView() {
       <div className="doc-actions no-print">
         <Card className="pad" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <span className="small muted">
-            {settled ? 'Settled' : `${formatMoney(balance)} outstanding`} · issued {formatDate(invoice.issued_on)}
+            {isVoid ? 'Voided invoice' : settled ? 'Settled' : `${formatMoney(balance)} outstanding`} · issued {formatDate(invoice.issued_on)}
           </span>
           <span className="spacer" />
           {!settled && invoice.status !== 'void' ? (
@@ -288,7 +297,7 @@ export default function InvoiceView() {
       </div>
 
       <MessageSheet
-        open={msgOpen}
+        open={msgOpen && !isVoid}
         onClose={() => setMsgOpen(false)}
         patient={patient}
         message={message}

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Copy, HandCoins, Smartphone } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useToast, Badge, Button, Field, Input, Modal, Segmented } from './ui.jsx';
 import UpiQr from './UpiQr.jsx';
+import { paymentCoverage } from '../lib/billing-safety.mjs';
 import {
-  PAYMENT_METHODS, applyPayment, formatDate, formatMoney, invoiceBalance, invoiceStatus, moneyToPaise, paiseToInput, today,
+  PAYMENT_METHODS, applyPayment, formatDate, formatMoney, invoiceBalance, invoiceStatus, moneyToPaise, nextId, paiseToInput, today,
 } from '../lib/logic.mjs';
 import { UPI_APPS, invoiceUpiLink, isValidUpiId, normaliseVpa, upiPayeeName } from '../lib/upi.mjs';
 
@@ -28,6 +29,9 @@ export default function CollectPayment({ invoice, open, onClose, onDone }) {
   const [method, setMethod] = useState('upi');
   const [reference, setReference] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const latestStore = useRef(store);
+  latestStore.current = store;
   const [copied, setCopied] = useState(false);
 
   // Re-arm the sheet every time it opens on a (possibly different) invoice.
@@ -35,7 +39,7 @@ export default function CollectPayment({ invoice, open, onClose, onDone }) {
     if (!open || !invoice) return;
     setAmount(paiseToInput(balance));
     setMethod(invoice.method === 'credit' ? 'cash' : (invoice.method || 'upi'));
-    setReference(invoice.payment_ref ?? '');
+    setReference('');
     setCopied(false);
   }, [open, invoice?.id, balance]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -46,7 +50,7 @@ export default function CollectPayment({ invoice, open, onClose, onDone }) {
   const preview = invoice ? applyPayment(invoice, amountPaise) : null;
   const upiReady = isValidUpiId(clinic.upi_id);
   const upiLink = useMemo(
-    () => (upiReady && preview?.applied ? invoiceUpiLink(invoice, clinic, preview.applied) : null),
+    () => (invoice?.status !== 'void' && upiReady && preview?.applied && !preview.overshoot ? invoiceUpiLink(invoice, clinic, preview.applied) : null),
     [upiReady, preview?.applied, invoice, clinic],
   );
   const settled = balance <= 0;
@@ -62,17 +66,24 @@ export default function CollectPayment({ invoice, open, onClose, onDone }) {
   }
 
   async function submit() {
-    if (!invoice || !preview) return;
-    if (isVoid) { toast.error('A void invoice cannot take a payment.'); return; }
+    if (!invoice || !preview || savingRef.current) return;
+    const latest = latestStore.current.invoices.find((i) => i.id === invoice.id);
+    if (!latest || latest.status === 'void') { toast.error('This invoice is unavailable or void.'); return; }
+    if (latest.paid_paise !== invoice.paid_paise || latest.total_paise !== invoice.total_paise || latest.status !== invoice.status || JSON.stringify(latest.payment_events ?? []) !== JSON.stringify(invoice.payment_events ?? [])) { toast.error('The invoice changed. Close and reopen payment to review the current balance.'); return; }
+    if (!paymentCoverage(latest).consistent) { toast.error('Payment history is inconsistent. Review it before collecting.'); return; }
     if (preview.applied <= 0) { toast.error('Enter an amount above zero.'); return; }
+    if (preview.overshoot > 0) { toast.error('The payment cannot exceed the balance. Enter the amount applied.'); return; }
+    savingRef.current = true;
     setSaving(true);
     try {
+      const event = { id: nextId('payment'), amount_paise: preview.applied, method, paid_on: today(), reference: reference.trim().slice(0, 60) };
       await store.update('invoices', invoice.id, {
         paid_paise: preview.paid,
         status: preview.status,
         method,
-        paid_on: today(),
-        payment_ref: reference.trim().slice(0, 60),
+        paid_on: event.paid_on,
+        payment_ref: event.reference,
+        ...(store.mode === 'demo' ? { payment_events: [...paymentCoverage(latest).events, event] } : {}),
       });
       const label = PAYMENT_METHODS.find((m) => m.id === method)?.label ?? method;
       toast.success(
@@ -85,6 +96,7 @@ export default function CollectPayment({ invoice, open, onClose, onDone }) {
     } catch (e) {
       toast.error(e?.message ?? 'Could not record the payment.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -105,7 +117,7 @@ export default function CollectPayment({ invoice, open, onClose, onDone }) {
           icon={HandCoins}
           onClick={submit}
           loading={saving}
-          disabled={settled || isVoid || preview?.applied <= 0}
+          disabled={settled || isVoid || preview?.applied <= 0 || preview?.overshoot > 0}
           type="button"
         >
           {settled ? 'Already settled' : `Record ${formatMoney(preview?.applied ?? 0)}`}
@@ -140,7 +152,7 @@ export default function CollectPayment({ invoice, open, onClose, onDone }) {
         ) : (
           <>
             {/* ------------------------------------------------------ amount */}
-            <Field label="Amount received ₹" hint={preview?.overshoot > 0 ? `Only ${formatMoney(balance)} can be applied — the rest is ignored.` : 'Part payments are allowed; the balance stays open.'}>
+            <Field label="Amount received ₹" hint={preview?.overshoot > 0 ? `Amount exceeds the ${formatMoney(balance)} balance. Enter the amount to apply.` : 'Part payments are allowed; the balance stays open.'}>
               <Input
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -188,7 +200,7 @@ export default function CollectPayment({ invoice, open, onClose, onDone }) {
                 <div className="pay-hint">
                   <Smartphone size={14} />
                   <span>
-                    No UPI ID set for this clinic yet. Add one in <strong>Settings → Payments</strong> to show a scannable QR on invoices.
+                    {upiReady ? 'Enter a valid amount no greater than the balance to show a QR.' : <>No UPI ID set for this clinic yet. Add one in <strong>Settings → Payments</strong> to show a scannable QR on invoices.</>}
                   </span>
                 </div>
               )

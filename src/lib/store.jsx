@@ -3,6 +3,7 @@ import { supabase, supabaseConfigured } from './supabase.js';
 import { makeDemoWorkspace } from './demo-data.js';
 import { inviteDefaults, recallInviteToken, rememberInviteError, rememberInviteToken } from './invites.mjs';
 import { nextId } from './logic.mjs';
+import { nextDemoInvoiceNumber } from './billing-safety.mjs';
 import { DEFAULT_PLAN, planLabel, planLimits } from './plans.mjs';
 import { currentPlan } from './current-plan.mjs';
 import {
@@ -440,6 +441,9 @@ export function StoreProvider({ children, session }) {
     const t = setInterval(() => { if (navigator.onLine) flush(); }, FLUSH_INTERVAL_MS);
     return () => clearInterval(t);
   }, [online, mode, flush]);
+
+  // A preview for the fictional demo only. This is not a server allocator or a cross-tab lock.
+  const demoInvoiceNumber = useCallback((date) => nextDemoInvoiceNumber(stateRef.current.invoices, date), []);
 
   /* --------------------------------------------------------------------- writes */
   const create = useCallback(async (table, row) => {
@@ -1237,7 +1241,7 @@ export function StoreProvider({ children, session }) {
     // sync surface
     online, pending, conflicts, syncState, lastSyncedAt, usingCache,
     flushNow: flush, resolveConflict, dismissConflict,
-    create, update, updateNow, remove, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     refresh, resetDemo, enterDemo: bootDemo,
     // drug directory (schema 14) — searched on the server, always optional
@@ -1251,7 +1255,7 @@ export function StoreProvider({ children, session }) {
     syncCentralNow, probeCentral,
   }), [ready, error, savedAt, mode, needsOnboarding, state, session, online, pending, conflicts,
     syncState, lastSyncedAt, usingCache, flush, resolveConflict, dismissConflict,
-    create, update, updateNow, remove, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     resetDemo, bootDemo, refresh, searchDrugDirectory,
     currentStaff, role, allowedBranchIds, scopedRows, branchScope, branchOptions, switchable,

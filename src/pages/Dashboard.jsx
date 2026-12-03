@@ -110,14 +110,16 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {canSeeMoney ? <p className="small muted" role="status">Financial chart amounts below group invoice balances by issue date, not payment date; method mixes may reflect only the latest method. Do not use them for collection reconciliation.</p> : null}
+
       {/* KPIs */}
       <div className="grid kpis kpi-compactable">
         <Kpi quiet label="Today’s appointments" value={todayAppts.length} icon={CalendarPlus} meta={`${seenToday} seen · ${queue.length} waiting`} />
         {canSeeMoney ? (
           <>
-            <Kpi quiet label="Collected this month" value={formatMoney(totals.collected, { compact: totals.collected >= 100000 })} icon={IndianRupee}
+            <Kpi quiet label="Paid on invoices issued this month" value={formatMoney(totals.collected, { compact: totals.collected >= 100000 })} icon={IndianRupee}
               trend={revenueDelta == null ? null : { dir: revenueDelta >= 0 ? 'up' : 'down', label: `${revenueDelta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(revenueDelta * 100))}% vs last month` }}
-              meta={`${formatMoney(collectedToday, { compact: Math.abs(collectedToday) >= 10000000 })} today`} accent />
+              meta={`${formatMoney(collectedToday, { compact: Math.abs(collectedToday) >= 10000000 })} on invoices issued today`} accent />
             <Kpi quiet label="Outstanding dues" value={formatMoney(dues, { compact: dues >= 100000 })} icon={Wallet} meta={`${duesCount} open invoice${duesCount === 1 ? '' : 's'}`} />
           </>
         ) : (
@@ -196,7 +198,7 @@ export default function Dashboard() {
                   {todayAppts.filter((a) => a.status === 'completed').length ? (
                     <div className="row tiny muted" style={{ marginTop: 12, gap: 6 }}>
                       <CheckCircle2 size={13} style={{ color: 'var(--success)' }} />
-                      {seenToday} completed today · {formatMoney(collectedToday)} collected
+                      {seenToday} completed today{canSeeMoney ? ` · ${formatMoney(collectedToday)} paid on today’s invoices` : ''}
                     </div>
                   ) : null}
                 </div>
@@ -208,14 +210,14 @@ export default function Dashboard() {
 
           {canSeeMoney ? (
           <Card>
-            <CardHead title="Revenue vs billed" sub="Last six months · collected is what actually landed" icon={TrendingUp}
-              action={<div className="legend"><span><i className="swatch" style={{ background: 'var(--brand-500)' }} />Collected</span><span><i className="swatch" style={{ background: 'var(--chart-secondary)' }} />Billed</span></div>} />
+            <CardHead title="Revenue vs billed" sub="Last six months · paid amounts grouped by invoice issue month" icon={TrendingUp}
+              action={<div className="legend"><span><i className="swatch" style={{ background: 'var(--brand-500)' }} />Paid on invoices</span><span><i className="swatch" style={{ background: 'var(--chart-secondary)' }} />Billed</span></div>} />
             <div className="card-body">
               <TrendChart series={revSeries} valueKey="collected" secondaryKey="billed" height={190} />
               <div className="row wrap" style={{ gap: 18, marginTop: 6 }}>
                 <div><span className="eyebrow">Billed</span><div className="strong mono">{formatMoney(totals.billed)}</div></div>
-                <div><span className="eyebrow">Collected</span><div className="strong mono">{formatMoney(totals.collected)}</div></div>
-                <div><span className="eyebrow">Collected rate</span><div className="strong mono">{collectedRate}%</div></div>
+                <div><span className="eyebrow">Paid on invoices</span><div className="strong mono">{formatMoney(totals.collected)}</div></div>
+                <div><span className="eyebrow">Paid rate on invoices</span><div className="strong mono">{collectedRate}%</div></div>
                 <span className="spacer" />
                 <Button size="sm" variant="ghost" icon={ChevronRight} onClick={() => navigate('/app/reports')}>Reports</Button>
               </div>
@@ -275,7 +277,7 @@ export default function Dashboard() {
                 <Donut
                   items={cats.map((c) => ({ label: c.category, value: c.amount }))}
                   centerValue={formatMoney(totals.collected, { compact: true })}
-                  centerLabel="collected"
+                  centerLabel="paid on invoices"
                 />
               </div>
             </Card>

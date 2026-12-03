@@ -109,10 +109,11 @@ export default function Reports() {
         <Button variant="primary" icon={Printer} onClick={() => window.print()}>Print</Button>
       </div>
 
+      {canSeeMoney ? <p className="small muted" role="status">Financial reports group invoice paid amounts by issue date and use the last recorded method, not a complete payment ledger. Do not use these figures or exports for collection reconciliation.</p> : null}
       <div className="grid kpis kpi-compactable">
         {canSeeMoney ? (
           <>
-            <Kpi quiet label="Collected" value={formatMoney(totals.collected, { compact: totals.collected >= 100000 })} icon={IndianRupee}
+            <Kpi quiet label="Paid on invoices issued" value={formatMoney(totals.collected, { compact: totals.collected >= 100000 })} icon={IndianRupee}
               trend={prev.collected ? { dir: delta >= 0 ? 'up' : 'down', label: `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}% on last month` } : null}
               meta={`${formatMoney(prev.collected, { compact: Math.abs(prev.collected) >= 10000000 })} last month`} accent />
             <Kpi quiet label="Billed" value={formatMoney(totals.billed, { compact: totals.billed >= 100000 })} icon={CreditCard} meta={`${totals.invoices} invoices`} />
@@ -127,17 +128,17 @@ export default function Reports() {
       {canSeeMoney ? (
       <div className="split">
         <Card>
-          <CardHead title="Revenue trend" sub="Six months · collected vs billed" icon={TrendingUp}
-            action={<div className="legend"><span><i className="swatch" style={{ background: 'var(--brand-500)' }} />Collected</span><span><i className="swatch" style={{ background: 'var(--chart-secondary)' }} />Billed</span></div>} />
+          <CardHead title="Revenue trend" sub="Six months · paid amounts grouped by invoice issue month" icon={TrendingUp}
+            action={<div className="legend"><span><i className="swatch" style={{ background: 'var(--brand-500)' }} />Paid on invoices</span><span><i className="swatch" style={{ background: 'var(--chart-secondary)' }} />Billed</span></div>} />
           <div className="card-body"><TrendChart series={rev} height={220} /></div>
         </Card>
         <Card>
-          <CardHead title="Payer mix" sub={monthLabel(month)} icon={PieChart} />
+          <CardHead title="Last recorded method mix" sub={monthLabel(month)} icon={PieChart} />
           <div className="card-body">
             <Donut
               items={payers.map((p) => ({ label: PAYMENT_METHODS.find((m) => m.id === p.method)?.label ?? p.method, value: p.amount }))}
               centerValue={formatMoney(totals.collected, { compact: true })}
-              centerLabel="collected"
+              centerLabel="paid on invoices"
               size={150}
             />
           </div>

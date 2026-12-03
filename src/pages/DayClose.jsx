@@ -81,7 +81,7 @@ export default function DayClose() {
   const money = collectionsFor({ invoices: dayScope.invoices, iso });
 
   async function closeDay() {
-    if (!canClose) return;
+    if (!canClose || store.mode === 'live' || !money.complete) { toast.error('Day close is unavailable until payment history is complete and server-confirmed.'); return; }
     setBusy(true);
     const snapshot = closeSnapshot({
       totals, variance, note, closedBy: store.currentStaff?.id ?? null,
@@ -107,7 +107,7 @@ export default function DayClose() {
   }
 
   async function reopenDay() {
-    if (!existing) return;
+    if (!existing || store.mode === 'live') { toast.error('Live day close is temporarily unavailable.'); return; }
     setBusy(true);
     try {
       await store.update('day_closes', existing.id, { status: 'reopened' });
@@ -175,8 +175,8 @@ export default function DayClose() {
         <Field label="Day" className="day-picker">
           <Input type="date" value={iso} max={t} onChange={(e) => setIso(e.target.value || t)} aria-label="Day to close" />
         </Field>
-        <Button variant="subtle" icon={ClipboardCopy} onClick={copySummary}>Copy sheet</Button>
-        <Button variant="subtle" icon={Download} onClick={exportSheet}>Export</Button>
+        <Button variant="subtle" icon={ClipboardCopy} onClick={copySummary} disabled={!money.complete}>Copy sheet</Button>
+        <Button variant="subtle" icon={Download} onClick={exportSheet} disabled={!money.complete}>Export</Button>
       </div>
 
       {store.mode === 'live' && store.schemaReady === false ? (
@@ -194,9 +194,10 @@ export default function DayClose() {
         </Card>
       ) : null}
 
+      {(!money.complete || store.mode === 'live') ? <Card className="pad"><p role="alert" className="small">{store.mode === 'live' ? 'Live day close is temporarily disabled until server-confirmed accounting is available. ' : ''}{!money.complete ? 'Payment history is incomplete or a void invoice had payments. Figures below include tracked payments only and cannot be used for reconciliation.' : ''}</p></Card> : null}
       <div className="grid kpis kpi-compactable">
-        <Kpi label="Collected" value={amount(totals.collected)} icon={IndianRupee} meta={`${money.count} payments · ${money.average ? `${amount(money.average)} average` : 'none yet'}`} accent />
-        <Kpi label="Cash in drawer" value={amount(totals.cash)} icon={Banknote} meta={variance.state === 'uncounted' ? 'not counted yet' : variance.label} />
+        <Kpi label={money.complete ? 'Collected' : 'Tracked payments'} value={amount(totals.collected)} icon={IndianRupee} meta={`${money.count} payments · ${money.average ? `${amount(money.average)} average` : 'none yet'}`} accent />
+        <Kpi label={money.complete ? 'Cash in drawer' : 'Tracked cash'} value={amount(totals.cash)} icon={Banknote} meta={variance.state === 'uncounted' ? 'not counted yet' : variance.label} />
         <Kpi label="Billed" value={amount(totals.billed)} icon={Receipt} meta={`${totals.invoices} invoices`} />
         <Kpi label="Still owed" value={amount(totals.dues)} icon={Wallet} meta={`${totals.duesCount} open bills · ${amount(totals.balanceToday)} from today`} />
       </div>
@@ -308,7 +309,7 @@ export default function DayClose() {
             />
             <div className="card-body stack" style={{ gap: 12 }}>
               <StatRow items={[
-                { label: 'Cash expected', value: amount(variance.expected) },
+                { label: money.complete ? 'Cash expected' : 'Tracked cash only', value: amount(variance.expected) },
                 { label: 'Cash counted', value: variance.counted === null ? '—' : amount(variance.counted) },
                 { label: 'Difference', value: variance.variance === null ? '—' : `${variance.variance > 0 ? '+' : ''}${amount(variance.variance)}` },
               ]} />
@@ -331,7 +332,7 @@ export default function DayClose() {
 
               {!closed ? (
                 <>
-                  <Field label="Cash counted in the drawer" hint={`Expected ${amount(variance.expected)}. Leave blank if you are not counting today.`}>
+                  <Field label="Cash counted in the drawer" hint={money.complete ? `Expected ${amount(variance.expected)}. Leave blank if you are not counting today.` : 'Expected cash is unknown until payment history is reconciled.'}>
                     <div className="row" style={{ gap: 8 }}>
                       <Input
                         inputMode="decimal" placeholder="0"
@@ -340,6 +341,7 @@ export default function DayClose() {
                       />
                       <Button
                         variant="ghost" size="sm" type="button"
+                        disabled={!money.complete}
                         onClick={() => setCounted(paiseToInput(variance.expected))}
                       >
                         Same as expected
@@ -355,16 +357,16 @@ export default function DayClose() {
                   <Field label="Note for the day" hint="Shown on the closed sheet — for example a late card settlement.">
                     <Textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
                   </Field>
-                  <Button variant="primary" block icon={CheckCircle2} loading={busy} disabled={!canClose} onClick={closeDay}>
+                  <Button variant="primary" block icon={CheckCircle2} loading={busy} disabled={!canClose || store.mode === 'live' || !money.complete} onClick={closeDay}>
                     {existing ? 'Update the close' : `Close ${relativeDay(iso) === 'Today' ? 'today' : formatDate(iso, { withYear: false })}`}
                   </Button>
-                  {!canClose ? <p className="tiny faint">Only an owner or the front desk can close the day.</p> : null}
+                  {!canClose ? <p className="tiny faint">Only the owner can close the day.</p> : null}
                   <p className="tiny faint" style={{ margin: 0 }}>
                     Closing stores a snapshot: these figures stay as they are even after tomorrow's invoices arrive.
                   </p>
                 </>
               ) : (
-                <Button variant="subtle" block icon={RotateCcw} loading={busy} disabled={!canClose} onClick={reopenDay}>
+                <Button variant="subtle" block icon={RotateCcw} loading={busy} disabled={!canClose || store.mode === 'live'} onClick={reopenDay}>
                   Reopen the day
                 </Button>
               )}

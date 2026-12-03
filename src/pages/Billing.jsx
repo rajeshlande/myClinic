@@ -7,6 +7,7 @@ import { useStore } from '../lib/store.jsx';
 import { useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Kpi, SearchInput, Select, Tabs } from '../components/ui.jsx';
 import CollectPayment from '../components/CollectPayment.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
+import { paymentCoverage, trackedCollections } from '../lib/billing-safety.mjs';
 import {
   PAYMENT_METHODS, currentMonth, downloadFile, formatDate, formatMoney, invoiceBalance, invoiceStatus,
   monthLabel, sumBy, toCSV, today,
@@ -39,9 +40,9 @@ export default function Billing() {
 
   const monthInvoices = useMemo(() => store.invoices.filter((i) => i.status !== 'void' && i.issued_on.startsWith(month)), [store.invoices, month]);
   const billed = sumBy(monthInvoices, (i) => i.total_paise);
-  const collected = sumBy(monthInvoices, (i) => i.paid_paise);
+  const monthReceipts = trackedCollections(store.invoices, `${month}-01`, today());
   const outstanding = useMemo(() => store.invoices.filter((i) => i.status !== 'void').reduce((s, i) => s + invoiceBalance(i), 0), [store.invoices]);
-  const collectedToday = sumBy(store.invoices.filter((i) => i.issued_on === today() && i.status !== 'void'), (i) => i.paid_paise);
+  const todayReceipts = trackedCollections(store.invoices, today(), today());
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -73,7 +74,9 @@ export default function Billing() {
       { label: 'Total', value: (i) => (Number(i.total_paise) / 100).toFixed(2) },
       { label: 'Paid', value: (i) => (Number(i.paid_paise) / 100).toFixed(2) },
       { label: 'Balance', value: (i) => (invoiceBalance(i) / 100).toFixed(2) },
-      { label: 'Method', key: 'method' },
+      { label: 'Last recorded method', key: 'method' },
+      { label: 'Payment history', value: (i) => { const c = paymentCoverage(i); return c.consistent ? c.events.map((e) => `${e.paid_on} ${e.method} ${(e.amount_paise / 100).toFixed(2)}${e.reference ? ` ref ${e.reference}` : ''}`).join('; ') : 'INCONSISTENT'; } },
+      { label: 'History completeness', value: (i) => paymentCoverage(i).complete ? 'complete' : 'incomplete — reconcile' },
       { label: 'Status', key: 'status' },
     ]);
     downloadFile(`myclinic-invoices-${today()}.csv`, csv);
@@ -91,16 +94,18 @@ export default function Billing() {
         <Button variant="primary" icon={Plus} onClick={() => newInvoice()}>New invoice</Button>
       </div>
       <div className="grid kpis kpi-compactable">
-        <Kpi label="Collected today" value={formatMoney(collectedToday)} icon={IndianRupee} meta={`${monthLabel(month)} · ${formatMoney(collected, { compact: true })}`} accent />
+        <Kpi label={todayReceipts.complete ? 'Collected today' : 'Tracked receipts today'} value={formatMoney(todayReceipts.amount)} icon={IndianRupee} meta={`${monthLabel(month)} · ${formatMoney(monthReceipts.amount, { compact: true })} tracked${todayReceipts.complete ? '' : ' · incomplete history'}`} accent />
         <Kpi label="Billed this month" value={formatMoney(billed, { compact: billed >= 100000 })} icon={Receipt} meta={`${monthInvoices.length} invoices`} />
-        <Kpi label="Outstanding" value={formatMoney(outstanding, { compact: outstanding >= 100000 })} icon={Wallet} meta={`${store.invoices.filter((i) => invoiceBalance(i) > 0).length} open`} />
+        <Kpi label="Outstanding" value={formatMoney(outstanding, { compact: outstanding >= 100000 })} icon={Wallet} meta={`${store.invoices.filter((i) => i.status !== 'void' && invoiceBalance(i) > 0).length} open`} />
         <Kpi label="Average ticket" value={formatMoney(monthInvoices.length ? Math.round(billed / monthInvoices.length) : 0)} icon={TrendingUp} meta="per invoice this month" />
       </div>
 
+      {!todayReceipts.complete ? <p className="small muted" role="status">Payment history is incomplete for {todayReceipts.incompleteInvoices} invoice(s). Tracked receipts are partial, not total collections; reconcile older payments before relying on these figures.</p> : null}
+
       <div className="row wrap page-titlebar" style={{ gap: 10 }}>
         <div style={{ flex: 1, minWidth: 220 }}><SearchInput value={query} onChange={setQuery} placeholder="Search invoice number or patient" /></div>
-        <Select value={method} onChange={(e) => setMethod(e.target.value)} style={{ maxWidth: 170 }} aria-label="Payment method">
-          <option value="all">All methods</option>
+        <Select value={method} onChange={(e) => setMethod(e.target.value)} style={{ maxWidth: 170 }} aria-label="Last recorded payment method">
+          <option value="all">All last methods</option>
           {PAYMENT_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
         </Select>
       </div>
@@ -118,8 +123,8 @@ export default function Billing() {
       />
 
       <Card>
-        <CardHead title={`${rows.length} invoice${rows.length === 1 ? '' : 's'}`} sub={`${formatMoney(sumBy(rows, (i) => i.total_paise))} billed · ${formatMoney(sumBy(rows, (i) => i.paid_paise))} received`} icon={CreditCard}
-          action={<Badge tone="brand">{formatMoney(rows.reduce((s, i) => s + invoiceBalance(i), 0), { compact: true })} due</Badge>} />
+        <CardHead title={`${rows.length} invoice${rows.length === 1 ? '' : 's'}`} sub={`${formatMoney(sumBy(rows.filter((i) => i.status !== 'void'), (i) => i.total_paise))} billed · ${formatMoney(sumBy(rows.filter((i) => i.status !== 'void'), (i) => i.paid_paise))} paid against these invoices`} icon={CreditCard}
+          action={<Badge tone="brand">{formatMoney(rows.filter((i) => i.status !== 'void').reduce((s, i) => s + invoiceBalance(i), 0), { compact: true })} due</Badge>} />
         <div className="card-body" style={{ paddingTop: 8 }}>
           {rows.length ? rows.slice(0, shown).map((inv) => {
             const patient = patientOf(inv.patient_id);
@@ -130,7 +135,7 @@ export default function Billing() {
                   <Avatar name={patient?.full_name ?? 'Patient'} size="sm" />
                   <span className="li-main">
                     <span className="li-title mono">{inv.number}</span>
-                    <span className="li-sub">{patient?.full_name ?? 'Patient'} · {formatDate(inv.issued_on)} · {PAYMENT_METHODS.find((m) => m.id === inv.method)?.label ?? inv.method}</span>
+                    <span className="li-sub">{patient?.full_name ?? 'Patient'} · {formatDate(inv.issued_on)} · {Number(inv.paid_paise || 0) > 0 ? `Last method: ${PAYMENT_METHODS.find((m) => m.id === inv.method)?.label ?? inv.method}` : 'No payment recorded'}</span>
                   </span>
                 </button>
                 <span className="invoice-meta">
@@ -140,7 +145,7 @@ export default function Billing() {
                 </span>
                 <div className="invoice-actions no-print">
                   {inv.status !== 'void' ? <Button size="sm" variant="ghost" onClick={() => editInvoice(inv.id)}>Edit</Button> : null}
-                  {invoiceBalance(inv) > 0 ? <Button size="sm" variant="subtle" icon={HandCoins} onClick={() => setPayFor(inv)}>Collect</Button> : null}
+                  {inv.status !== 'void' && invoiceBalance(inv) > 0 ? <Button size="sm" variant="subtle" icon={HandCoins} onClick={() => setPayFor(inv)}>Collect</Button> : null}
                 </div>
               </div>
             );

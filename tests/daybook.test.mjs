@@ -24,11 +24,13 @@ const PATIENTS = [
 const at = (h, m = 0) => new Date(`${ISO}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`);
 
 function invoice(over = {}) {
-  return {
+  const row = {
     id: 'inv-1', number: 'INV/2526/0001', patient_id: 'p1', doctor_id: 'doc-a',
     appointment_id: 'a1', issued_on: ISO, total_paise: 60000, paid_paise: 60000,
     method: 'cash', status: 'paid', lines: [], ...over,
   };
+  if (!Object.hasOwn(over, 'payment_events')) row.payment_events = row.paid_paise > 0 ? [{ id: `event-${row.id}`, amount_paise: row.paid_paise, method: row.method, paid_on: row.paid_on || row.issued_on, reference: '' }] : [];
+  return row;
 }
 
 function day() {
