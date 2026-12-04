@@ -126,7 +126,23 @@ Local PostgreSQL was run in a temporary, socket-only cluster with simplified `au
 
 The preflight rejected a wrong database, a missing acknowledgement and a second installation; the base schema and existing SQL tests also passed when rerun on the separate unprotected local database.
 
-A separate defect was reproduced before `issue_token` reaches its write: its `generate_series(time, time, interval)` call has no matching function on the tested standard PostgreSQL 17.12, so the RPC fails with `42883`. This is not presented as a production reproduction or fixed by the stop. Replacing that call alone would not make token issuance safe: its duration/availability, collisions, branch scope, idempotency and rollback semantics still need an agreed, transaction-safe redesign and real Supabase tests.
+### Legacy token issuance (`issue_token`)
+
+A separate defect was reproduced before `issue_token` reaches its write: its `generate_series(time, time, interval)` call has no matching function on the tested standard PostgreSQL 17.12, so the RPC fails with `42883`. This is not presented as a production reproduction and the write-stop does not fix it.
+
+**Do not repair that call in the branch.** `scripts/qa/scratch-token-diagnostic.sql` deliberately converts the two time arguments to local timestamps **inside a transaction that always rolls back**, purely to see what the rest of the legacy function does. With fictional fixtures on a fresh disposable database it recorded:
+
+- a token issued at 09:15 on a date both the clinic and the doctor had listed as **closed**;
+- that appointment **overlapping** an existing 09:00–10:00 booking (collision checks compare exact start times only, ignoring `duration_minutes`);
+- fixed 15-minute candidate steps from `day_start` instead of the doctor's `slot_minutes` or the requested duration;
+- an identical repeat call (a retry) creating a **second appointment and token** for the same patient/doctor/day — no idempotency key, no same-patient rule;
+- a fallback to the current wall-clock time when no candidate slot was free;
+- an active **front-desk** staff row accepted as the treating doctor;
+- branch set only incidentally by the `appointments_tag_branch` trigger, and the advisory lock shared by no other writer.
+
+The script itself asserts the original error, the temporary patch, the observations above, and that both the fixtures and the patched function definition are restored by `ROLLBACK`. It requires the exact database name `myclinic_lockdown_scratch`, a Unix-socket connection, schema 22, and a fresh database without the write-stop installed. It is diagnostic evidence from stubs, **not** a fix, migration or production verification.
+
+The replacement has to be agreed before it is written: idempotency keys, duration/closed-day/session-aware availability, constraint-level (not function-only) uniqueness and interval exclusion, role and branch authorization, typed errors, audit of the acting staff member, and every writer including `public_book` taking the same lock or constraint. `docs/TOKEN-ISSUE-CONTRACT.md` records the proposed contract, the open clinical/front-desk decisions and the verification still outstanding. The staff-visible priority flag and the client write stop stay as they are; neither is a substitute.
 
 To repeat locally, create a new disposable `myclinic_lockdown_scratch` database over a Unix socket, execute `scripts/qa/postgres-scratch-bootstrap.sql`, then `supabase/schema.sql`, then the existing `supabase/schema-tests.sql`, and finally `scripts/qa/scratch-write-stop-test.sql` with `ON_ERROR_STOP`. The final test commits fictional fixtures and installs a blocking stop: destroy the scratch database afterwards. Never point this process at a shared database, even one with the same name.
 
@@ -140,6 +156,8 @@ createdb myclinic_lockdown_scratch
 psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f scripts/qa/postgres-scratch-bootstrap.sql
 psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f supabase/schema.sql
 psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f supabase/schema-tests.sql
+# optional: legacy token diagnostic — rollback-only, needs a database with no write-stop installed
+psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f scripts/qa/scratch-token-diagnostic.sql
 psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f scripts/qa/scratch-write-stop-test.sql
 # After inspecting results, drop only the verified disposable test database:
 dropdb myclinic_lockdown_scratch
