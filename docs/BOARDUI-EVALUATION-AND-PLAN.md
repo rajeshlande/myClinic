@@ -1,0 +1,174 @@
+# BoardUI: evaluation and adoption plan
+
+Status: **plan only. Nothing installed, no dependency changed.** This document
+records what BoardUI is, how it fits this repository, what it must not touch, and
+the gates that have to pass before adoption is worth the cost.
+
+Sources: `https://www.boardui.com/getting-started` and
+`https://www.boardui.com/installation`, both fetched 2026-12-02; npm registry
+metadata for `boardui` version 0.5.12 (MIT).
+
+## 1. What BoardUI is
+
+A React design system with 106 components, distributed as **source files copied
+into your project**, not a runtime UI package. `npx boardui@latest init` installs
+`react-aria-components`, `tailwind-merge` and `@remixicon/react`, writes theme,
+typography and global stylesheets plus a `cx` utility, and prints the imports to
+add to the root layout. Individual components arrive with
+`npx boardui@latest add <name>`, including their internal dependencies.
+
+Facts that matter for a decision:
+
+- **Requires React 19 and Tailwind CSS v4.** No other styling system is supported.
+- Components are built on React Aria, so labels, focus management, keyboard
+  behaviour and ARIA wiring come with them.
+- Theme is a semantic token set (400+ tokens) with dark mode flipping under a
+  `.dark` class; type comes as composite utilities rather than loose classes.
+- Free tier: 75 components and blocks, MIT, unlimited projects. Pro: 31 further
+  components (chart cards, agent components, AI composer) and 10 full-page
+  templates, one-time purchase, licence key unlocks the same CLI install.
+- An MCP server lets an agent browse components and write the files in.
+- Everything lands in your repository, which is compatible with this project's
+  rule that nothing loads from a CDN at runtime.
+
+## 2. Fit against this repository
+
+| Requirement here | BoardUI | Verdict |
+| --- | --- | --- |
+| React 19, Vite 8, hash routing | Supported explicitly, React 19 required | Fits |
+| Self-hosted fonts, offline-capable build | Source in repo; theme expects `--font-inter`, which the project already self-hosts through `@fontsource-variable/inter` | Fits, one variable to wire |
+| No runtime CDN | Copy-in source, npm dependencies bundled | Fits |
+| Tailwind CSS v4 | **Required. The project has no Tailwind at all**, 2,855 lines of hand-written CSS in `src/styles.css` including 15 `@media print` blocks | Main cost |
+| JavaScript project, no TypeScript | Components are `.tsx` with `@/` imports | Workable, needs alias plus a decision on type-checking |
+| 28 project checks in `npm run verify` | Vendored components will meet rules such as PascalCase naming and "every pure module is exercised by a test" | Gate risk, must be tested early |
+| Charts already exist (`src/components/Charts.jsx`, Trends/Donut/BarList) | 19 chart cards are **Pro** | Only worth buying if we replace working charts |
+| Accessible forms, dialogs, date pickers | React Aria baseline is stronger than hand-rolled equivalents | Real benefit |
+| Printable documents (invoice, prescription, chart, reports, 80 mm token slip) | No print system; tokens and preflight can change print output | Must stay outside the system |
+
+## 3. What BoardUI must not touch
+
+Hard boundary, because these are the only outputs patients and accountants see:
+
+- `InvoiceView.jsx`, `PrescriptionView.jsx`, `PatientDetail.jsx` chart printout,
+  `Reports.jsx` printout and their print CSS.
+- The 80 mm token slip SVG, which is a single SVG used for preview, print and
+  image export.
+- `DocumentChrome.jsx` and the clinic identity, accent and footer rules that were
+  just redesigned and QA'd.
+
+Adoption applies to the **screen** UI only: forms, tables, dialogs, navigation,
+settings. If a migration proposal reaches the print path, it is out of scope.
+
+## 4. Decision gates
+
+Adoption only continues if all five pass in a spike. Any failure ends the
+experiment at low cost.
+
+1. **Tailwind v4 coexistence.** Import only the theme and utilities layers
+   (`@import "tailwindcss/theme.css" layer(theme)` plus utilities) so Tailwind's
+   preflight does not reset the existing 2,855 lines. Verify the existing pages
+   and all print output are byte-comparable in the PDF checks.
+2. **Build and verify stay green.** `npm run verify` must still reach 28/28 with
+   856 tests passing, or each deviation must be a deliberate, documented rule
+   change. The obfuscation plugin only targets `central-sync` and `license`; new
+   components must not enter its regex.
+3. **Bundle cost.** Measure the gzipped delta of `react-aria-components`,
+   `tailwind-merge` and `@remixicon/react`. The app is loaded in clinics on
+   ordinary connections; a multi-hundred-kilobyte increase needs a reason.
+4. **One icon set.** The app uses `lucide-react`. BoardUI brings
+   `@remixicon/react`. Two icon sets is a maintenance and consistency defect;
+   pick one before component 20 lands, not after.
+5. **Licence clarity.** Free components are MIT. Pro components and templates are
+   a paid one-time licence; read its terms before copying Pro source into this
+   repository. Do not commit Pro files under an assumption.
+
+## 5. Phased plan
+
+Estimates are judgement, not measurements. One developer, part-time.
+
+### Phase 0, spike (1 to 2 days)
+
+Branch `spike/boardui-tokens`, never `feature/redesign-preclinic`.
+
+- `npx boardui@latest init --yes` on the branch, Tailwind wired for Vite with the
+  theme and utilities layers only.
+- Add the `@/` alias to `vite.config.*`.
+- Map `--font-inter` to the existing `@fontsource-variable/inter` import; no
+  network font load.
+- Rebuild one existing static screen unchanged and compare screenshots at 390,
+  768 and 1440 px in Chromium.
+- Run `npm run verify`, the document PDF checks and the prescription print
+  checks, and record every failure.
+- **Exit criteria:** print output unchanged, verify green or deviations listed
+  with a reason, bundle delta measured, no runtime network request added.
+
+### Phase 1, tokens only (2 to 4 days)
+
+- Translate the current palette and type scale to BoardUI semantic tokens as a
+  theme override. No component migration yet.
+- Keep `src/styles.css` authoritative for print; add a comment block explaining
+  which layer owns what.
+- **Exit criteria:** `styles.css` shrinks only where a token replaced a literal,
+  and the visual regression set passes.
+
+### Phase 2, one pilot screen (2 to 3 days)
+
+Pick `Settings` or `Patients`, not Billing and not Queue: both of those carry
+financial and clinical safety logic that should not share a release with a UI
+framework.
+
+- Rebuild the screen with BoardUI table, inputs and dialogs.
+- Run the existing browser tests for that screen, plus axe on the rebuilt surface.
+- **Exit criteria:** same behaviour, no new console errors, keyboard and focus
+  verified, existing tests still pass.
+
+### Phase 3, expand screen by screen, behind a flag (1 to 2 days each)
+
+- One page per pull request, `?ui=boardui` or a build flag, so a regression can be
+  reverted without a redeploy scramble.
+- Order: Settings, Team, Patients, Appointments, FollowUps, Reports, Billing,
+  Queue, workspaces last.
+- **Exit criteria per page:** parity checklist signed off, tests pass, no print
+  path touched.
+
+### Phase 4, optional charts and templates
+
+Only if Pro is purchased and the licence permits. Otherwise keep
+`src/components/Charts.jsx`, which already prints correctly and does not depend
+on a paid asset.
+
+### Rollback
+
+Components live under `src/boardui/` (or `src/components/ui/`). Reverting is
+deleting a directory, the flag and the Tailwind import. Keep the spike branch
+until the pilot is accepted.
+
+## 6. Risks
+
+| Risk | Likelihood | Mitigation |
+| --- | --- | --- |
+| Tailwind preflight breaks existing screens or print | Medium | Theme and utilities layers only; PDF and print checks in Phase 0 |
+| Project checks reject vendored components | Medium | Run verify in Phase 0; change rules deliberately and document why |
+| Effort underestimated (30 pages, 29 components) | High | Page-by-page flag, stop after the pilot if parity is not cheap |
+| Two icon sets, two spacing systems, drift | High | Decide one icon set and one owner for tokens before Phase 3 |
+| React Aria behaviour differs from current hand-rolled dialogs | Medium | Pilot screen plus keyboard and screen-reader checks |
+| Pro licence blocks repository use | Low until Phase 4 | Read terms before purchase; do not stage Pro files until then |
+| Redesign work regresses while the system changes under it | Medium | Keep this on a separate branch and separate release from the print redesign |
+
+## 7. Recommendation held in this document
+
+Use BoardUI for screen UI if Phase 0 is cheap; do not adopt it for printable
+documents, do not buy Pro before the free tier proves itself, and do not let the
+migration share a branch with the token, ledger or write-stop work. The real gain
+is React Aria accessibility and a coherent token system. The real cost is Tailwind
+v4 arriving in a project with 2,855 lines of CSS that already has to print
+correctly.
+
+## 8. Open questions
+
+1. Scope: whole app, screen UI only after a pilot, or just evaluate the free tier?
+2. Are you willing to introduce Tailwind CSS v4 into this repository at all? If
+   not, BoardUI is not usable and the plan stops here.
+3. TypeScript: keep JavaScript and let Vite transpile the `.tsx` files, or begin a
+   gradual TypeScript migration? The second is a much larger commitment.
+4. Pro: purchase now, later, or never?
