@@ -16,8 +16,9 @@ if (
   throw new Error('Use an unconfigured demo server on loopback only.');
 const setup = await chromium.launch();
 const initial = await setup.newPage();
+await initial.route('**/*', (route) => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
 await initial.goto(`${base.origin}/#/app/dashboard`, {
-  waitUntil: 'networkidle',
+  waitUntil: 'domcontentloaded',
 });
 const seed = await initial.evaluate(() =>
   JSON.parse(localStorage.getItem('myclinic.demo.v1')),
@@ -42,14 +43,22 @@ seed.consultations.unshift(visit);
 const axeSource = process.env.MYCLINIC_AXE_JS
   ? fs.readFileSync(process.env.MYCLINIC_AXE_JS, 'utf8')
   : null;
-for (const [name, engine] of Object.entries({ chromium, firefox, webkit })) {
+const engines = { chromium, firefox, webkit };
+const requestedEngine = process.env.MYCLINIC_QA_ENGINE;
+const requestedTheme = process.env.MYCLINIC_QA_THEME;
+const requestedWidth = process.env.MYCLINIC_QA_WIDTH ? Number(process.env.MYCLINIC_QA_WIDTH) : null;
+if (requestedEngine && !engines[requestedEngine]) throw new Error('Unknown engine');
+if (requestedTheme && !['light', 'dark'].includes(requestedTheme)) throw new Error('Unknown theme');
+if (process.env.MYCLINIC_QA_WIDTH && ![390, 1440].includes(requestedWidth)) throw new Error('Unknown width');
+for (const [name, engine] of Object.entries(engines).filter(([id]) => !requestedEngine || id === requestedEngine)) {
   const browser = await engine.launch();
-  for (const theme of ['light', 'dark'])
-    for (const width of [390, 1440]) {
+  for (const theme of ['light', 'dark'].filter((item) => !requestedTheme || item === requestedTheme))
+    for (const width of [390, 1440].filter((item) => !requestedWidth || item === requestedWidth)) {
       const context = await browser.newContext({
         viewport: { width, height: 900 },
         colorScheme: theme,
       });
+      await context.route('**/*', (route) => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
       await context.addInitScript(
         ([state, selectedTheme]) => {
           localStorage.setItem('myclinic.demo.v1', JSON.stringify(state));
@@ -61,7 +70,7 @@ for (const [name, engine] of Object.entries({ chromium, firefox, webkit })) {
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(`${base.origin}/#/prescription/template-qa`, {
-        waitUntil: 'networkidle',
+        waitUntil: 'domcontentloaded',
       });
       await page.locator('.rx-sheet').first().waitFor();
       const group = page.getByRole('group', {
@@ -85,7 +94,7 @@ for (const [name, engine] of Object.entries({ chromium, firefox, webkit })) {
         ),
         'classic',
       );
-      await page.reload({ waitUntil: 'networkidle' });
+      await page.reload({ waitUntil: 'domcontentloaded' });
       assert.equal(await radio('classic').isChecked(), true);
       assert.equal(
         await page.locator('.rx-document').getAttribute('data-rx-template'),
