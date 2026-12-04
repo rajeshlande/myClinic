@@ -77,3 +77,42 @@ test('token contract prototype test asserts refusals, not just the happy path', 
   ]) assert.ok(sql.includes(evidence), evidence);
   assert.match(sql, /^rollback;$/m);
 });
+
+test('billing ledger prototype is scratch-gated and absent from the schema', async () => {
+  const [prototype, schema] = await Promise.all([
+    read('supabase/prototypes/scratch-billing-ledger.sql'),
+    read('supabase/schema.sql'),
+  ]);
+  assert.match(prototype, /SCRATCH-ONLY DESIGN PROTOTYPE/);
+  assert.match(prototype, /current_database\(\) <> 'myclinic_lockdown_scratch'/);
+  assert.match(prototype, /inet_server_addr\(\) is not null/);
+  assert.match(prototype, /app_schema_version\(\) is distinct from 22/);
+  assert.match(prototype, /myclinic_scratch_write_stop/);
+  assert.match(prototype, /prototype already installed/);
+  assert.match(prototype, /I_UNDERSTAND_THIS_IS_A_DISPOSABLE_SCRATCH_DESIGN_PROTOTYPE/);
+  // Append-only ledger, deferred consistency and the review rule are the point.
+  assert.match(prototype, /payment:immutable/);
+  assert.match(prototype, /deferrable initially deferred/);
+  assert.match(prototype, /billing:discount-tax-review/);
+  assert.match(prototype, /check \(method in \('cash','upi','card','insurance'\)\)/);
+  assert.match(prototype, /revoke all on public\.myclinic_scratch_payments/);
+  assert.doesNotMatch(schema, /myclinic_scratch/);
+  assert.doesNotMatch(schema, /billing:discount-tax-review/);
+});
+
+test('billing ledger test covers refusals on both sides of the ledger', async () => {
+  const sql = await read('scripts/qa/scratch-billing-ledger-test.sql');
+  for (const evidence of [
+    'payment:idempotency-mismatch',
+    'payment:overpaid',
+    'payment:method',
+    'payment:immutable',
+    'payment:ledger-mismatch',
+    'payment:void-reconciliation',
+    'payment:status-mismatch',
+    'payment:future',
+    'billing:discount-tax-review',
+    'ALL SCRATCH BILLING LEDGER CHECKS PASSED',
+  ]) assert.ok(sql.includes(evidence), evidence);
+  assert.match(sql, /^rollback;$/m);
+});

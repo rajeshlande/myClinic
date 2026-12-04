@@ -116,6 +116,14 @@ Before enabling live changes, inspect and test deployed role grants, RLS and SEC
 Verification for this iteration: Node 26 ran 842 automated tests, 28 security checks and 29 audit checks; the fictional Subscription Chromium script passed the documented demo cases and mobile width. An adjacent Doctors & staff browser rerun timed out after the invalid-fee check (a separate focused edit-dialog smoke passed); it was not a full regression pass. These checks do not establish live or server security.
 
 
+## Scratch-only billing ledger prototype (follow-up)
+
+Billing has no payment table: `paid_paise`, `method`, `payment_ref` and `paid_on` live on the mutable invoice row, so any writer can change them, a retried request can charge twice, and a bill-level discount with GST is refused only by the browser. `docs/BILLING-LEDGER-CONTRACT.md` records the proposed contract; `supabase/prototypes/scratch-billing-ledger.sql` and `scripts/qa/scratch-billing-ledger-test.sql` are a **scratch-only prototype** of it. Like the write-stop, they refuse to run outside a Unix-socket connection to a database named exactly `myclinic_lockdown_scratch`, at schema 22, with an explicit acknowledgement, and the script refuses a second install. They are not in `schema.sql`, have no release migration, and were not applied to Supabase, staging or production.
+
+On isolated PostgreSQL 17.12 with stub Auth and fictional money, 18 assertions passed on a fresh database and again on a rebuilt one: an append-only ledger that refuses update and delete; idempotent recording keyed per clinic with a typed mismatch on reuse; `payment:overpaid`; `payment:method` for "credit"; deferred checks that refuse a ledger row the invoice does not reflect and a `paid_paise` change with no ledger row; `payment:void-reconciliation` for an invoice holding money; refusals for draft, void, future-dated and pre-invoice payments; `billing:discount-tax-review` for a bill discount combined with GST for **any** writer; cross-clinic refusal and an empty lookup. Two manual two-session checks on a 1000-paise invoice showed one 700 payment accepted and the concurrent 700 refused, and two concurrent 500 payments both recorded with the invoice reaching `paid` and the ledger summing to 1000.
+
+This does not make billing safe. Existing invoices hold `paid_paise` with no events, so a real migration must reconcile legacy balances by hand rather than invent receipts; refunds, voids and write-offs are undecided; UPI/card settlement, chargebacks and gateway callbacks are outside its scope; day closes and reports still read `paid_paise`; and table owners or superusers can still change data. Hosted grants, real Auth, multi-device behaviour and production concurrency remain untested. See `docs/BILLING-LEDGER-CONTRACT.md` for the open decisions.
+
 ## Scratch-only server write-stop prototype (follow-up)
 
 A **scratch-only, non-release prototype** is in `supabase/prototypes/scratch-write-stop.sql`. It is intentionally not included in `schema.sql`, and cannot run without a Unix-socket connection to a database named `myclinic_lockdown_scratch` and an explicit session acknowledgement. These checks reduce accidental execution but do not establish that a database is safe: operators must never use the test against a shared or real database. Nothing was applied to Supabase, staging or production.
@@ -167,6 +175,11 @@ psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch \
   -v scratch_ack=I_UNDERSTAND_THIS_IS_A_DISPOSABLE_SCRATCH_DESIGN_PROTOTYPE \
   -f supabase/prototypes/scratch-token-contract.sql
 psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f scripts/qa/scratch-token-contract-test.sql
+# optional: scratch billing ledger prototype — fresh database, no write-stop installed
+psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch \
+  -v scratch_ack=I_UNDERSTAND_THIS_IS_A_DISPOSABLE_SCRATCH_DESIGN_PROTOTYPE \
+  -f supabase/prototypes/scratch-billing-ledger.sql
+psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f scripts/qa/scratch-billing-ledger-test.sql
 psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f scripts/qa/scratch-write-stop-test.sql
 # After inspecting results, drop only the verified disposable test database:
 dropdb myclinic_lockdown_scratch
