@@ -38,6 +38,7 @@ const PrescriptionView = lazy(() => import('./pages/PrescriptionView.jsx'));
 // The public booking pages are split out: they are the only screens an
 // unauthenticated visitor can reach, and staff never need them in the app bundle.
 const PublicBooking = lazy(() => import('./pages/PublicBooking.jsx'));
+const BoardSpike = lazy(() => import('./pages/BoardSpike.jsx')); // spike branch only
 const BookingManage = lazy(() => import('./pages/BookingManage.jsx'));
 
 function ScrollToTop() {
@@ -83,6 +84,7 @@ function PublicScreen() {
       <ScrollToTop />
       <Suspense fallback={<Loading label="Opening the booking page…" />}>
         <Routes>
+          <Route path="/boardui-spike" element={<BoardSpike />} />
           <Route path="/book" element={<PublicBooking />} />
           <Route path="/book/:slug" element={<PublicBooking />} />
           <Route path="/booking/:ref" element={<BookingManage />} />

@@ -35,6 +35,11 @@ export const ALLOWED_DEPENDENCIES = [
   'react',
   'react-dom',
   'react-router',
+  // BoardUI spike (branch spike/boardui-tokens): the design system's runtime and
+  // its class merge helper. See THIRD_PARTY_NOTICES.md.
+  '@remixicon/react',
+  'react-aria-components',
+  'tailwind-merge',
 ];
 
 // javascript-obfuscator is pinned to 5.2.1 rather than the latest release: from
@@ -42,7 +47,14 @@ export const ALLOWED_DEPENDENCIES = [
 // high-severity advisory — and `npm audit --audit-level=high` in ci.yml counts
 // dev dependencies, so "latest" would have made every build red for a reason
 // that has nothing to do with this app.
-export const ALLOWED_DEV_DEPENDENCIES = ['@vitejs/plugin-react', 'javascript-obfuscator', 'vite'];
+export const ALLOWED_DEV_DEPENDENCIES = [
+  '@vitejs/plugin-react',
+  'javascript-obfuscator',
+  'vite',
+  // BoardUI spike: Tailwind v4 compiler and its Vite plugin.
+  '@tailwindcss/vite',
+  'tailwindcss',
+];
 
 /** Files we never scan for secrets, and why. */
 export const SECRET_SCAN_SKIP = [

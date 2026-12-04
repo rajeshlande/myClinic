@@ -172,3 +172,86 @@ correctly.
 3. TypeScript: keep JavaScript and let Vite transpile the `.tsx` files, or begin a
    gradual TypeScript migration? The second is a much larger commitment.
 4. Pro: purchase now, later, or never?
+
+## 9. Phase 0 spike results (2026-12-02)
+
+Run on branch `spike/boardui-tokens`, from `feature/redesign-preclinic` at
+`a852af3`. Decisions from the review: run the spike, target all screen UI
+eventually, never buy Pro.
+
+Installed: `tailwindcss` 4.3.5 and `@tailwindcss/vite` 4.3.5 (dev),
+`react-aria-components` 1.23.0, `@remixicon/react` 4.9.0 and `tailwind-merge`
+3.7.3 (runtime), BoardUI CLI 0.5.12 via `npm install --no-save`. Components added:
+`button` and `input`. No Pro component or template was installed.
+
+### What the CLI wrote
+
+`init` detected the `src/` layout and wrote `src/styles/{theme,typography,globals}.css`,
+`src/utils/{cx,use-dismiss-on-outside-press}.ts`, `.cursor/rules/boardui.mdc`, and
+appended an always-on rules block to `AGENTS.md`. Two things to note before any
+real adoption: the CLI reports **anonymous telemetry on by default**, which needs
+`BOARDUI_TELEMETRY_DISABLED=1` in a clinic repository, and the appended `AGENTS.md`
+rules assume a Tailwind-only codebase, which this app is not.
+
+### Gate 1, Tailwind v4 coexistence: passes at CSS level
+
+The generated `src/styles/globals.css` starts with `@import "tailwindcss"`, which
+pulls Tailwind's Preflight reset. That file is **not** imported. `src/boardui.css`
+imports the theme and utilities layers only, after the app's own `src/styles.css`.
+
+Measured on the built stylesheet:
+
+| | Baseline (no BoardUI) | With BoardUI tokens + utilities |
+| --- | --- | --- |
+| CSS raw | 125,876 bytes | 186,956 bytes |
+| CSS gzip | 27.53 kB | 36.42 kB |
+| `@media print` blocks | 9 | 9 |
+| Preflight markers (`border:0 solid`, `text-size-adjust`) | absent | absent |
+
+So the print path is untouched and no global reset was introduced, at a cost of
+about 61 kB raw (8.9 kB gzip) for tokens plus the utilities the two added
+components need.
+
+### The build-time trap
+
+With Tailwind's automatic content detection the build took **13 minutes 12
+seconds**. Adding `source(none)` and three explicit `@source` paths brought it
+back to **1.8 to 2.0 seconds**. Any adoption must pin its sources; this is not
+optional and belongs in the contributing notes.
+
+### Gate 3, bundle cost: measured on one chunk
+
+`Button` plus `Input` plus their React Aria subset produced a 39.99 kB raw /
+12.37 kB gzip lazy chunk. Nothing else in the graph grew. That is acceptable for
+a screen, and it is the floor rather than the average: each further component
+adds its own share.
+
+### Gate 2, project checks: they caught exactly what they should
+
+`npm run verify` failed on the first run, naming the three new runtime
+dependencies, the two dev ones, and the missing licence rows. After adding them
+to `ALLOWED_DEPENDENCIES` / `ALLOWED_DEV_DEPENDENCIES` in
+`scripts/check-contributing.mjs` and five rows to `THIRD_PARTY_NOTICES.md`, verify
+returned to **856/856 tests and 28/28 checks**. That is a working gate, not a
+formality: any future package has to pass the same route.
+
+### Gates not closed by this spike
+
+- **Visual parity is unverified.** No Playwright module is available in this
+  sandbox, so nothing was rendered, screenshotted or printed. The CSS evidence
+  above is structural, not visual.
+- **Print output was not regenerated.** No PDF comparison was run.
+- **Dark mode and accent mapping is unresolved.** The app themes through
+  `applyTheme()` and a `data-accent` attribute on `<html>`; BoardUI flips through
+  a `.dark` class and an accent ramp. They are not the same mechanism and the
+  mapping has to be designed, not assumed.
+- **Icon set is still two.** `lucide-react` remains the app's set and BoardUI
+  brings `@remixicon/react`. Choose one before Phase 3.
+- **`AGENTS.md` and `.cursor/rules/boardui.mdc` are vendor rules** that now
+  describe a Tailwind-first project. They need editing or removal before merge.
+
+### Verdict
+
+Gates 1, 2 and 3 pass on measured evidence. Phase 1 (tokens) is reasonable, but
+the dark-mode and accent mapping must be settled first, and one real screen has
+to be rendered and printed before the pilot expands. Pro stays out.

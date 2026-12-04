@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import JavaScriptObfuscator from 'javascript-obfuscator';
+import tailwindcss from '@tailwindcss/vite';
+import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
 
 /** Short commit id for support ("which build are you on?"). */
@@ -75,7 +77,12 @@ const base = override ? (override.endsWith('/') ? override : `${override}/`) : '
 
 export default defineConfig({
   base,
-  plugins: [react(), scopedObfuscation()],
+  plugins: [react(), tailwindcss(), scopedObfuscation()],
+  // Spike only: BoardUI components import through "@/". The rest of the app keeps
+  // its relative imports.
+  resolve: {
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+  },
   define: {
     __BUILD_BASE__: JSON.stringify(base),
     __MYCLINIC_BUILD__: JSON.stringify({ id: commitId(), at: new Date().toISOString() }),

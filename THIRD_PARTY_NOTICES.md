@@ -13,6 +13,11 @@ myClinic is built on open-source software. The production bundle includes:
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | MIT | UPI payment QR codes on invoices (encodes locally, nothing is sent to a QR service) |
 | [@fontsource-variable/inter](https://fontsource.org/fonts/inter) | SIL OFL 1.1 | Interface typeface |
 | [@fontsource-variable/manrope](https://fontsource.org/fonts/manrope) | SIL OFL 1.1 | Display typeface |
+| [react-aria-components](https://react-spectrum.adobe.com/react-aria/) | Apache-2.0 | Accessible primitives behind the BoardUI components (spike branch) |
+| [@remixicon/react](https://remixicon.com) | Apache-2.0 | Icon set used by the BoardUI components (spike branch) |
+| [tailwind-merge](https://github.com/dcastil/tailwind-merge) | MIT | Class merge helper behind `cx` (spike branch) |
+| [tailwindcss](https://tailwindcss.com) / [@tailwindcss/vite](https://tailwindcss.com) | MIT | CSS compiler and Vite plugin (dev dependency, spike branch) |
+| [BoardUI](https://www.boardui.com) components | MIT | Component source copied into `src/components/base/` (free tier only; no Pro code is present) |
 
 | [Cloudflare `security-audit` skill](https://github.com/cloudflare/security-audit-skill) | MIT | Vendored at `.claude/skills/security-audit/` — developer tooling for agent-run security audits; **not** part of the shipped bundle. Pinned to `c1c8a8c` (see that directory's `VENDORED.md`) |
 
