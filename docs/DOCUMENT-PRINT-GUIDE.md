@@ -1,0 +1,13 @@
+# Print and PDF documents
+
+Invoice print layouts follow the structure of the Preclinic invoice-detail reference: clinic identity, invoice details, patient and service information, a payment area, and a totals ledger. Only fields actually recorded by myClinic are shown; the reference's sample bank details, due date and tax splits are not copied. Totals, discounts, GST and balances continue to use the recorded invoice values; the design does not resolve missing payment history or validate tax treatment.
+
+Use **Print / PDF** on the invoice or prescription, then choose **Save as PDF** in the browser print dialog. Use A4, turn off browser-generated headers and footers, and inspect every page and the recipient before sharing. Confirm the actual printer's paper and margins before printing. Output depends on browser and printer settings; if backgrounds are disabled, labels and borders still identify important information. Downloaded or printed documents contain sensitive information: use approved storage and verify the recipient.
+
+Invoices, prescriptions, patient-chart printouts and reports use clinic identity, a coordinated accent and footer. Physical invoice/report/chart continuation pages repeat the clinic and document context. Prescription continuation pages retain their own repeated patient identity and physical page counters; supported-browser checks remain in force. The 80 mm token slip keeps its separate format, selected clinic accent and single SVG for preview, print and image.
+
+A patient chart printout includes only the selected section; report printouts show the selected period, branch and doctor. The final footer follows the content rather than repeating on every physical page. Demo invoices and prescriptions are explicitly marked as not for payment or clinical use; demo invoices do not show a payable QR. Offline/cached live invoices are marked for verification and do not show a payment QR. These are client-side precautions, not proof of server-side authorization, payment settlement or clinical finalization.
+
+## Fictional-data checks
+
+With an unconfigured local demo server only, run `scripts/qa/document-redesign.mjs` and then `scripts/qa/document-redesign-pdf-check.py`. The first requires Playwright (or `MYCLINIC_PLAYWRIGHT` set to its local module path); the second requires PyMuPDF. `MYCLINIC_QA_URL` must be loopback, and `MYCLINIC_QA_OUTPUT` selects a temporary output folder. The optional `document-redesign-engines.mjs` checks screen and print CSS in Playwright Chromium, Firefox and WebKit. These tests are not a substitute for live database, real printer, actual Safari/Edge, payment-provider or accessibility validation.

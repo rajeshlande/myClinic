@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Activity, BarChart3, CalendarRange, CreditCard, Download, IndianRupee, Printer, Stethoscope, TrendingUp, Users, Wallet } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
+import { DocumentFooter, PrintIdentity, WorkspacePrintHeader } from '../components/DocumentChrome.jsx';
+import { safeColor } from '../lib/token-slip.mjs';
 import { can } from '../lib/permissions.js';
 import { useToast, Badge, Button, Card, CardHead, Kpi, Select } from '../components/ui.jsx';
 import { TrendChart, BarList, Donut, Columns } from '../components/Charts.jsx';
@@ -58,8 +60,10 @@ export default function Reports() {
     toast.success('Demo receipt events exported.');
   }
 
-  return <div className="page stack" style={{ gap: 16 }}>
-    <div className="row wrap page-titlebar" style={{ gap: 10 }}>
+  return <div className="page stack workspace-print-document" style={{ gap: 16, '--document-accent': safeColor(store.clinic?.brand_color) }}>
+    <table className="workspace-print-flow" role="presentation"><PrintIdentity clinic={store.clinic} title="Clinic report" detail={`${monthLabel(month)} · ${store.branchScopeLabel ?? 'Main branch'} · ${scopedDoctorLabel}`} demo={store.mode === 'demo'} /><tbody><tr><td>
+    <WorkspacePrintHeader clinic={store.clinic} title="Clinic report" detail={`${monthLabel(month)} · ${store.branchScopeLabel ?? 'Main branch'} · ${scopedDoctorLabel}`} demo={store.mode === 'demo'} />
+    <div className="row wrap page-titlebar no-print" style={{ gap: 10 }}>
       <div className="stack" style={{ gap: 1, flex: 1, minWidth: 180 }}><span className="eyebrow">Reporting period</span><strong>{monthLabel(month)}</strong><span className="tiny faint">{store.branchScopeLabel ?? 'Main branch'} · {scopedDoctorLabel}</span></div>
       <Select value={month} onChange={(e) => setMonth(e.target.value)} style={{ maxWidth: 170 }} aria-label="Month">{[...recentMonths(currentMonth(), 12)].reverse().map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</Select>
       {role !== 'doctor' ? <Select value={doctorId} onChange={(e) => setDoctorId(e.target.value)} style={{ maxWidth: 180 }} aria-label="Doctor"><option value="all">All doctors</option>{store.doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}</Select> : null}
@@ -96,5 +100,7 @@ export default function Reports() {
       <Card><CardHead title="Today’s estimated utilisation" sub="Assigned active doctors · configured sessions and closures" icon={TrendingUp} /><div className="card-body">{utilisation.ratio === null ? <p className="small muted">No configured capacity for the selected scope today.</p> : <><strong className="kpi-value mono">{Math.round(utilisation.ratio * 100)}%</strong><p className="tiny muted">{utilisation.occupied} of {utilisation.capacity} configured slots occupied today. Estimate; overlapping and off-grid appointments block slots.</p></>}<Button size="sm" variant="ghost" onClick={() => navigate('/app/appointments')}>Open calendar</Button></div></Card>
     </div>
     {financialReady ? <Card><CardHead title="Demo payments by date" sub={`${paymentReport.daily.length} payment days in ${monthLabel(month)}`} icon={Download} action={<Badge tone="success">{formatMoney(paymentReport.total)}</Badge>} /><div className="card-body table-wrap" role="region" aria-label="Scrollable report table" tabIndex={0}>{paymentReport.daily.length ? <table className="data"><thead><tr><th>Date</th><th className="num">Received</th><th className="num">Payments</th><th className="num">Invoices</th></tr></thead><tbody>{paymentReport.daily.map((r) => <tr key={r.date}><td>{r.date}</td><td className="num">{formatMoney(r.amount)}</td><td className="num">{r.count}</td><td className="num">{r.invoiceCount}</td></tr>)}</tbody></table> : <p className="small muted">No tracked payments in this period.</p>}</div></Card> : null}
+    <div className="workspace-print-footer"><DocumentFooter clinic={store.clinic} reference={`Report · ${monthLabel(month)} · ${store.branchScopeLabel ?? 'Main branch'} · ${scopedDoctorLabel}`} note="Report reflects the selected scope and displayed data." /></div>
+    </td></tr></tbody></table>
   </div>;
 }

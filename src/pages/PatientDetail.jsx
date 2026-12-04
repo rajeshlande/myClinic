@@ -4,6 +4,8 @@ import {
   ArrowLeft, CalendarPlus, CreditCard, FileText, Pencil, Phone, Mail, MapPin, ShieldAlert, Stethoscope, Trash2, Activity, Pill, Printer, ChevronRight, HeartPulse, Wallet, Clock, HandCoins, Receipt,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
+import { DocumentFooter, PrintIdentity, WorkspacePrintHeader } from '../components/DocumentChrome.jsx';
+import { safeColor } from '../lib/token-slip.mjs';
 import { can } from '../lib/permissions.js';
 import {
   useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Modal, Tabs, Progress,
@@ -78,8 +80,10 @@ export default function PatientDetail() {
   }
 
   return (
-    <div className="page stack" style={{ gap: 16 }}>
-      <div className="row" style={{ gap: 8 }}>
+    <div className="page stack workspace-print-document patient-chart-print" style={{ gap: 16, '--document-accent': safeColor(store.clinic?.brand_color) }}>
+      <table className="workspace-print-flow" role="presentation"><PrintIdentity clinic={store.clinic} title="Patient chart" detail={`${patient.full_name} · ${patient.code ?? ''} · ${activeTab} section`} demo={store.mode === 'demo'} /><tbody><tr><td>
+      <WorkspacePrintHeader clinic={store.clinic} title="Patient chart" detail={`${patient.full_name} · ${patient.code ?? ''} · ${activeTab} section`} demo={store.mode === 'demo'} />
+      <div className="row no-print" style={{ gap: 8 }}>
         <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => navigate('/app/patients')}>Patients</Button>
         <span className="spacer" />
         <Button size="sm" variant="ghost" icon={Printer} onClick={() => window.print()}>Print chart</Button>
@@ -425,6 +429,8 @@ export default function PatientDetail() {
       ) : null}
 
 
+      <div className="workspace-print-footer"><DocumentFooter clinic={store.clinic} reference={`Patient chart · ${patient.code ?? ''} · ${activeTab} section`} note="Only the displayed chart section is included. Handle confidentially." /></div>
+      </td></tr></tbody></table>
       <CollectPayment
         invoice={payFor}
         open={Boolean(payFor)}

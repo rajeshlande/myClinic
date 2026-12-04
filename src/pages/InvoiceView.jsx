@@ -11,6 +11,8 @@ import {
   PAYMENT_METHODS, amountInWords, downloadFile, formatDate, formatMoney, invoiceBalance, invoiceStatus, toCSV,
 } from '../lib/logic.mjs';
 import { DocumentHeader } from '../components/Branding.jsx';
+import { DocumentFooter, PrintIdentity } from '../components/DocumentChrome.jsx';
+import { safeColor } from '../lib/token-slip.mjs';
 import { logoOnDocuments } from '../lib/branding.mjs';
 import { UPI_APPS, invoiceUpiLink, isValidUpiId, normaliseVpa, upiPayeeName } from '../lib/upi.mjs';
 import { invoiceMessage } from '../lib/messages.mjs';
@@ -55,15 +57,17 @@ export default function InvoiceView() {
   const balance = invoiceBalance(invoice);
   const isVoid = invoice.status === 'void';
   const settled = balance <= 0;
+  const noCharge = Number(invoice.total_paise || 0) === 0;
+  const needsVerification = store.mode === 'live' && (!store.online || store.usingCache);
   const coverage = paymentCoverage(invoice);
   const lineDiscounts = (invoice.lines ?? []).reduce((sum, line) => sum + Math.max(0, Number(line.discount) || 0), 0);
   const upiConfigured = isValidUpiId(clinic.upi_id);
-  const showQr = !isVoid && !settled && clinic.upi_qr_on_invoices !== false && upiConfigured;
+  const showQr = store.mode !== 'demo' && !needsVerification && !isVoid && !settled && clinic.upi_qr_on_invoices !== false && upiConfigured;
   const upiLink = showQr ? invoiceUpiLink(invoice, clinic, balance) : null;
   const methodLabel = PAYMENT_METHODS.find((m) => m.id === invoice.method)?.label ?? invoice.method;
 
   const printSheet = () => {
-    toast.info('Use your browser’s “Save as PDF” in the print dialog.');
+    toast.info('In print preview, select Save as PDF and check every page. Turn off browser headers and footers.');
     setTimeout(() => window.print(), 250);
   };
 
@@ -98,22 +102,26 @@ export default function InvoiceView() {
       </div>
 
       {/* ------------------------------------------------------------- sheet */}
-      <article className="print-sheet invoice-sheet">
+      <article className="print-sheet invoice-sheet" style={{ '--document-accent': safeColor(clinic.brand_color) }}>
+        <table className="workspace-print-flow" role="presentation"><PrintIdentity clinic={clinic} title={`Invoice ${invoice.number}${isVoid ? ' · VOID · DO NOT PAY' : ''}${needsVerification ? ' · CACHED COPY — VERIFY BEFORE PAYMENT' : ''}`} detail={`${patient?.full_name ?? 'Patient'} · ${formatDate(invoice.issued_on)}`} demo={store.mode === 'demo'} /><tbody><tr><td>
         <DocumentHeader
           clinic={clinic}
           logo={logoOnDocuments(clinic)}
-          accent={clinic.brand_color}
+          accent={safeColor(clinic.brand_color)}
           right={(
             <div className="doc-title-block">
-              <div className="doc-kind">Tax invoice</div>
+              <div className="doc-kind">{Number(invoice.tax_paise || 0) > 0 ? 'Invoice · GST recorded' : 'Invoice'}</div>
               <div className="doc-number mono">{invoice.number}</div>
               <div className="doc-date">{formatDate(invoice.issued_on)}</div>
               <span className={`doc-stamp ${settled ? 'paid' : 'due'}`}>
-                {invoice.status === 'void' ? 'Void' : settled ? 'Paid in full' : meta.label}
+                {invoice.status === 'void' ? 'Void' : noCharge ? 'No balance due' : settled ? 'Paid in full' : meta.label}
               </span>
             </div>
           )}
         />
+
+        {store.mode === 'demo' ? <div className="document-demo">DEMO · NOT SERVER-CONFIRMED · NOT FOR PAYMENT</div> : needsVerification ? <div className="document-demo">CACHED / OFFLINE COPY · VERIFY BEFORE PAYMENT</div> : null}
+        <div className="invoice-section-title"><div><span className="doc-eyebrow">Invoice details</span><h1>Invoice</h1></div><span>Issued {formatDate(invoice.issued_on)}</span></div>
 
         {/* who / what — one row on paper, stacked on a phone */}
         <div className="inv-parties">
@@ -135,7 +143,7 @@ export default function InvoiceView() {
             <strong>{isVoid ? 'Void' : Number(invoice.paid_paise || 0) > 0 ? `Last method: ${methodLabel}` : 'No payment recorded'}</strong>
             <span className="doc-sub">
               {isVoid ? 'Voided — no payment requested' : settled
-                ? `Settled${invoice.paid_on ? ` on ${formatDate(invoice.paid_on)}` : ''}`
+                ? `${noCharge ? 'No balance due' : 'Settled'}${invoice.paid_on ? ` on ${formatDate(invoice.paid_on)}` : ''}`
                 : `Due ${formatMoney(balance)}`}
               {invoice.payment_ref ? <><br />Ref {invoice.payment_ref}</> : null}
             </span>
@@ -143,6 +151,7 @@ export default function InvoiceView() {
         </div>
 
         {/* ------------------------------------------------------------- lines */}
+        <div className="invoice-items-heading">Products / service items</div>
         <div className="doc-table-wrap">
           <table className="doc-table">
             <thead>
@@ -199,8 +208,13 @@ export default function InvoiceView() {
         <div className="inv-settle">
           {/* left: how to pay (only while money is owed) */}
           <div className="inv-pay">
-            {isVoid ? (
+            <div className="invoice-settle-heading">Payment details</div>
+            {store.mode === 'demo' ? (
+              <div className="inv-pay-note"><strong className="small">Demo only — do not pay</strong></div>
+            ) : isVoid ? (
               <div className="inv-pay-note"><strong className="small">Voided invoice — do not pay</strong></div>
+            ) : needsVerification ? (
+              <div className="inv-pay-note"><strong className="small">Verify the latest invoice and payment status before accepting payment.</strong></div>
             ) : !settled && showQr && upiLink ? (
               <div className="inv-upi">
                 <UpiQr value={upiLink} size={132} className="inv-upi-code" label={`Scan to pay ${formatMoney(balance)} to ${upiPayeeName(clinic)}`} />
@@ -226,7 +240,7 @@ export default function InvoiceView() {
               <div className="inv-pay-note paid">
                 <CheckCircle2 size={15} />
                 <div>
-                  <strong className="small">Paid in full — thank you</strong>
+                  <strong className="small">{noCharge ? 'No balance due' : 'Paid in full — thank you'}</strong>
                   <div className="tiny faint">
                     {Number(invoice.paid_paise || 0) > 0 ? `Last recorded method: ${methodLabel}` : ''}{invoice.paid_on ? ` · ${formatDate(invoice.paid_on)}` : ''}{invoice.payment_ref ? ` · Ref ${invoice.payment_ref}` : ''}
                   </div>
@@ -268,25 +282,16 @@ export default function InvoiceView() {
         </div>
 
         {/* ------------------------------------------------------------ footer */}
-        <footer className="doc-foot">
-          <div>
-            <strong>{clinic.name ?? 'Clinic'}</strong>
-            {clinic.address ? <span>{clinic.address}</span> : null}
-            <span>{[clinic.phone, clinic.email].filter(Boolean).join(' · ')}</span>
-          </div>
-          <div className="doc-foot-right">
-            {clinic.gstin ? <span>GSTIN {clinic.gstin}</span> : null}
-            <span>Invoice {invoice.number} · {formatDate(invoice.issued_on)}</span>
-            <span className="doc-foot-fine">Computer-generated invoice · amounts in INR · retain for insurance claims</span>
-          </div>
-        </footer>
+        <DocumentFooter clinic={clinic} reference={`Invoice ${invoice.number} · ${formatDate(invoice.issued_on)}`}
+          note={store.mode === 'demo' ? 'Fictional demo invoice · not server-confirmed' : 'Computer-generated invoice · amounts in INR'} />
+        </td></tr></tbody></table>
       </article>
 
       {/* ------------------------------------------------------- on-screen actions */}
       <div className="doc-actions no-print">
         <Card className="pad" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <span className="small muted">
-            {isVoid ? 'Voided invoice' : settled ? 'Settled' : `${formatMoney(balance)} outstanding`} · issued {formatDate(invoice.issued_on)}
+            {isVoid ? 'Voided invoice' : noCharge ? 'No balance due' : settled ? 'Settled' : `${formatMoney(balance)} outstanding`} · issued {formatDate(invoice.issued_on)}
           </span>
           <span className="spacer" />
           {!settled && invoice.status !== 'void' ? (

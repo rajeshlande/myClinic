@@ -6,6 +6,7 @@ import { Badge, Button, Card, EmptyState } from '../components/ui.jsx';
 import { ageLabel, formatDate } from '../lib/logic.mjs';
 import { RX_LANGUAGES, dosePattern, patientInstruction, quantityToDispense, rxSheet, fontStackFor } from '../lib/rx-language.js';
 import { DocumentHeader } from '../components/Branding.jsx';
+import { DocumentFooter } from '../components/DocumentChrome.jsx';
 import { logoFor, logoOnDocuments } from '../lib/branding.mjs';
 import { safeColor } from '../lib/token-slip.mjs';
 import { prescriptionMessage } from '../lib/messages.mjs';
@@ -71,7 +72,7 @@ export default function PrescriptionView() {
   });
 
   return (
-    <div className={`doc-page rx-document ${printSupported ? '' : 'rx-print-unsupported'}`} style={{ '--rx-pad-accent': safeColor(clinic.brand_color) }} data-rx-template={template}>
+    <div className={`doc-page rx-document ${printSupported ? '' : 'rx-print-unsupported'}`} style={{ '--rx-pad-accent': safeColor(clinic.brand_color), '--document-accent': safeColor(clinic.brand_color) }} data-rx-template={template}>
       <div className="no-print" style={{ maxWidth: '210mm', margin: '0 auto 14px' }}>
         <div className="row wrap" style={{ gap: 8 }}>
           <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => navigate(`/app/patients/${visit.patient_id}`)}>Patient chart</Button>
@@ -126,7 +127,7 @@ export default function PrescriptionView() {
           on physical pages, and the browser paginates by actual content height. */}
       <table className="rx-print-flow" role="presentation">
         <thead className="rx-print-identity" aria-hidden="true"><tr><td>
-          <strong>{clinic?.name ?? 'Clinic'}</strong> · Patient: {patient?.full_name ?? 'Patient'} · ID: {patient?.code ?? patient?.id ?? '—'} · Prescription: {visit.rx_number ?? visit.id} · Date: {formatDate(visit.visited_on)}
+          {store.mode === 'demo' ? 'DEMO · NOT FOR CLINICAL USE · ' : ''}<strong>{clinic?.name ?? 'Clinic'}</strong> · Patient: {patient?.full_name ?? 'Patient'} · ID: {patient?.code ?? patient?.id ?? '—'} · Prescription: {visit.rx_number ?? visit.id} · Date: {formatDate(visit.visited_on)}
         </td></tr></thead>
         <tbody><tr><td>
       {pages.map((rows, pageIndex) => {
@@ -142,6 +143,7 @@ export default function PrescriptionView() {
           >
             {isFirstPage ? (
               <>
+                {store.mode === 'demo' ? <div className="document-demo">DEMO · NOT SERVER-CONFIRMED · NOT FOR CLINICAL USE</div> : null}
                 <div className="rx-screen-letterhead">
                   <DocumentHeader
                     clinic={clinic}
@@ -327,20 +329,9 @@ export default function PrescriptionView() {
 
             {/* Screen section footer. In print, the final footer follows the last section;
                 physical pages use a repeated identity header and browser page counter. */}
-            <footer className="page-foot">
-              <div>
-                <strong>{clinic?.name ?? 'Clinic'}</strong>
-                {clinic?.address ? <span>{clinic.address}</span> : null}
-                {clinicLine ? <span>{clinicLine}</span> : null}
-                <span className="page-foot-fine">{sheet.footer}</span>
-              </div>
-              <div>
-                <span>Prescription · {patient?.full_name ?? 'Patient'} · {formatDate(visit.visited_on)}</span>
-                <span className="page-foot-fine">Computer-generated e-prescription · valid only with the prescriber’s signature and clinic seal</span>
-                <span className="page-foot-fine">Bring this sheet to your next visit</span>
-                <span className="page-foot-fine rx-section-number">Section {pageIndex + 1} of {pages.length} · myClinic</span>
-              </div>
-            </footer>
+            <DocumentFooter className="page-foot" clinic={clinic}
+              reference={`Prescription · ${patient?.full_name ?? 'Patient'} · ${formatDate(visit.visited_on)}`}
+              note={store.mode === 'demo' ? 'Demo only · not for clinical use' : 'Computer-generated prescription · valid only with prescriber’s signature and clinic seal'} secondary={sheet.footer} />
           </section>
         );
       })}

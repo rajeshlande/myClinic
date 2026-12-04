@@ -2785,3 +2785,71 @@ button.slot:hover .slot-icon { opacity: 1; }
 @media (max-width: 420px) {
   .consultation-workspace-actions > button { flex: 1 1 auto; }
 }
+
+/* Unified clinic-document vocabulary. The user-selected clinic accent is only a
+   decorative rule; important statuses also carry readable text for monochrome. */
+.document-demo { margin: 10px 0; padding: 6px 10px; border: 1px solid #944223; color: #802c13; background: #fff7f1; font-size: 11px; font-weight: 800; letter-spacing: .06em; }
+.invoice-section-title { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: 20px; color: #64748b; font-size: .76rem; }
+.invoice-section-title h1 { margin: 2px 0 0; color: #172334; font-size: 1.55rem; line-height: 1.2; }
+.invoice-items-heading, .invoice-settle-heading { margin: 0 0 9px; color: #26364a; font-size: .82rem; font-weight: 750; }
+.invoice-sheet .inv-parties { background: #f7f9fc; border: 1px solid #e3e9f1; border-radius: 8px; padding: 14px; margin-top: 14px; }
+.invoice-sheet .doc-table { border-collapse: collapse; width: 100%; font-size: .79rem; }
+.invoice-sheet .doc-table th { background: #f1f4f9; color: #435269; text-transform: uppercase; letter-spacing: .04em; font-size: .66rem; padding: 10px 8px; border-bottom: 1px solid #dbe3ed; text-align: left; }
+.invoice-sheet .doc-table td { padding: 10px 8px; border-bottom: 1px solid #e7edf3; vertical-align: top; }
+.invoice-sheet .doc-table .num { text-align: right; }
+.invoice-sheet .inv-total-row.grand { color: #172334; border-top: 2px solid var(--document-accent, #0f766e); }
+.invoice-sheet .doc-foot, .workspace-print-document .doc-foot, .rx-document .page-foot { border-top: 2px solid var(--document-accent, #0f766e); }
+.workspace-print-header, .workspace-print-footer { display: none; }
+@media print {
+  .invoice-sheet { display: block !important; }
+  .invoice-section-title { margin-top: 5mm; }
+  .invoice-section-title h1 { font-size: 16pt; }
+  .invoice-sheet .inv-parties { padding: 3mm; margin: 3mm 0 4mm; }
+  .invoice-sheet .doc-table th, .invoice-sheet .doc-table td { padding: 2mm 1.5mm; }
+  .invoice-sheet .doc-foot { margin-top: 7mm; }
+  .workspace-print-header, .workspace-print-footer { display: block; }
+  .workspace-print-document { color: #172334 !important; background: #fff !important; }
+  .workspace-print-document .card { background: #fff !important; color: #172334 !important; border: 1px solid #dbe3ed !important; box-shadow: none !important; break-inside: avoid; }
+  .workspace-print-document button, .workspace-print-document [role='tablist'], .workspace-print-document select { display: none !important; }
+  .workspace-print-document .table-wrap { overflow: visible !important; }
+  .workspace-print-document .doc-foot { display: flex; margin-top: 6mm; }
+  .workspace-print-document .doc-foot > div { flex: 1 1 0; }
+  .workspace-print-document, .invoice-sheet, .rx-document { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+/* Continuation sheets carry the same identity, status and scope as page one. */
+.workspace-print-identity { display: none; }
+@media screen {
+  .workspace-print-flow, .workspace-print-flow > tbody, .workspace-print-flow > tbody > tr,
+  .workspace-print-flow > tbody > tr > td { display: contents; }
+}
+@media print {
+  .workspace-print-document { display: block !important; }
+  .workspace-print-flow { display: table; width: 100%; border-collapse: collapse; }
+  .workspace-print-flow > thead { display: table-header-group; }
+  .workspace-print-flow > thead > tr > td { padding: 2mm 0; border-bottom: 1px solid var(--document-accent, #0f766e); color: #334155; font: 8pt Arial, sans-serif; overflow-wrap: anywhere; }
+  .workspace-print-flow > tbody > tr, .workspace-print-flow > tbody > tr > td { break-inside: auto; page-break-inside: auto; padding: 0; }
+}
+@media print {
+  .workspace-print-document {
+    --surface: #fff; --surface-2: #f5f7fa; --surface-3: #edf2f7;
+    --bg: #fff; --border: #dbe3ed; --border-strong: #bccbda;
+    --ink: #172334; --text: #172334; --text-2: #334155; --muted: #536474; --faint: #657889;
+    --brand-500: var(--document-accent, #0f766e); --brand-600: var(--document-accent, #0f766e);
+    --brand-50: #f2f6fa; --brand-on-fill: #fff; --shadow-sm: none;
+  }
+  .workspace-print-document .kpi, .workspace-print-document .kpi.accent {
+    background: #f5f7fa !important; color: #172334 !important; border: 1px solid #dbe3ed !important; box-shadow: none !important;
+  }
+  .workspace-print-document .kpi.accent .kpi-label, .workspace-print-document .kpi.accent .kpi-meta { color: #536474 !important; }
+  .workspace-print-document .data th { background: #f1f4f9 !important; color: #344459 !important; }
+  .workspace-print-document .data td { color: #172334 !important; }
+}
+@media print {
+  /* The billing chart uses a button as the invoice's content, not just an action. */
+  .patient-chart-print button.li-main { display: block !important; color: #172334 !important; }
+}
+@media print {
+  /* Dark colour-scheme paints the page box itself black in Chromium PDFs. */
+  html { color-scheme: light !important; }
+  html:has(.workspace-print-document), html:has(.invoice-sheet), html:has(.rx-document), html:has(body[data-token-print='true']) { background: #fff !important; }
+}
