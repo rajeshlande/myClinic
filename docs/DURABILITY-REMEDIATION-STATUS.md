@@ -18,7 +18,7 @@ This branch is an **interim mitigation**, not the requested finished system and 
 4. Cover every writer including public booking, old clients and privileged integrations with database-side authorization and constraints. Design migration of legacy queues, with explicit manual reconciliation and PHI-safe recovery; do not replay blindly.
 5. Apply the migration to an isolated Supabase project. Test RLS, branch/role isolation, simultaneous requests, rollback, response loss, reconnects, multiple tabs and devices, and backup/restore with synthetic data. Obtain clinical and finance acceptance before rollout.
 
-No scratch Supabase project, credentials or database runtime were available for this iteration. Local tests and the demo build do not validate live database behavior, security, concurrency or operational recovery.
+No scratch Supabase project or credentials were available for this iteration. Later follow-up used an isolated local PostgreSQL runtime with simplified Auth stubs; see the scratch-only prototype section below. Demo and local tests do not validate a real Supabase deployment, actual authentication, full concurrency or operational recovery.
 
 ## Consultations screen follow-up
 
@@ -114,3 +114,35 @@ Live local plan change, renewal and trial actions are blocked through the store 
 Before enabling live changes, inspect and test deployed role grants, RLS and SECURITY DEFINER privileges, restrict direct owner updates where appropriate, implement server-authorized and concurrency-safe plan/branch/seat transitions, add a reviewed payment confirmation and idempotency/reconciliation flow, and return authoritative dates and billing details. Decide tax, proration, plan-term semantics and partial versus full data-export policy with stakeholders. Apply and test any migration only in an isolated project with synthetic users and concurrent requests. No subscription database migration, scratch/live database, provider payment, real export, external Central service or production deployment was tested here; this branch remains unsuitable for real patient care or financial operations.
 
 Verification for this iteration: Node 26 ran 842 automated tests, 28 security checks and 29 audit checks; the fictional Subscription Chromium script passed the documented demo cases and mobile width. An adjacent Doctors & staff browser rerun timed out after the invalid-fee check (a separate focused edit-dialog smoke passed); it was not a full regression pass. These checks do not establish live or server security.
+
+
+## Scratch-only server write-stop prototype (follow-up)
+
+A **scratch-only, non-release prototype** is in `supabase/prototypes/scratch-write-stop.sql`. It is intentionally not included in `schema.sql`, and cannot run without a Unix-socket connection to a database named `myclinic_lockdown_scratch` and an explicit session acknowledgement. These checks reduce accidental execution but do not establish that a database is safe: operators must never use the test against a shared or real database. Nothing was applied to Supabase, staging or production.
+
+It stops INSERT, UPDATE, DELETE and TRUNCATE on appointments, consultations, invoices, day closes, clinics and staff via always-enabled statement triggers. In the isolated PostgreSQL 17.12 test, it also stopped an owner-authorized payment update, a synthetic SECURITY DEFINER write, a service-role-like RLS bypass, and anonymous public booking and cancellation; the failed booking rolled back its intermediate new patient. Eight concurrent update attempts were refused. Public booking, cancellations, staff changes, onboarding and clinic settings would all be interrupted by such a stop. It is **not a deployable migration**, not an idempotent payment ledger, and does not authorize any real operation. Owners/superusers can disable triggers or change schema; unlisted tables, integrations and external systems remain outside its scope. Activating DDL waits for locks; work committed before activation is not reconciled. `ENABLE ALWAYS` may stop logical replication, so real activation would require a separate, reviewed runbook and testing.
+
+Local PostgreSQL was run in a temporary, socket-only cluster with simplified `auth.uid()`/`auth.jwt()` stubs and fabricated `anon`, `authenticated` and `service_role` roles. The existing `schema.sql` and `schema-tests.sql` completed through `ALL SQL OK` before installing the prototype. Added fictional tests exercised the schema 22 kind-based reminder permissions for a doctor, desk, owner and another clinic. These tests do **not** establish actual Supabase grants, hosted Auth, RLS, schema deployment, payment-provider behavior, production concurrency or recovery. Schema 22 still does not solve legacy misclassified reminder bodies or branch isolation.
+
+The preflight rejected a wrong database, a missing acknowledgement and a second installation; the base schema and existing SQL tests also passed when rerun on the separate unprotected local database.
+
+A separate defect was reproduced before `issue_token` reaches its write: its `generate_series(time, time, interval)` call has no matching function on the tested standard PostgreSQL 17.12, so the RPC fails with `42883`. This is not presented as a production reproduction or fixed by the stop. Replacing that call alone would not make token issuance safe: its duration/availability, collisions, branch scope, idempotency and rollback semantics still need an agreed, transaction-safe redesign and real Supabase tests.
+
+To repeat locally, create a new disposable `myclinic_lockdown_scratch` database over a Unix socket, execute `scripts/qa/postgres-scratch-bootstrap.sql`, then `supabase/schema.sql`, then the existing `supabase/schema-tests.sql`, and finally `scripts/qa/scratch-write-stop-test.sql` with `ON_ERROR_STOP`. The final test commits fictional fixtures and installs a blocking stop: destroy the scratch database afterwards. Never point this process at a shared database, even one with the same name.
+
+### Reproduction commands (disposable local cluster only)
+
+Start a fresh local PostgreSQL cluster with TCP disabled and a private Unix socket; the scripts create global test roles and `auth` stubs, so the **entire cluster must be disposable**. The following assumes `PGSOCKET` points to that socket and `PGPORT` to its port, `psql`/`createdb` are from that cluster's PostgreSQL installation, and the current directory is the repository root. Check the socket and port carefully before running:
+
+```sh
+export PGHOST="$PGSOCKET" PGPORT
+createdb myclinic_lockdown_scratch
+psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f scripts/qa/postgres-scratch-bootstrap.sql
+psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f supabase/schema.sql
+psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f supabase/schema-tests.sql
+psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f scripts/qa/scratch-write-stop-test.sql
+# After inspecting results, drop only the verified disposable test database:
+dropdb myclinic_lockdown_scratch
+```
+
+The focused SQL checks are repeatable with a newly created database. The eight independent concurrent update attempts and preflight checks were additional manual local checks, not part of the SQL script. The earlier Node 26 test/build verification is separate from the database test.
