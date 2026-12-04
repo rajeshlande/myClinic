@@ -37,3 +37,43 @@ test('token contract stays a proposal with the open decisions recorded', async (
     'staff-action flag',
   ]) assert.ok(doc.includes(requirement), requirement);
 });
+
+test('token contract prototype is scratch-gated and never part of the schema', async () => {
+  const [prototype, schema] = await Promise.all([
+    read('supabase/prototypes/scratch-token-contract.sql'),
+    read('supabase/schema.sql'),
+  ]);
+  assert.match(prototype, /SCRATCH-ONLY DESIGN PROTOTYPE/);
+  assert.match(prototype, /current_database\(\) <> 'myclinic_lockdown_scratch'/);
+  assert.match(prototype, /inet_server_addr\(\) is not null/);
+  assert.match(prototype, /app_schema_version\(\) is distinct from 22/);
+  assert.match(prototype, /myclinic_scratch_write_stop/);
+  assert.match(prototype, /prototype already installed/);
+  assert.match(prototype, /I_UNDERSTAND_THIS_IS_A_DISPOSABLE_SCRATCH_DESIGN_PROTOTYPE/);
+  // The guarantee has to live in a constraint, not in the function's own check.
+  assert.match(prototype, /exclude using gist/);
+  assert.match(prototype, /where \(status <> 'cancelled'\)/);
+  assert.match(prototype, /revoke all on public\.myclinic_scratch_token_requests/);
+  assert.match(prototype, /revoke all on function public\.myclinic_scratch_issue_token/);
+  // The legacy RPC is neither redefined nor granted by the prototype.
+  assert.doesNotMatch(prototype, /create or replace function public\.issue_token/);
+  assert.doesNotMatch(schema, /myclinic_scratch/);
+  assert.doesNotMatch(schema, /exclude using gist/);
+});
+
+test('token contract prototype test asserts refusals, not just the happy path', async () => {
+  const sql = await read('scripts/qa/scratch-token-contract-test.sql');
+  for (const evidence of [
+    'token:duplicate',
+    'token:idempotency-mismatch',
+    'token:idempotency-required',
+    'token:full',
+    'token:closed',
+    'token:doctor',
+    'token:forbidden',
+    'exclusion_violation',
+    'legacy function body changed unexpectedly',
+    'ALL SCRATCH TOKEN CONTRACT CHECKS PASSED',
+  ]) assert.ok(sql.includes(evidence), evidence);
+  assert.match(sql, /^rollback;$/m);
+});

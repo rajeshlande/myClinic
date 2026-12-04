@@ -144,6 +144,10 @@ The script itself asserts the original error, the temporary patch, the observati
 
 The replacement has to be agreed before it is written: idempotency keys, duration/closed-day/session-aware availability, constraint-level (not function-only) uniqueness and interval exclusion, role and branch authorization, typed errors, audit of the acting staff member, and every writer including `public_book` taking the same lock or constraint. `docs/TOKEN-ISSUE-CONTRACT.md` records the proposed contract, the open clinical/front-desk decisions and the verification still outstanding. The staff-visible priority flag and the client write stop stay as they are; neither is a substitute.
 
+A **scratch-only design prototype** of that contract now exists at `supabase/prototypes/scratch-token-contract.sql`, tested by `scripts/qa/scratch-token-contract-test.sql`. Both refuse to run outside a Unix-socket connection to a database named exactly `myclinic_lockdown_scratch`, at schema 22, with the write-stop absent and an explicit acknowledgement, and the prototype refuses a second install. On isolated PostgreSQL 17.12 with stub Auth and fictional fixtures, 17 assertions passed on a fresh database and again on a second fresh database: replay returns the recorded appointment; a reused key with a different duration is refused; a 30-minute visit makes the next start 09:30; a full day is `token:full`; closed dates, front-desk-as-doctor and cross-clinic callers are refused; a direct overlapping insert is stopped by the exclusion constraint rather than by the function; cancelling releases the interval; a retry still answers after the day is marked closed; and the status lookup leaks nothing to another clinic. A manual two-session check (both transactions sleeping 1 s before issuing a 30-minute token for the same doctor and day) produced tokens 1 and 2 at 09:00 and 09:30 with no overlap.
+
+This prototype is **not** a migration, not in `schema.sql`, and was not applied to Supabase, staging or production. It shows the design is expressible and testable; it does not prove hosted grants, real Auth, time zones, multi-device behaviour, or that `public_book` and other writers behave sensibly when the constraint refuses them. Adding the exclusion constraint to a database with historical overlapping bookings would fail, and `btree_gist` availability in the hosted project is unverified. The legacy `issue_token` is deliberately left broken and unreferenced by the app's store path. The open decisions are listed in `docs/TOKEN-ISSUE-CONTRACT.md`.
+
 To repeat locally, create a new disposable `myclinic_lockdown_scratch` database over a Unix socket, execute `scripts/qa/postgres-scratch-bootstrap.sql`, then `supabase/schema.sql`, then the existing `supabase/schema-tests.sql`, and finally `scripts/qa/scratch-write-stop-test.sql` with `ON_ERROR_STOP`. The final test commits fictional fixtures and installs a blocking stop: destroy the scratch database afterwards. Never point this process at a shared database, even one with the same name.
 
 ### Reproduction commands (disposable local cluster only)
@@ -158,6 +162,11 @@ psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f supabase/schema.sql
 psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f supabase/schema-tests.sql
 # optional: legacy token diagnostic — rollback-only, needs a database with no write-stop installed
 psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f scripts/qa/scratch-token-diagnostic.sql
+# optional: scratch token contract prototype — fresh database, no write-stop installed
+psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch \
+  -v scratch_ack=I_UNDERSTAND_THIS_IS_A_DISPOSABLE_SCRATCH_DESIGN_PROTOTYPE \
+  -f supabase/prototypes/scratch-token-contract.sql
+psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f scripts/qa/scratch-token-contract-test.sql
 psql -X -v ON_ERROR_STOP=1 -d myclinic_lockdown_scratch -f scripts/qa/scratch-write-stop-test.sql
 # After inspecting results, drop only the verified disposable test database:
 dropdb myclinic_lockdown_scratch

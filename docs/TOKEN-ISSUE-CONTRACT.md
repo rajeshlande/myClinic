@@ -32,6 +32,44 @@ back transaction and records what the rest of the legacy logic then does:
 Only the first row is a plain syntax defect. The rest are policy and transaction
 decisions that need clinical and front-desk sign-off.
 
+## Scratch-only prototype evidence
+
+`supabase/prototypes/scratch-token-contract.sql` and
+`scripts/qa/scratch-token-contract-test.sql` show that the contract below can be
+expressed in PostgreSQL and that it refuses the hazards above. They are
+**disposable design prototypes**: not in `schema.sql`, no release migration, not
+applied to Supabase, staging or production, and the legacy function is untouched.
+They install an exclusion constraint on `public.appointments`, a request table
+and a `myclinic_scratch_issue_token()` function, and refuse to run unless the
+connection is a Unix socket to a database named exactly
+`myclinic_lockdown_scratch`, at schema 22, without the write-stop prototype, with
+an explicit session acknowledgement. A fresh database is required: the script
+refuses to install twice.
+
+Results on isolated PostgreSQL 17.12 with stub Auth and fictional fixtures
+(17 assertions, all passed, repeated on a fresh database):
+
+| Legacy hazard | Prototype behaviour |
+| --- | --- |
+| Retry duplicates the token | Same key returns the recorded appointment; still one row, same number |
+| No idempotency contract | Key required; same key with different duration → `token:idempotency-mismatch`; another clinic's key → `token:idempotency-conflict` |
+| Fixed 15-minute grid | A 30-minute 09:00 visit makes the next start 09:30, not 09:15 |
+| Fallback to current time | No fitting slot → `token:full` |
+| Tokens on closed days | Clinic or doctor closed date → `token:closed` |
+| Front desk as doctor | `token:doctor` |
+| Numbering | Per doctor/day from 1 under an advisory lock, with the table constraint as the real guarantee |
+| Only the function checks overlap | A direct overlapping insert (bypassing the function) is refused by the exclusion constraint |
+| Cancelled interval permanently lost | Cancelling releases 09:00 and it is re-issued |
+| No replay across a policy change | A retry returns its recorded token even after the day is marked closed |
+| Cross-clinic leak | Another clinic's owner is refused; status lookup returns nothing for them |
+| Ambiguous outcome | `myclinic_scratch_token_status(key)` returns the recorded token to clinic staff only |
+
+A manual two-session check (both transactions sleeping 1 s before issuing a
+30-minute token for the same doctor and day) produced tokens 1 and 2 at 09:00 and
+09:30 with no overlap. That is serialisation inside one local cluster, not proof
+for hosted Supabase, and it does not make other writers cooperate beyond the
+constraint itself.
+
 ## Proposed contract (for review, to be implemented only after agreement)
 
 The replacement should be a single `SECURITY DEFINER` function with an explicit,
@@ -86,3 +124,26 @@ any read of patient data.
 Do not enable the legacy function or a superficial `generate_series` fix in the
 meantime. The staff-action flag and the client fail-closed guard remain as they
 are; they are not a substitute for this contract.
+
+## What the prototype deliberately does not settle
+
+- **Every writer.** `public_book`, imports and any other RPC that inserts an
+  appointment would now meet a raw constraint error instead of a typed refusal;
+  each caller needs the same typed handling, or booking breaks loudly. That is a
+  product decision, not a code detail.
+- **Existing rows.** An exclusion constraint cannot be added to a database with
+  overlapping historical bookings until those are reconciled; the prototype only
+  runs on a fresh disposable database.
+- **`btree_gist`.** Required for the constraint and available in the local
+  cluster; availability and permissions in the hosted project are unverified.
+- **Time.** The prototype compares against the server's `localtime`. Clinic and
+  doctor time zones, and a visit issued for tomorrow versus today, need an agreed
+  rule before this constrains real desks.
+- **Branch scope.** The prototype only refuses a branch outside the caller's
+  assignments. Whether a branch is a capacity boundary, and how a doctor with no
+  assignment is treated, needs front-desk sign-off.
+- **Re-issue, no-show and follow-up.** Cancelling frees the interval; how a
+  no-show or a same-day follow-up gets a second token is still open.
+- **Reconciliation.** A key lookup answers "what did my request produce?", but a
+  lost response still needs staff-visible recovery, and nothing here is a payment
+  or audit ledger.
