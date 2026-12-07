@@ -9,12 +9,12 @@ import { can } from '../../lib/permissions.js';
 import { UPI_APPS, buildUpiUri, isValidUpiId, normaliseVpa, upiPayeeName } from '../../lib/upi.mjs';
 import UpiQr from '../UpiQr.jsx';
 import { Card, CardHead } from '../ui.jsx';
-import { classicKit } from './Kit.jsx';
+import { useKit } from '../uikit/KitContext.jsx';
 import { CreditCard, QrCode, Save, ShieldCheck } from 'lucide-react';
 import { useStore } from '../../lib/store.jsx';
 
-export default function BillingTab({ clinic, setClinic, saveClinic, saving, kit }) {
-  const { Button, Field, Input, Select } = kit ?? classicKit;
+export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
+  const { Button, Field, Input, Select } = useKit();
   const store = useStore();
   return (
     <>

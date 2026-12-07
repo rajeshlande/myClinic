@@ -123,35 +123,33 @@ test('no panel was given a copy of the save logic', () => {
 
 test('the tab folder holds only the panels the page renders', () => {
   const files = readdirSync(tabsDir).filter((f) => f.endsWith('.jsx')).sort();
-  // Phase 3 adds two shared files: Kit.jsx (the classic and BoardUI control sets)
-  // and BoardUiFrame.jsx (the lazy frame that re-renders a panel through the
-  // BoardUI kit). Both are listed so a stray panel file still fails the check.
-  assert.deepEqual(files, [...TABS.map(([, n]) => `${n}.jsx`), 'MiniStat.jsx', 'Kit.jsx', 'BoardUiFrame.jsx'].sort());
+  // The pilot lives in src/components/uikit/ now: this folder holds panels only.
+  assert.deepEqual(files, [...TABS.map(([, n]) => `${n}.jsx`), 'MiniStat.jsx'].sort());
 });
 
-test('the pilot re-renders a panel through a kit, never a second copy of it', () => {
-  // The classic panels are still what `panels` builds, so a clinic that never asks
-  // for the pilot cannot reach BoardUI by accident.
+test('every panel reads its controls from the kit, so a pilot needs no second copy', () => {
+  // The classic panels are still what `panels` builds: the page carries no branch of
+  // its own, and the kit is chosen once at the shell (src/components/uikit/KitContext.jsx).
   assert.match(page, /account: <AccountTab /, 'the account tab must keep its classic panel');
-  assert.match(page, /const BoardUiFrame = lazy\(\(\) => import\('\.\.\/components\/settings\/BoardUiFrame\.jsx'\)\)/,
-    'the pilot frame must be lazily loaded, so the classic screen never downloads BoardUI');
-  assert.match(page, /<Suspense fallback=\{null\}><BoardUiFrame panel=\{panels\[activeTab\]\} \/><\/Suspense>/,
-    'the pilot must render the panel the page already built');
-  // ...and the flag itself defaults to off for anyone who never asks.
-  const flag = read('../src/lib/ui-flag.mjs');
-  assert.match(flag, /return storage.getItem\(UI_FLAG_KEY\) === 'boardui'/);
+  assert.doesNotMatch(page, /BoardUiFrame|uiPilot|ui-flag/, 'the pilot must not be re-decided per page');
 
-  // One markup, two control sets: every tab that shows a control reads it from the
-  // kit prop, and no panel may import the classic controls behind the kit's back.
   for (const [id, name] of TABS) {
     const body = component(name);
     const controls = ['Button', 'Field', 'Input', 'Select', 'Textarea']
       .filter((control) => new RegExp(`<${control}[\\s>]`).test(body));
     if (!controls.length) continue;
-    assert.match(body, /kit \?\? classicKit/, `${name} takes controls but ignores the kit prop`);
+    assert.match(body, /from '\.\.\/uikit\/KitContext\.jsx'/, `${name} does not import the kit`);
     for (const control of controls) {
-      assert.match(body, new RegExp(`const \\{[^}]*\\b${control}\\b[^}]*\\} = kit`),
+      assert.match(body, new RegExp(`const \\{[^}]*\\b${control}\\b[^}]*\\} = useKit\\(\\)`),
         `${name} renders <${control}> without reading it from the kit (tab ${id})`);
+    }
+    // and it may not import the classic controls behind the kit's back
+    const classicImport = /import \{([^}]*)\} from '\.\.\/ui\.jsx';/.exec(body);
+    if (classicImport) {
+      for (const control of controls) {
+        assert.ok(!new RegExp(`\\b${control}\\b`).test(classicImport[1]),
+          `${name} still imports ${control} from ui.jsx`);
+      }
     }
   }
 });

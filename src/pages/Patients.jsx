@@ -4,9 +4,8 @@ import {
   CalendarPlus, Download, Phone, Plus, Users, UserRound, ChevronRight, ShieldAlert, Wallet, X,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import {
-  useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Field, Input, SearchInput, Select, Tabs,
-} from '../components/ui.jsx';
+import { useToast, Avatar, Badge, Card, CardHead, EmptyState, SearchInput, Tabs } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import {
   ageLabel, appointmentVisitsSince, downloadFile, formatDate, formatMoney, lastAppointmentVisit, lastVisit, outstandingByPatient, patientSearch, toCSV, today, visitFrequency,
@@ -18,6 +17,7 @@ import {
 } from '../lib/patient-dates.mjs';
 
 export default function Patients() {
+  const { Button, Field, Input, Select } = useKit();
   const store = useStore();
   const toast = useToast();
   const navigate = useNavigate();

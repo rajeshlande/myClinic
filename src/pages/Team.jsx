@@ -4,7 +4,8 @@ import {
   Trash2, Hourglass, GitBranch,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import { useToast, Avatar, Badge, Button, Card, CardHead, Field, IconButton, Input, Modal, Select, Tabs } from '../components/ui.jsx';
+import { useToast, Avatar, Badge, Card, CardHead, IconButton, Modal, Tabs } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import { ROLES, formatMoney, paiseToInput } from '../lib/logic.mjs';
 import { doctorFees, staffSeatCheck, validateStaffTransition, validatedClinicSessions } from '../lib/team-safety.mjs';
 import { PLAN_SEATS, planLabel } from '../lib/plans.mjs';
@@ -29,6 +30,7 @@ import {
 import { guardWrite } from '../components/LicenseBanner.jsx';
 
 export default function Team() {
+  const { Button, Field, Input, Select } = useKit();
   const store = useStore();
   const toast = useToast();
   const plan = currentPlan(store);

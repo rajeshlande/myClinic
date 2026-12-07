@@ -7,14 +7,14 @@
 import { can } from '../../lib/permissions.js';
 import { SyncCenter } from '../SyncCenter.jsx';
 import { Card, CardHead } from '../ui.jsx';
-import { classicKit } from './Kit.jsx';
+import { useKit } from '../uikit/KitContext.jsx';
 import MiniStat from './MiniStat.jsx';
 import { Check, CloudOff, RefreshCcw, RefreshCw, Scale, WifiOff } from 'lucide-react';
 import { useStore } from '../../lib/store.jsx';
 import { useAuth } from '../../lib/auth-context.jsx';
 
-export default function SyncTab({ syncOpen, setSyncOpen, clinic, kit }) {
-  const { Button } = kit ?? classicKit;
+export default function SyncTab({ syncOpen, setSyncOpen, clinic }) {
+  const { Button } = useKit();
   const store = useStore();
   const { user, configured, updatePassword, signOut } = useAuth();
   return (

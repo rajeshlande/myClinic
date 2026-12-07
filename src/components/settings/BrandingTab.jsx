@@ -7,12 +7,12 @@
 import { can } from '../../lib/permissions.js';
 import { BrandMark, BrandingFields } from '../Branding.jsx';
 import { Card, CardHead } from '../ui.jsx';
-import { classicKit } from './Kit.jsx';
+import { useKit } from '../uikit/KitContext.jsx';
 import { ImagePlus, Save, ShieldCheck } from 'lucide-react';
 import { useStore } from '../../lib/store.jsx';
 
-export default function BrandingTab({ clinic, setClinic, saveClinic, saving, profile, kit }) {
-  const { Button } = kit ?? classicKit;
+export default function BrandingTab({ clinic, setClinic, saveClinic, saving, profile }) {
+  const { Button } = useKit();
   const store = useStore();
   const role = store.role ?? null;
   const canEdit = Boolean(store.currentStaff) && store.currentStaff.active !== false && can(role, 'clinic:settings');

@@ -4,7 +4,8 @@ import {
   CreditCard, Download, IndianRupee, Plus, Wallet, Search, ChevronRight, HandCoins, FileText, Receipt, TrendingUp,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import { useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Kpi, SearchInput, Select, Tabs } from '../components/ui.jsx';
+import { useToast, Avatar, Badge, Card, CardHead, EmptyState, Kpi, SearchInput, Tabs } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import CollectPayment from '../components/CollectPayment.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { paymentCoverage, trackedCollections } from '../lib/billing-safety.mjs';
@@ -14,6 +15,7 @@ import {
 } from '../lib/logic.mjs';
 
 export default function Billing() {
+  const { Button, Select } = useKit();
   const store = useStore();
   const toast = useToast();
   const navigate = useNavigate();

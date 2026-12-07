@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Save, ShieldCheck } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
@@ -17,11 +17,7 @@ import ClinicTab from '../components/settings/ClinicTab.jsx';
 import BillingTab from '../components/settings/BillingTab.jsx';
 import AccountTab from '../components/settings/AccountTab.jsx';
 
-import { resolveUiPilot } from '../lib/ui-flag.mjs';
 
-// Loaded only when the pilot is on: the BoardUI layer must not be able to affect
-// the classic screen's module graph, and a lazy import keeps it out of the boot path.
-const BoardUiFrame = lazy(() => import('../components/settings/BoardUiFrame.jsx'));
 import AppearanceTab from '../components/settings/AppearanceTab.jsx';
 import SyncTab from '../components/settings/SyncTab.jsx';
 import AboutTab from '../components/settings/AboutTab.jsx';
@@ -43,7 +39,6 @@ export default function Settings() {
   const [resetOpen, setResetOpen] = useState(false);
   const [pw, setPw] = useState({ next: '', confirm: '' });
   // Phase 2 pilot flag: read once per mount, before any panel is built.
-  const [uiPilot] = useState(() => resolveUiPilot(window.location.hash, window.localStorage));
 
   const [clinic, setClinic] = useState(() => ({
     ...(store.clinic ?? {}),
@@ -250,9 +245,7 @@ export default function Settings() {
         value={activeTab} onChange={setTab}
         tabs={visibleTabs}
       />
-      {uiPilot && panels[activeTab]
-        ? <Suspense fallback={null}><BoardUiFrame panel={panels[activeTab]} /></Suspense>
-        : panels[activeTab] ?? null}
+      {panels[activeTab] ?? null}
     </div>
   );
 }

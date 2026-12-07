@@ -519,3 +519,91 @@ the vendored select, textarea, chevrons and scroll-fade). Print CSS unchanged: 9
 - Charts and Pro templates were not touched, in line with never buying Pro.
 - Keyboard traversal is only spot-checked (focus, Enter on a list box item); a
   systematic tab-order comparison per tab is still to do.
+
+## 13. Phase 3 continued — the kit moves to the shell (2026-12-02)
+
+Phase 3's first increment gave Settings a frame of its own: `BoardUiFrame` cloned the
+panel with a `kit` prop. That works for panels the page builds, and not at all for the
+eight screens left in the plan's order — a route component has no props to receive and
+no page-level place to branch. So the kit moved up one level.
+
+### What changed
+
+- `src/components/uikit/KitContext.jsx` — a context whose default value is the app's
+  own controls, plus `useKit()`. `KitProvider` reads `?ui=boardui` through the new
+  `useUiPilot()` hook and, when the flag is on, provides the BoardUI kit from a **lazy**
+  chunk so the classic bundle still never contains it.
+- `src/components/uikit/BoardUiProvider.jsx` — provides the BoardUI kit and marks the
+  subtree `.ui-pilot` with `display: contents`, so the marker drives CSS without adding
+  a box to the layout.
+- `src/components/uikit/ClassicKit.jsx` / `BoardUiKit.jsx` — the two control sets. The
+  old `src/components/settings/Kit.jsx` and `BoardUiFrame.jsx` are deleted; Settings
+  now pilots through the same mechanism as every other screen, and its page carries no
+  branch at all (`panels` is exactly what it was before Phase 2).
+- `src/lib/use-ui-pilot.js` — reads the flag on mount **and on every hash change**, so
+  `?ui=classic` now turns the pilot off without a reload. Phase 2 could only read it at
+  mount, which one of my own probes got wrong.
+- `App.jsx` — one `<KitProvider>` inside the `/app` shell. The public pages and the
+  printable views are outside it, by construction rather than by care.
+
+### Screens migrated in this increment
+
+Team, Patients, Appointments, FollowUps, Reports, Billing and Queue — every page in the
+plan's Phase 3 order except the "workspaces last" bucket. Settings was already done.
+
+The migration per page is an import change, not a rewrite: the controls keep their
+names, so `<Button size="sm" variant="subtle">` in a page now resolves through the kit
+and the page body does not change. That is the whole argument for the kit.
+
+### Measured (Chromium 1440 × 1000, demo workspace, fictional data)
+
+| Screen | Pilot marker | axe wcag2a+2aa (classic / pilot) | Console errors | Pixels changed |
+| --- | --- | --- | --- | --- |
+| Dashboard | off / on | clean / clean | none | 0.00 % (not migrated yet) |
+| Queue | off / on | clean / clean | none | 2.77 % |
+| Appointments | off / on | clean / clean | none | 0.18 % |
+| Patients | off / on | clean / clean | none | 3.04 % |
+| Follow-ups | off / on | clean / clean | none | 1.59 % |
+| Reports | off / on | clean / clean | none | 0.29 % |
+| Billing | off / on | clean / clean | none | 1.18 % |
+| Team | off / on | clean / clean | none | 0.21 % |
+| Settings | off / on | clean / clean | none | 3.89 % |
+
+Behaviour, checked in both modes rather than assumed:
+
+- Patients: sorting through the pilot's list box reorders the list (first patient
+  changed from `Priya Patel` to `Aarav Menon` when `Name A–Z` was chosen); search
+  accepts text and clears the same way.
+- Team: the invite dialog opens inside `.ui-pilot`, so the parity rules reach it, and
+  typing into its email field works.
+- Reports/Billing/Queue render with no console output in either mode.
+
+`npm run verify`: **866/866 tests, 29/29 contributing checks, 0 fail, 0 warn** — four
+new tests in `tests/uikit.test.mjs` that fail if a migrated page imports a classic
+control behind the kit's back, if the printable views reach the kit, or if the pilot
+marker grows a box.
+
+### Findings from these screens
+
+- BoardUI's `small` button is 32 px against the app's 30 px `.btn.sm`, and its
+  `secondary` variant (white with a hairline) is heavier than the app's `subtle`
+  (tinted fill). On the Patients list, where every row has a Book action, rows grow
+  about 3 px and the action reads more prominent. Recorded, not corrected: this is the
+  design difference the pilot exists to surface, and the alternatives (mapping `subtle`
+  to `ghost`) lose the affordance.
+- React Aria renders a hidden native `<select>` beside each list box for form
+  submission. Any future QA selector that counts `select` elements must exclude
+  `tabindex="-1"` ones, or it will be reading the wrong control.
+
+### Still open after this increment
+
+- The "workspaces last" bucket: `AppointmentWorkspace`, `ConsultationWorkspace`,
+  `PatientWorkspace`, `InvoiceWorkspace`, `TokenWorkspace`, `PatientHistory`,
+  `Consultations`, `DayClose`, `Subscription`, `Dashboard`, `PatientDetail`. These hold
+  the clinical and money forms, so they get one increment of their own with the
+  behaviour checks that matter there.
+- Screen reader and RTL passes; systematic keyboard tab-order comparison.
+- A fresh PDF run. Nothing in this increment touches the print path — the provider is
+  mounted inside the app shell and the print views are outside it, which
+  `tests/uikit.test.mjs` now enforces — but the nine-document run has not been repeated
+  since Phase 1.

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { GitBranch, MapPin, Plus, Users } from 'lucide-react';
 import { Badge, Card, CardHead, Modal, useToast } from '../ui.jsx';
-import { classicKit } from './Kit.jsx';
+import { useKit } from '../uikit/KitContext.jsx';
 import { useStore } from '../../lib/store.jsx';
 import { currentPlan } from '../../lib/current-plan.mjs';
 import { planLabel, planLimits } from '../../lib/plans.mjs';
@@ -15,8 +15,8 @@ import BranchAssignmentModal from '../BranchAssignmentModal.jsx';
  * branches. The plan cap, assignment cardinality and active-branch visibility
  * all come from pure modules; this panel only renders and calls the store.
  */
-export default function BranchesTab({ kit } = {}) {
-  const { Button, Field, Input, Select } = kit ?? classicKit;
+export default function BranchesTab({} = {}) {
+  const { Button, Field, Input, Select } = useKit();
   const store = useStore();
   const toast = useToast();
   const [addOpen, setAddOpen] = useState(false);

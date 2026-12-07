@@ -5,13 +5,15 @@ import { useStore } from '../lib/store.jsx';
 import { DocumentFooter, PrintIdentity, WorkspacePrintHeader } from '../components/DocumentChrome.jsx';
 import { safeColor } from '../lib/token-slip.mjs';
 import { can } from '../lib/permissions.js';
-import { useToast, Badge, Button, Card, CardHead, Kpi, Select } from '../components/ui.jsx';
+import { useToast, Badge, Card, CardHead, Kpi } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import { TrendChart, BarList, Donut, Columns } from '../components/Charts.jsx';
 import { currentMonth, downloadFile, footfallSeries, formatMoney, inMonth, invoiceBalance, monthLabel, monthTotals, recentMonths, toCSV, today, topDiagnoses } from '../lib/logic.mjs';
 import { leadSourceMix } from '../lib/public-booking.mjs';
 import { clinicRegistrations, reportAccess, reportCategories, reportOutcomes, reportPayments, reportUtilisation } from '../lib/report-safety.mjs';
 
 export default function Reports() {
+  const { Button, Select } = useKit();
   const store = useStore();
   const toast = useToast();
   const navigate = useNavigate();

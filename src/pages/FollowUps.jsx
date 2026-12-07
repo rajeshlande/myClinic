@@ -7,9 +7,8 @@ import {
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { canMessage } from '../lib/messages.mjs';
-import {
-  useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, IconButton, Kpi, Modal, Segmented,
-} from '../components/ui.jsx';
+import { useToast, Avatar, Badge, Card, CardHead, EmptyState, IconButton, Kpi, Modal, Segmented } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import {
   addDays, daysBetween, followUpDue, formatDate, relativeDay, today,
@@ -19,6 +18,7 @@ import {
 } from '../lib/daybook.mjs';
 
 export default function FollowUps() {
+  const { Button } = useKit();
   const store = useStore();
   const toast = useToast();
   const navigate = useNavigate();

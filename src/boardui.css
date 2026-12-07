@@ -57,7 +57,7 @@
  * BoardUI's field label is 14px/500 and its hint is 13px; this app's are 0.8rem/600
  * and 0.75rem. While a screen is only half migrated both scales appear on one page,
  * and two label sizes read as a bug rather than as a design system. The pilot frame
- * (`src/components/settings/BoardUiFrame.jsx`) carries `.ui-pilot`, and these rules
+ * (`src/components/uikit/BoardUiProvider.jsx`) carries `.ui-pilot`, and these rules
  * bring the vendor label, hint and control height onto the app's scale.
  *
  * Unlayered on purpose: utilities beat layered rules, and this has to beat the

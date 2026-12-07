@@ -1,49 +1,18 @@
 /**
- * Two kits, one panel markup.
+ * The BoardUI kit: the same five controls, on the vendored BoardUI primitives.
  *
- * Phase 3 renders whole Settings tabs through BoardUI without copying them. A panel
- * reads its controls from a `kit` prop — `Field`, `Input`, `Select`, `Textarea`,
- * `Button` — and this file supplies both answers:
+ * This file is the only place the two APIs meet. Panels and pages keep the app's
+ * prop shapes (`onChange(e)`, `<option>` children, `variant="sm"`), and the adapters
+ * here translate them once instead of at every call site.
  *
- *   - `classicKit` is the app's own `src/components/ui.jsx`. It is the default, so a
- *     panel rendered with no `kit` behaves exactly as it did before Phase 3.
- *   - `boardUiKit` is the same five controls built on the vendored BoardUI
- *     primitives. It adapts the app's prop shapes onto BoardUI's, which is the only
- *     place the two APIs meet.
- *
- * Why an adapter instead of a second copy of every panel: the panels hold the
- * validation, the copy and the save calls, and a copy of a panel is a copy of those.
- * Swapping controls keeps one source of markup per tab, so parity is a control-level
- * question and never a behaviour-level one.
- *
- * What deliberately stays app-owned in both kits: `Card`, `CardHead`, `Badge`,
- * `Modal`, `Segmented`, `Tabs`, `EmptyState`, `Kpi`. They are layout and chrome, not
- * form primitives, and BoardUI's equivalents are a later, separately measured step.
+ * It is loaded through `KitContext`'s lazy import, so the classic app bundle never
+ * contains it.
  */
 import { Children, cloneElement } from 'react';
-import {
-  Button as AppButton,
-  Field as AppField,
-  Input as AppInput,
-  Select as AppSelect,
-  Textarea as AppTextarea,
-} from '../ui.jsx';
 import { Button as BuiButton } from '../base/buttons/button.tsx';
 import { Input as BuiInput } from '../base/input/input.tsx';
 import { Select as BuiSelect, SelectItem } from '../select/select.tsx';
 import { Textarea as BuiTextarea } from '../textarea/textarea.tsx';
-
-/* ------------------------------------------------------------------ classic */
-
-export const classicKit = {
-  Field: AppField,
-  Input: AppInput,
-  Select: AppSelect,
-  Textarea: AppTextarea,
-  Button: AppButton,
-};
-
-/* ------------------------------------------------------------- BoardUI kit */
 
 /** Marks a control as label-owning, so `Field` knows it can hand the label over. */
 const control = (Component) => {

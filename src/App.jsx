@@ -13,6 +13,7 @@ import ResetPassword from './pages/ResetPassword.jsx';
 import Onboarding from './pages/Onboarding.jsx';
 import Setup from './pages/Setup.jsx';
 import AppLayout from './components/AppLayout.jsx';
+import { KitProvider } from './components/uikit/KitContext.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Queue from './pages/Queue.jsx';
 import Appointments from './pages/Appointments.jsx';
@@ -121,7 +122,7 @@ function ClinicApp() {
         <Route path="/onboarding" element={<Onboarding />} />
         <Route path="/boardui-spike" element={<BoardSpike />} />
 
-        <Route path="/app" element={<DataGate><AppLayout /></DataGate>}>
+        <Route path="/app" element={<DataGate><KitProvider><AppLayout /></KitProvider></DataGate>}>
           <Route index element={<Navigate to="/app/dashboard" replace />} />
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="queue" element={<Queue />} />
