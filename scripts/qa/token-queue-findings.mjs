@@ -69,7 +69,9 @@ const state=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('myclinic.demo.v1'
 }
 {
   const {context,page,errors}=await open(fixture());
-  await page.locator('tr').filter({hasText:'Fictional Queue Patient 3'}).getByRole('button',{name:'Bill',exact:true}).click();
+  // Two tables hold this patient now (the token table and the completed-tokens panel), so
+  // the row has to be found inside the token table by name.
+  await page.locator('[aria-label^="Tokens ·"] tr').filter({hasText:'Fictional Queue Patient 3'}).getByRole('button',{name:'Bill',exact:true}).click();
   await page.getByRole('dialog').getByRole('button',{name:'Create invoice'}).click();
   await page.getByRole('heading',{name:'New invoice'}).waitFor();
   assert.equal(await page.getByLabel('Treating doctor').inputValue(),d2.id);
@@ -84,7 +86,7 @@ const state=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('myclinic.demo.v1'
   const s=fixture();
   s.invoices=[{id:'qa-unrelated',patient_id:'qa-q-p3',appointment_id:'another-visit',issued_on:day,status:'unpaid',total_paise:40000,paid_paise:0}];
   const {context,page,errors}=await open(s);
-  const row=page.locator('tr').filter({hasText:'Fictional Queue Patient 3'});
+  const row=page.locator('[aria-label^="Tokens ·"] tr').filter({hasText:'Fictional Queue Patient 3'});
   assert.equal(await row.getByRole('button',{name:'Review billing'}).count(),1);
   assert.equal(await row.getByRole('button',{name:/^Collect/}).count(),0);
   await page.goto(`${base.origin}/#/app/billing/new?patient=qa-q-p0&appointment=qa-complete`,{waitUntil:'networkidle'});

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { Save, ShieldCheck } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useAuth } from '../lib/auth-context.jsx';
@@ -29,7 +29,18 @@ export default function Settings() {
   const { user, signOut, configured, updatePassword } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
-  const [tab, setTab] = useState('clinic');
+  // The tab is in the URL, so a link can point at one (§4.2's "View all" needs somewhere
+  // to land) and the ui-list gate can measure the Branches panel instead of the profile.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTabState] = useState(() => searchParams.get('tab') || 'clinic');
+  const setTab = (value) => {
+    setTabState(value);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set('tab', value); else next.delete('tab');
+      return next;
+    }, { replace: true });
+  };
   const [accent, setAccent] = useState(readAccent());
   const [syncOpen, setSyncOpen] = useState(false);
   const role = store.role ?? null;

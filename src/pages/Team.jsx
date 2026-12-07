@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useToast, Avatar, Badge, Card, CardHead, IconButton, Modal, Tabs } from '../components/ui.jsx';
+import { PanelList } from '../components/lists/PanelList.jsx';
+import { RowMenu } from '../components/lists/RowMenu.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
 import { ROLES, formatMoney, paiseToInput } from '../lib/logic.mjs';
 import { doctorFees, staffSeatCheck, validateStaffTransition, validatedClinicSessions } from '../lib/team-safety.mjs';
@@ -212,6 +214,25 @@ export default function Team() {
   }
 
   const pending = pendingInvites(store.invites ?? []);
+  const inviteColumns = [
+    {
+      key: 'email', header: 'Invitation', priority: 1, card: 'title',
+      render: (row) => (
+        <>
+          <span>{row.email}</span>
+          <span className="record-sub">{[row.full_name, row.specialty || row.qualification, row.branch_id ? branchScopeLabel(branchRows, row.branch_id) : null].filter(Boolean).join(' · ') || 'Not signed in yet'}</span>
+        </>
+      ),
+    },
+    {
+      key: 'role', header: 'Role', priority: 1, width: 116,
+      render: (row) => <Badge tone={row.role === 'doctor' ? 'info' : 'neutral'}>{row.role === 'doctor' ? 'Doctor' : 'Front desk'}</Badge>,
+    },
+    {
+      key: 'expires', header: 'Expires', priority: 1, width: 96, numeric: true,
+      render: (row) => (daysLeft(row) === 0 ? 'today' : `${daysLeft(row)}d`),
+    },
+  ];
   const expiredInvites = (store.invites ?? []).filter((row) => inviteState(row) === 'expired');
   const canInvite = Boolean(store.currentStaff) && can(store.role, 'team:write');
   const branchRows = store.branches ?? [];
@@ -326,38 +347,30 @@ export default function Team() {
                 wait for. In a live clinic an invitation stays here until it is claimed — or until it
                 expires after fourteen days.
               </p>
-            ) : pending.length ? (
-              pending.map((row) => (
-                <div key={row.id} className="invite-row">
-                  <Avatar name={row.full_name || row.email} size="sm" />
-                  <div className="stack" style={{ gap: 1, minWidth: 0 }}>
-                    <div className="row wrap" style={{ gap: 6 }}>
-                      <strong className="small">{row.full_name || row.email}</strong>
-                      <Badge tone={row.role === 'doctor' ? 'info' : 'neutral'}>
-                        {row.role === 'doctor' ? 'Doctor' : 'Front desk'}
-                      </Badge>
-                      <span className="tiny faint row" style={{ gap: 4 }}>
-                        <Hourglass size={10} /> {daysLeft(row) === 0 ? 'expires today' : `${daysLeft(row)} day${daysLeft(row) === 1 ? '' : 's'} left`}
-                      </span>
-                    </div>
-                    <span className="tiny muted mono" style={{ wordBreak: 'break-all' }}>{row.email}</span>
-                    {row.specialty || row.qualification ? (
-                      <span className="tiny faint">{[row.specialty, row.qualification].filter(Boolean).join(' · ')}</span>
-                    ) : null}
-                    {row.branch_id ? (
-                      <span className="tiny faint">{branchScopeLabel(branchRows, row.branch_id)}</span>
-                    ) : null}
-                  </div>
-                  <div className="row" style={{ gap: 4 }}>
-                    <Button size="sm" variant="subtle" icon={Copy} disabled={!canManage} onClick={() => copyInvite(row)}>Link</Button>
-                    <IconButton icon={Trash2} label={`Withdraw the invitation for ${row.email}`} size={15} disabled={!canManage} onClick={() => revokeInvite(row)} />
-                  </div>
-                </div>
-              ))
             ) : (
-              <p className="small muted" style={{ margin: 0 }}>
-                No one is waiting to join. Press <strong>Invite staff</strong> to offer a seat.
-              </p>
+              <PanelList
+                label="Pending invitations"
+                columns={inviteColumns}
+                rows={pending}
+                cap={5}
+                rowKey={(row) => row.id}
+                actions={(row) => [
+                  <Button key="link" size="sm" variant="subtle" icon={Copy} disabled={!canManage} onClick={() => copyInvite(row)}>Link</Button>,
+                  <RowMenu
+                    key="more"
+                    label={`More actions for the invitation to ${row.email}`}
+                    items={[
+                      { key: 'copy', label: 'Copy invite link', icon: Copy, disabled: !canManage, hint: 'Only an owner or admin can copy it', onSelect: () => copyInvite(row) },
+                      { key: 'withdraw', label: 'Withdraw invitation', icon: Trash2, danger: true, disabled: !canManage, hint: 'Only an owner or admin can withdraw it', onSelect: () => revokeInvite(row) },
+                    ]}
+                  />,
+                ]}
+                empty={(
+                  <p className="small muted" style={{ margin: 0 }}>
+                    No one is waiting to join. Press <strong>Invite staff</strong> to offer a seat.
+                  </p>
+                )}
+              />
             )}
           </div>
         </Card>

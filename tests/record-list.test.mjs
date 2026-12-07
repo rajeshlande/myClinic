@@ -14,6 +14,7 @@ const { sortRows, pageWindow, pageSize, PAGE_SIZE, PAGE_SIZE_COARSE } =
   await server.ssrLoadModule('/src/lib/list-view.mjs');
 const { RecordList } = await server.ssrLoadModule('/src/components/lists/RecordList.jsx');
 const { RowMenu } = await server.ssrLoadModule('/src/components/lists/RowMenu.jsx');
+const { PanelList } = await server.ssrLoadModule('/src/components/lists/PanelList.jsx');
 
 const el = React.createElement;
 const render = (props) => renderToStaticMarkup(el(MemoryRouter, null, el(RecordList, props)));
@@ -233,4 +234,48 @@ test('a disabled menu item prints its reason in the panel, not only in a title',
   assert.match(source, /\{hint \? <span className="record-menu-hint" aria-hidden="true">\{hint\}<\/span> : null\}/);
   assert.match(source, /title=\{hint \|\| undefined\}/, 'the hover tooltip stays');
   assert.match(source, /className="record-menu-hint" aria-hidden="true"/, 'and it does not rename the item for assistive tech');
+});
+
+/* ------------------------------------------------------------- secondary panels */
+
+const panelRows = Array.from({ length: 12 }, (_, i) => ({ id: `r${i}`, name: `Row ${i}`, n: i }));
+const panelColumns = [{ key: 'name', header: 'Name', priority: 1, card: 'title' }];
+const renderPanel = (props) => renderToStaticMarkup(el(MemoryRouter, null, el(PanelList, {
+  label: 'Panel', columns: panelColumns, rows: panelRows, ...props,
+})));
+
+test('a secondary panel shows its cap, says how many more there are, and never grows unbounded', () => {
+  const html = renderPanel({ cap: 5 });
+  assert.match(html, /5 of 12/);
+  assert.match(html, /Show 7 more/);
+  // Server render has no width to measure, so the honest fallback is the card shell —
+  // either way exactly five records exist in the markup.
+  assert.equal((html.match(/class="record-card"/g) ?? []).length, 5);
+  // Only the first five records reach the markup.
+  assert.match(html, /Row 4/);
+  assert.doesNotMatch(html, /Row 5/);
+});
+
+test('a panel that fits entirely has no footer at all', () => {
+  const html = renderPanel({ rows: panelRows.slice(0, 3), cap: 5 });
+  assert.doesNotMatch(html, /of 3/);
+  assert.doesNotMatch(html, /Show \d+ more/);
+  assert.match(html, /Row 2/);
+});
+
+test('every screen that grows a secondary list caps it', () => {
+  // The plan's §4.2 rule, checked where it is easiest to break: the five panels that used
+  // to render every record they had.
+  const files = {
+    'src/pages/Dashboard.jsx': [/cap=\{7\}/, /cap=\{5\}/],
+    'src/pages/Queue.jsx': [/cap=\{3\}/, /cap=\{6\}/],
+    'src/pages/DayClose.jsx': [/cap=\{6\}/],
+    'src/pages/Team.jsx': [/cap=\{5\}/],
+    'src/components/settings/BranchesTab.jsx': [/cap=\{5\}/],
+  };
+  for (const [file, patterns] of Object.entries(files)) {
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    for (const pattern of patterns) assert.match(source, pattern, `${file} caps its panel`);
+    assert.match(source, /PanelList/, `${file} uses the one panel pattern`);
+  }
 });

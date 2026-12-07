@@ -3,12 +3,14 @@ import { useNavigate } from 'react-router';
 import {
   ArrowUpRight, BellRing, CalendarPlus, CheckCircle2, ChevronRight, Clock, CreditCard,
   IndianRupee, LogIn, PlayCircle, Stethoscope, TrendingUp, UserPlus, Users, Wallet, AlertTriangle,
-  Ticket, Volume2,
+  Ticket, Volume2, UserRound,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { useToast, Badge, Card, CardHead, Kpi, EmptyState, Avatar } from '../components/ui.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
+import { PanelList, ViewAll } from '../components/lists/PanelList.jsx';
+import { RowMenu } from '../components/lists/RowMenu.jsx';
 import { TrendChart, BarList, Donut, WeekStrip, Columns } from '../components/Charts.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
@@ -59,7 +61,71 @@ export default function Dashboard() {
     canSeeConsultations: canReadConsults,
   }), [store.consultations, store.appointments, month, canReadConsults]);
   const cats = useMemo(() => categoryRevenue({ invoices: store.invoices, month }).slice(0, 5), [store.invoices, month]);
-  const recalls = useMemo(() => store.profile?.reminders_enabled === false ? [] : followUpDue(store.consultations, { withinDays: 7 }).slice(0, 5), [store.consultations, store.profile?.reminders_enabled]);
+  // The panel shows five and says how many more; the count in the header is the real
+  // number, not the number that happens to fit.
+  // Two panels, one anatomy: the same compact row the screen's own list uses.
+  const opdColumns = [
+    {
+      key: 'patient', header: 'Patient', priority: 1, card: 'title',
+      render: (appt) => (
+        <>
+          <span className="row" style={{ gap: 6, alignItems: 'center', minWidth: 0 }}>
+            {appt.token_no ? <span className="badge brand tiny" style={{ flex: 'none' }}>{tokenLabel(appt.token_no)}</span> : null}
+            <span className="truncate">{patientOf(appt.patient_id)?.full_name ?? 'Patient'}</span>
+          </span>
+          <span className="record-sub">
+            {[formatTime(appt.scheduled_at), appt.kind, doctorOf(appt.doctor_id)?.full_name, appt.reason].filter(Boolean).join(' · ')}
+          </span>
+        </>
+      ),
+    },
+    { key: 'status', header: 'Status', priority: 1, width: 100, render: (appt) => <Badge tone={statusMeta(appt.status).tone}>{statusMeta(appt.status).label}</Badge> },
+  ];
+
+  const opdActions = (appt) => {
+    const name = patientOf(appt.patient_id)?.full_name ?? 'this patient';
+    return [
+      appt.status === 'booked'
+        ? <Button key="in" size="sm" variant="subtle" icon={LogIn} onClick={() => setStatus(appt, 'checked-in', 'checked in')}>Check in</Button>
+        : null,
+      canWriteConsults && appt.status === 'checked-in'
+        ? <Button key="start" size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Start</Button>
+        : null,
+      canWriteConsults && appt.status === 'in-consult'
+        ? <Button key="notes" size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Write notes</Button>
+        : null,
+      <RowMenu
+        key="more"
+        label={`More actions for ${name}`}
+        items={[
+          { key: 'chart', label: 'Open patient chart', icon: UserRound, onSelect: () => navigate(`/app/patients/${appt.patient_id}`) },
+          { key: 'calendar', label: 'Open calendar', icon: CalendarPlus, onSelect: () => navigate('/app/appointments') },
+        ]}
+      />,
+    ].filter(Boolean);
+  };
+
+  // One column, because the panel is always narrow: the date is in the sub-line, where the
+  // primary list puts it when the Due column is not available. Two columns here printed the
+  // same date twice in every card.
+  const recallColumns = [
+    {
+      key: 'patient', header: 'Patient', priority: 1, card: 'title',
+      render: (consultation) => {
+        const days = consultation.follow_up_on < t;
+        return (
+          <>
+            <span>{patientOf(consultation.patient_id)?.full_name ?? 'Patient'}</span>
+            <span className="record-sub">
+              {[(consultation.diagnoses ?? [])[0] ?? 'follow-up', `due ${relativeDay(consultation.follow_up_on)}`, days ? 'overdue' : null].filter(Boolean).join(' · ')}
+            </span>
+          </>
+        );
+      },
+    },
+  ];
+
+  const recalls = useMemo(() => store.profile?.reminders_enabled === false ? [] : followUpDue(store.consultations, { withinDays: 7 }), [store.consultations, store.profile?.reminders_enabled]);
   const performers = useMemo(() => doctorPerformance({ appointments: store.appointments, consultations: store.consultations, invoices: store.invoices, doctors: store.doctors, month }), [store.appointments, store.consultations, store.invoices, store.doctors, month]);
 
   const board = useMemo(() => queueBoard({ appointments: store.appointments, patients: store.patients, doctors: store.doctors, iso: t }), [store.appointments, store.patients, store.doctors, t]);
@@ -164,46 +230,30 @@ export default function Dashboard() {
             <CardHead
               title="Today’s OPD queue" icon={Clock}
               sub={`${waited.length} checked in · ${todayAppts.filter((a) => a.status === 'booked').length} yet to arrive`}
-              action={<Button size="sm" variant="subtle" icon={ArrowUpRight} onClick={() => navigate('/app/appointments')}>Full calendar</Button>}
+              action={queue.length ? <ViewAll to="/app/appointments">Full calendar</ViewAll> : null}
             />
-            <div className="card-body" style={{ paddingTop: 12 }}>
+            <div className="card-body" style={{ paddingTop: 4 }}>
               {todayAppts.length ? (
-                <div>
-                  {queue.length ? queue.slice(0, 7).map((appt) => {
-                    const patient = patientOf(appt.patient_id);
-                    const doctor = doctorOf(appt.doctor_id);
-                    const meta = statusMeta(appt.status);
-                    return (
-                      <div key={appt.id} className={`appt ${appt.status !== 'booked' ? 'live' : ''}`}>
-                        <div className="when">{formatTime(appt.scheduled_at)}</div>
-                        <Avatar name={patient?.full_name} size="sm" tone={doctor?.color} />
-                        <button className="who" style={{ background: 'none', border: 0, textAlign: 'left', padding: 0, cursor: 'pointer', minWidth: 0 }} onClick={() => navigate(`/app/patients/${appt.patient_id}`)}>
-                          <b className="row" style={{ gap: 6, alignItems: 'center' }}>
-                            {appt.token_no ? <span className="badge brand tiny" style={{ flex: 'none' }}>{tokenLabel(appt.token_no)}</span> : null}
-                            <span className="truncate">{patient?.full_name ?? 'Patient'}</span>
-                          </b>
-                          <span className="tiny muted truncate" style={{ display: 'block' }}>
-                            {appt.kind} · {doctor?.full_name?.split(' ').slice(-1)[0] ?? '—'} · {appt.reason || 'no reason noted'}
-                          </span>
-                        </button>
-                        <Badge tone={meta.tone}>{meta.label}</Badge>
-                        <div className="appt-actions no-print">
-                          {appt.status === 'booked' ? <Button size="sm" variant="subtle" icon={LogIn} onClick={() => setStatus(appt, 'checked-in', 'checked in')}>Check in</Button> : null}
-                          {canWriteConsults && appt.status === 'checked-in' ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Start</Button> : null}
-                          {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Write notes</Button> : null}
-                        </div>
-                      </div>
-                    );
-                  }) : (
-                    <EmptyState icon={CheckCircle2} title="Queue is clear" description="Every booked patient has been seen. New walk-ins will appear here the moment reception checks them in." />
-                  )}
-                  {todayAppts.filter((a) => a.status === 'completed').length ? (
-                    <div className="row tiny muted" style={{ marginTop: 12, gap: 6 }}>
+                <>
+                  <PanelList
+                    label="Today’s OPD queue"
+                    columns={opdColumns}
+                    rows={queue}
+                    cap={7}
+                    rowLabel={(appt) => `Open ${patientOf(appt.patient_id)?.full_name ?? 'patient'}`}
+                    href={(appt) => (patientOf(appt.patient_id) ? `/app/patients/${appt.patient_id}` : null)}
+                    actions={opdActions}
+                    empty={(
+                      <EmptyState icon={CheckCircle2} title="Queue is clear" description="Every booked patient has been seen. New walk-ins will appear here the moment reception checks them in." />
+                    )}
+                  />
+                  {seenToday ? (
+                    <div className="row tiny muted" style={{ marginTop: 10, gap: 6 }}>
                       <CheckCircle2 size={13} style={{ color: 'var(--success)' }} />
                       {seenToday} completed today{canSeeMoney ? ` · ${formatMoney(collectedToday)} paid on today’s invoices` : ''}
                     </div>
                   ) : null}
-                </div>
+                </>
               ) : (
                 <EmptyState icon={CalendarPlus} title="No appointments today" description="The day is empty. Book a patient or register a walk-in." action={<Button size="sm" variant="primary" icon={CalendarPlus} onClick={() => newAppointment()}>Book appointment</Button>} />
               )}
@@ -242,33 +292,31 @@ export default function Dashboard() {
         {/* Right rail */}
         <div className="stack" style={{ gap: 16 }}>
           {canReadConsults ? (
-          <Card className="pad">
-            <div className="row" style={{ gap: 8, marginBottom: 12 }}>
-              <span className="kpi-icon"><BellRing size={15} /></span>
-              <div><h3 style={{ fontSize: '0.95rem' }}>Follow-ups due</h3><span className="tiny muted">Recalls set inside consultations</span></div>
-              <span className="spacer" />
-              <Badge tone={recalls.length ? 'warn' : 'success'}>{store.profile?.reminders_enabled === false ? 'Hidden' : recalls.length}</Badge>
+          <Card>
+            <CardHead
+              title="Follow-ups due" icon={BellRing}
+              sub={store.profile?.reminders_enabled === false ? 'Hidden in your preferences' : 'Recalls set inside consultations · next 7 days'}
+              action={recalls.length ? <><Badge tone="warn">{recalls.length}</Badge><ViewAll to="/app/follow-ups">View all</ViewAll></> : <Badge tone="success">0</Badge>}
+            />
+            <div className="card-body" style={{ paddingTop: 4 }}>
+              <PanelList
+                label="Follow-ups due"
+                columns={recallColumns}
+                rows={recalls}
+                cap={5}
+                rowLabel={(consultation) => `Open ${patientOf(consultation.patient_id)?.full_name ?? 'patient'}`}
+                href={(consultation) => (patientOf(consultation.patient_id) ? `/app/patients/${consultation.patient_id}` : null)}
+                empty={(
+                  <EmptyState
+                    icon={CheckCircle2}
+                    title={store.profile?.reminders_enabled === false ? 'Recalls are hidden' : 'Nothing due this week'}
+                    description={store.profile?.reminders_enabled === false
+                      ? 'Dashboard recall reminders are hidden in your preferences. Follow-ups remain available on the Follow-ups page.'
+                      : 'Follow-up dates set during consultations show up here automatically.'}
+                  />
+                )}
+              />
             </div>
-            {recalls.length ? (
-              <div className="stack" style={{ gap: 2 }}>
-                {recalls.map((c) => {
-                  const patient = patientOf(c.patient_id);
-                  return (
-                    <button key={c.id} className="list-item" onClick={() => navigate(`/app/patients/${c.patient_id}`)}>
-                      <Avatar name={patient?.full_name} size="sm" />
-                      <span className="li-main">
-                        <span className="li-title">{patient?.full_name ?? 'Patient'}</span>
-                        <span className="li-sub">Due {relativeDay(c.follow_up_on)} · {(c.diagnoses ?? [])[0] ?? 'follow-up'}</span>
-                      </span>
-                      <ChevronRight size={14} className="faint" />
-                    </button>
-                  );
-                })}
-                <Button size="sm" variant="ghost" block style={{ marginTop: 6 }} onClick={() => navigate('/app/follow-ups')}>All recalls</Button>
-              </div>
-            ) : (
-              <p className="small muted">{store.profile?.reminders_enabled === false ? 'Dashboard recall reminders are hidden in your preferences. Follow-ups remain available on the Follow-ups page.' : 'Nothing due in the next week. Follow-up dates set during consultations show up here automatically.'}</p>
-            )}
           </Card>
           ) : null}
 

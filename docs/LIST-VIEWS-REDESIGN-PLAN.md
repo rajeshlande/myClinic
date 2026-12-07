@@ -129,6 +129,12 @@ Empty:      EmptyState with a next action
 Those five "all" panels are the real risk: an unbounded list inside a card is fine with 3
 records and unbearable with 40. Capping them is part of this redesign, not an extra.
 
+**Built in Phase 4 as `src/components/lists/PanelList.jsx`**: `RecordList` at compact
+density, sliced to `cap`, with a `record-foot` footer that says ``5 of 12`` and toggles
+"Show N more" / "Show fewer" in place; `ViewAll` is a `Link` styled as a ghost button for
+the card head. A panel that fits entirely renders no footer at all. `tests/record-list.test.mjs`
+checks the cap, the footer and that each screen passes one.
+
 ---
 
 ## 5. Alignment rules (the "proper alignment" ask)
@@ -275,7 +281,8 @@ Estimated effort assumes no new features.
 | 1 · Tables | **done** — Queue (token table), Day close (Money in, with a total row), Reports (doctor performance, payments by date) on `RecordList`; `RowMenu` for the rest of a row's actions; `scripts/qa/ui-list.mjs` added as the gate |
 | 2 · The paged row lists | **done** — Patients (Patient · ID · Flags · Age/sex · Phone · Last seen · Visits · Dues · Book) and Billing (Invoice · Patient · Issued · Last method · Total · Status) on `RecordList`, both with the shared sort vocabulary and the one page size; the depth budget is now measured from the list's own width (§13.1) |
 | 3 · Consultations, Appointments, Follow-ups | **done** — Consultations (Patient · Visited · Diagnoses · Doctor · Complaint · Visits), the Appointments list view (Time · Patient · Visit type · Doctor · Status, reachable at `?view=list`), and Follow-ups (one merged Recalls list, the reminder queue, Gone quiet) on `RecordList`; every row now offers one inline action plus `⋯`, and the dead `⋯` on Consultations is gone. The last `ui-list` exception went with it: there are no dated exceptions left |
-| 4–5 | not started |
+| 4 · Secondary lists | **done** — every panel in §4.2 renders `PanelList` (compact rows, a cap, "Show N more" in place) and a `ViewAll` exit where another screen owns the whole list: Dashboard (OPD queue 7, Follow-ups due 5), Queue (Up next 3, Completed tokens 6), Day close (billing checks 6 + the older-bills exit to Billing), Doctor & staff (pending invitations 5), Settings → Branches (staff assignments 5). The chart's Prescriptions, Invoices and Appointment tabs are full `RecordList`s now. No secondary list in the app is unbounded any more |
+| 5 · Retirement | not started |
 
 Day close's second list (the billing-checks rows) is a secondary panel with its own
 two call-to-action buttons, so it moves in Phase 4 with the other panels rather than
@@ -430,3 +437,27 @@ gallery existed (Phase 0).
   + `MYCLINIC_PLAYWRIGHT` convention and row selectors that match the new anatomy; a
   `⋯` action is opened through one shared helper that retries until `aria-expanded` is
   true.
+
+### 13.3 What Phase 4 learned about panels
+
+- **A panel is not a small page.** A card in a right rail or a half-width column is 360–680px
+  wide, which is card territory everywhere else in the app — but a card with a labelled
+  `dl` per row is three lines tall, and five of those is a 700px card. The fix is not a
+  smaller table, it is to fold the third column into the sub-line: Queue's Up next carries
+  the attendance and priority chips after "waiting 12m · Follow-up", and the Dashboard's
+  recalls carry the due date there, because in a 360px rail a Due column printed the same
+  date twice per row (once in the sub-line, once as a field).
+- **The panel that could grow forever was the one nobody looked at.** Dashboard's recalls
+  were already sliced to five in the data but the header counted the slice, so "5" looked
+  like the truth whether there were five recalls or fifty. `PanelList` counts the whole
+  array and says `5 of 51`.
+- **A table inside a page that already has one makes `tr` ambiguous.** Adding the
+  completed-tokens panel broke `token-queue-findings`, which found "the row for patient 3"
+  and got two — the token table and the panel — because both now hold the same patient.
+  Row selectors in QA have to name the list (`[aria-label^="Tokens ·"] tr`), which is what
+  the `aria-label` on every `RecordList` is for.
+- **Putting the section in the URL is what makes the section testable.** Settings' tab was
+  component state, so `ui-list` could only ever measure the profile panel; `?tab=branches`
+  both gives the panel a link and lets the gate measure it. The trap: a `goto` that changes
+  only the hash does not re-read the store, so a QA helper that used to `reload()` and now
+  navigates must still reload, or it asserts against the previous fixture.

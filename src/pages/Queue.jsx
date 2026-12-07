@@ -14,6 +14,7 @@ import MessageSheet from '../components/MessageSheet.jsx';
 import { tokenMessage } from '../lib/messages.mjs';
 import { appointmentInvoiceState, attendanceCounts, attendanceOf, arrivalPatch, noShowPatch } from '../lib/token-policy.mjs';
 import { AttendanceBadge, AttendanceSummary, MissedTokens, PriorityBadge, attendanceActionsFor } from '../components/TokenAttendance.jsx';
+import { PanelList } from '../components/lists/PanelList.jsx';
 import { RecordList } from '../components/lists/RecordList.jsx';
 import { RowMenu } from '../components/lists/RowMenu.jsx';
 import {
@@ -182,6 +183,46 @@ export default function Queue() {
         : null,
     ].filter(Boolean);
   };
+
+  // Both secondary lists use the same columns the token table does, at panel size: the
+  // token number, who it is, and what the desk can do about it.
+  const upNextColumns = [
+    {
+      key: 'token', header: 'Token', priority: 1, width: 'var(--col-status)', card: 'trailing',
+      render: (appt) => <span className="mono strong">{tokenLabel(appt.token_no)}</span>,
+    },
+    {
+      key: 'patient', header: 'Patient', priority: 1, card: 'title',
+      render: (appt) => (
+        <>
+          <span>{patientOf(appt.patient_id)?.full_name ?? 'Patient'}</span>
+          {/* The attendance and priority chips live in the sub-line: in a panel this narrow
+              a third column becomes a labelled field of its own and doubles the row's
+              height, and every row here is waiting by definition. */}
+          <span className="record-sub row wrap" style={{ gap: 4 }}>
+            <span>{[['checked-in', 'in-consult'].includes(appt.status) ? `waiting ${humanWait(waitedMinutes(appt))}` : 'not here yet', appt.kind].filter(Boolean).join(' · ')}</span>
+            <AttendanceBadge appt={appt} /><PriorityBadge appt={appt} />
+          </span>
+        </>
+      ),
+    },
+  ];
+
+  const completedColumns = [
+    {
+      key: 'token', header: 'Token', priority: 1, width: 'var(--col-status)', card: 'trailing',
+      render: (appt) => <span className="mono strong">{tokenLabel(appt.token_no)}</span>,
+    },
+    {
+      key: 'patient', header: 'Patient', priority: 1, card: 'title',
+      render: (appt) => (
+        <>
+          <span>{patientOf(appt.patient_id)?.full_name ?? 'Patient'}</span>
+          <span className="record-sub">{[doctorOf(appt.doctor_id)?.full_name, formatTime(appt.scheduled_at), appt.kind].filter(Boolean).join(' · ')}</span>
+        </>
+      ),
+    },
+  ];
 
   const queueColumns = [
     {
@@ -352,20 +393,16 @@ export default function Queue() {
                   <Badge tone="info">{row.waiting.length} in queue</Badge>
                 </div>
                 {row.waiting.length ? (
-                  <div className="stack" style={{ gap: 5 }}>
-                    {row.waiting.slice(0, 3).map((appt) => {
-                      const wait = waitedMinutes(appt);
-                      return (
-                        <div key={appt.id} className="row" style={{ gap: 8 }}>
-                          <span className="mono small strong" style={{ minWidth: 38 }}>{tokenLabel(appt.token_no)}</span>
-                          <span className="small truncate" style={{ flex: 1 }}>{patientOf(appt.patient_id)?.full_name}</span>
-                          <span className="tiny faint nowrap">{['checked-in', 'in-consult'].includes(appt.status) ? humanWait(wait) : '—'}</span>
-                          <AttendanceBadge appt={appt} /><PriorityBadge appt={appt} />
-                        </div>
-                      );
-                    })}
-                    {row.waiting.length > 3 ? <span className="tiny faint">+ {row.waiting.length - 3} more in the queue</span> : null}
-                  </div>
+                  <PanelList
+                    label={`Up next for ${row.doctor.full_name}`}
+                    columns={upNextColumns}
+                    rows={row.waiting}
+                    cap={3}
+                    rowKey={(appt) => appt.id}
+                    rowLabel={(appt) => `Open ${patientOf(appt.patient_id)?.full_name ?? 'patient'}`}
+                    href={(appt) => (patientOf(appt.patient_id) ? `/app/patients/${appt.patient_id}` : null)}
+                    empty={<p className="small muted">Queue is empty — issue a token when a patient arrives.</p>}
+                  />
                 ) : <p className="small muted">Queue is empty — issue a token when a patient arrives.</p>}
                 <div className="row no-print" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
                   {row.next ? (
@@ -420,22 +457,20 @@ export default function Queue() {
       <Card className="no-print">
         <CardHead title="Completed tokens" sub="Billing for the selected day" icon={CheckCircle2}
           action={<Badge tone="success">{board.totals.done}</Badge>} />
-        <div className="card-body" style={{ paddingTop: 8 }}>
-          {store.appointments.filter((a) => a.scheduled_on === date && a.status === 'completed' && a.token_no && (doctorId === 'all' || a.doctor_id === doctorId)).length ? (
-            store.appointments.filter((a) => a.scheduled_on === date && a.status === 'completed' && a.token_no && (doctorId === 'all' || a.doctor_id === doctorId))
-              .sort((a, b) => (a.token_no ?? 0) - (b.token_no ?? 0))
-              .map((appt) => (
-                <div key={appt.id} className="list-item" style={{ cursor: 'default' }}>
-                  <span className="mono small strong" style={{ minWidth: 42 }}>{tokenLabel(appt.token_no)}</span>
-                  <Avatar name={patientOf(appt.patient_id)?.full_name} size="sm" />
-                  <span className="li-main">
-                    <span className="li-title">{patientOf(appt.patient_id)?.full_name}</span>
-                    <span className="li-sub">{doctorOf(appt.doctor_id)?.full_name} · {formatTime(appt.scheduled_at)} · {appt.kind}</span>
-                  </span>
-                  {billingAction(appt, 'subtle')}
-                </div>
-              ))
-          ) : <p className="small muted">No completed tokens for this day yet.</p>}
+        <div className="card-body" style={{ paddingTop: 4 }}>
+          <PanelList
+            label="Completed tokens"
+            columns={completedColumns}
+            rows={store.appointments
+              .filter((a) => a.scheduled_on === date && a.status === 'completed' && a.token_no && (doctorId === 'all' || a.doctor_id === doctorId))
+              .sort((a, b) => (a.token_no ?? 0) - (b.token_no ?? 0))}
+            cap={6}
+            rowKey={(appt) => appt.id}
+            rowLabel={(appt) => `Open ${patientOf(appt.patient_id)?.full_name ?? 'patient'}`}
+            href={(appt) => (patientOf(appt.patient_id) ? `/app/patients/${appt.patient_id}` : null)}
+            actions={(appt) => [billingAction(appt, 'subtle')]}
+            empty={<p className="small muted">No completed tokens for this day yet.</p>}
+          />
         </div>
       </Card>
 

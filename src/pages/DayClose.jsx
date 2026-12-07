@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useToast, Badge, Card, CardHead, EmptyState, Kpi, StatRow } from '../components/ui.jsx';
+import { PanelList } from '../components/lists/PanelList.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
 import { RecordList } from '../components/lists/RecordList.jsx';
 import {
@@ -29,7 +30,6 @@ export default function DayClose() {
   const [iso, setIso] = useState(t);
   const [counted, setCounted] = useState('');
   const [note, setNote] = useState('');
-  const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // A cash drawer is one physical branch, even when an owner's lists are
@@ -84,7 +84,6 @@ export default function DayClose() {
   const sheetNote = closed ? saved?.note ?? '' : note;
   const historicalOpen = iso < t && !closed;
   const canShare = store.mode !== 'live' && !historicalOpen && (closed ? Boolean(saved?.verifiedFormat) : money.complete);
-  const visibleLeaks = showAll ? leaks.items : leaks.items.slice(0, 6);
 
   async function closeDay() {
     if (historicalOpen) { toast.error('A historical day cannot be closed from current records; its as-of history is unavailable.'); return; }
@@ -167,6 +166,30 @@ export default function DayClose() {
     downloadFile(`myclinic-day-close-${iso}.csv`, `${csv}\n${footer}`);
     toast.success('Day sheet exported.');
   }
+
+  // §4.1: What · Detail · Amount · Severity. The severity is the same tone the old dot
+  // carried, said in words so it survives a screen reader and a monochrome print.
+  const severity = (item) => {
+    if (item.type === 'seen-not-billed' || item.type === 'visit-not-billed') return { label: 'Unbilled', tone: 'danger' };
+    if (item.type === 'stale-dues') return { label: 'Older bill', tone: 'neutral' };
+    if (item.type === 'partial') return { label: 'Part paid', tone: 'warn' };
+    return { label: 'Unpaid', tone: 'danger' };
+  };
+
+  const leakColumns = [
+    {
+      key: 'what', header: 'What', priority: 1, card: 'title',
+      render: (item) => (
+        <>
+          <span>{item.patient_name}</span>
+          <span className="record-sub">{item.label}</span>
+        </>
+      ),
+    },
+    { key: 'detail', header: 'Detail', priority: 2, render: (item) => <span className="record-ellipsis">{item.hint}</span> },
+    { key: 'amount', header: 'Amount', priority: 1, numeric: true, width: 110, card: 'trailing', render: (item) => amount(item.amount) },
+    { key: 'severity', header: 'Severity', priority: 1, width: 112, render: (item) => <Badge tone={severity(item).tone}>{severity(item).label}</Badge> },
+  ];
 
   const Action = ({ item }) => (
     <Button
@@ -297,31 +320,24 @@ export default function DayClose() {
                       <span className="tiny">Estimated {amount(leaks.totals.leakValue)} — check existing invoices, including other branches, before billing; a match may already exist.</span>
                     </div>
                   ) : null}
-                  <div className="leak-list">
-                    {visibleLeaks.map((item) => (
-                      <div key={item.key} className="list-item" style={{ cursor: 'default' }}>
-                        <span className={`leak-dot ${item.tone}`} aria-hidden="true" />
-                        <div className="li-main">
-                          <span className="li-title">{item.patient_name}</span>
-                          <span className="li-sub">{item.label} · {item.hint}</span>
-                        </div>
-                        <span className="mono small">{amount(item.amount)}</span>
-                        <div className="row-actions no-print"><Action item={item} /></div>
-                      </div>
-                    ))}
-                  </div>
-                  {leaks.items.length > 6 || leaks.totals.staleCount > leaks.staleDues.length ? (
-                    <div className="list-more no-print">
-                      {leaks.items.length > 6 ? (
-                        <button className="btn ghost" onClick={() => setShowAll((v) => !v)}>
-                          {showAll ? 'Show fewer' : `Show ${leaks.items.length - 6} more`}
-                        </button>
-                      ) : null}
-                      {leaks.totals.staleCount > leaks.staleDues.length ? (
-                        <button className="btn ghost" onClick={() => navigate('/app/billing')}>
-                          {leaks.totals.staleCount - leaks.staleDues.length} more older bills · {amount(leaks.totals.staleValue)} in all
-                        </button>
-                      ) : null}
+                  <PanelList
+                    label="Billing checks"
+                    columns={leakColumns}
+                    rows={leaks.items}
+                    cap={6}
+                    rowKey={(item) => item.key}
+                    rowLabel={(item) => `Open ${item.patient_name}`}
+                    href={(item) => (item.invoice_id ? `/invoice/${encodeURIComponent(item.invoice_id)}` : null)}
+                    actions={(item) => [<Action key="open" item={item} />]}
+                    empty={<p className="small muted">Nothing open on this day.</p>}
+                  />
+                  {/* The panel caps at six; the rest of the older bills live in Billing. */}
+                  {leaks.totals.staleCount > leaks.staleDues.length ? (
+                    <div className="record-foot">
+                      <span className="tiny muted">Older open bills</span>
+                      <Button size="sm" variant="subtle" onClick={() => navigate('/app/billing')}>
+                        {leaks.totals.staleCount - leaks.staleDues.length} more · {amount(leaks.totals.staleValue)} in Billing
+                      </Button>
                     </div>
                   ) : null}
                 </>

@@ -51,7 +51,9 @@ test('every tab id the page can show has a panel of its own', () => {
 });
 
 test('the tab list, its order and the tab it opens on are unchanged', () => {
-  assert.match(page, /useState\('clinic'\)/, 'Settings must still open on the clinic tab');
+  // The section is read from `?tab=` so a link can land on one, and the clinic tab is what
+  // a bare /app/settings opens on.
+  assert.match(page, /searchParams\.get\('tab'\) \|\| 'clinic'/, 'Settings must still open on the clinic tab');
   const order = [...page.matchAll(/value: '(\w+)'/g)].map((m) => m[1]);
   assert.deepEqual(order, ['clinic', 'branding', 'billing', 'account', 'appearance', 'sync', 'about', 'plan', 'branches']);
   // a front-desk seat gets my account, appearance, sync and about — nothing else

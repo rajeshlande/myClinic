@@ -36,6 +36,7 @@ const ROUTES = [
   ['dashboard', 'Dashboard'], ['queue', 'Queue'], ['appointments', 'Appointments', '?view=list'],
   ['patients', 'Patients'], ['follow-ups', 'Follow-ups'], ['reports', 'Reports'],
   ['billing', 'Billing'], ['day-close', 'Day close'], ['consultations', 'Consultations'],
+  ['team', 'Doctors & staff'], ['settings', 'Settings', '?tab=branches'],
   ['lists-preview', 'List gallery'],
 ];
 

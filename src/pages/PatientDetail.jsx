@@ -12,10 +12,12 @@ import { useKit } from '../components/uikit/KitContext.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
+import { RecordList } from '../components/lists/RecordList.jsx';
+import { RowMenu } from '../components/lists/RowMenu.jsx';
 import { appointmentInvoiceForVisit, upcomingPatientAppointments } from '../lib/patient-chart.mjs';
 import {
   ageLabel, formatDate, formatMoney, formatTime, invoiceBalance, invoiceStatus,
-  lastVisit, patientVisits, relativeDay, today,
+  lastVisit, patientVisits, relativeDay, statusMeta, today,
 } from '../lib/logic.mjs';
 
 export default function PatientDetail() {
@@ -45,6 +47,69 @@ export default function PatientDetail() {
   const appts = useMemo(() => store.appointments.filter((a) => a.patient_id === id).sort((a, b) => `${b.scheduled_on}${b.scheduled_at}`.localeCompare(`${a.scheduled_on}${a.scheduled_at}`)), [store.appointments, id]);
   const invoices = useMemo(() => store.invoices.filter((i) => i.patient_id === id).sort((a, b) => b.issued_on.localeCompare(a.issued_on)), [store.invoices, id]);
   const dues = invoices.filter((i) => i.status !== 'void').reduce((s, i) => s + invoiceBalance(i), 0);
+
+  // The chart's own lists. Same anatomy as the register they came from: the appointment is
+  // the row you open, the invoice shows its status in the badge column, and the medication
+  // list leads with what was prescribed.
+  const visitColumns = [
+    {
+      key: 'visit', header: 'Visit', priority: 1, card: 'title',
+      render: (visit) => (
+        <>
+          <span>{formatDate(visit.visited_on, { weekday: true })}</span>
+          <span className="record-sub">{[doctorOf(visit.doctor_id)?.full_name ?? 'Doctor', visit.complaint].filter(Boolean).join(' · ')}</span>
+        </>
+      ),
+    },
+    { key: 'diagnoses', header: 'Diagnoses', priority: 2, render: (visit) => <span className="row wrap" style={{ gap: 4 }}>{(visit.diagnoses ?? []).map((d) => <Badge key={d} tone="info">{d}</Badge>)}</span> },
+    { key: 'meds', header: 'Meds', priority: 3, numeric: true, width: 72, render: (visit) => (visit.prescription?.length ?? 0) || null },
+  ];
+
+  const prescriptionColumns = [
+    {
+      key: 'meds', header: 'Medication', priority: 1, card: 'title',
+      render: (visit) => (
+        <>
+          <span>{visit.prescription.map((rx) => rx.drug).join(', ')}</span>
+          <span className="record-sub">{formatDate(visit.visited_on)} · {doctorOf(visit.doctor_id)?.full_name ?? 'Doctor'}</span>
+        </>
+      ),
+    },
+    { key: 'items', header: 'Items', priority: 2, numeric: true, width: 72, render: (visit) => visit.prescription.length },
+    { key: 'advice', header: 'Advice', priority: 3, width: 200, render: (visit) => <span className="record-ellipsis">{visit.advice || null}</span> },
+  ];
+
+  const invoiceColumns = [
+    {
+      key: 'number', header: 'Invoice', priority: 1, card: 'title',
+      render: (inv) => (
+        <>
+          <span className="mono">{inv.number}</span>
+          <span className="record-sub">{(inv.lines ?? []).map((l) => l.name).join(', ') || 'charges'}</span>
+        </>
+      ),
+    },
+    { key: 'issued', header: 'Issued', priority: 1, width: 116, render: (inv) => formatDate(inv.issued_on) },
+    { key: 'amount', header: 'Amount', priority: 1, numeric: true, width: 110, card: 'trailing', render: (inv) => formatMoney(inv.total_paise) },
+    { key: 'status', header: 'Status', priority: 1, width: 104, render: (inv) => <Badge tone={invoiceStatus(inv).tone}>{invoiceStatus(inv).label}</Badge> },
+  ];
+
+  const appointmentColumns = [
+    {
+      key: 'when', header: 'When', priority: 1, card: 'title',
+      render: (a) => (
+        <>
+          <span>{formatDate(a.scheduled_on, { weekday: true })} · {formatTime(a.scheduled_at)}</span>
+          <span className="record-sub">{[a.kind, a.reason || 'no reason noted'].filter(Boolean).join(' · ')}</span>
+        </>
+      ),
+    },
+    { key: 'doctor', header: 'Doctor', priority: 2, render: (a) => doctorOf(a.doctor_id)?.full_name ?? null },
+    {
+      key: 'status', header: 'Status', priority: 1, width: 112,
+      render: (a) => <Badge tone={statusMeta(a.status).tone}>{statusMeta(a.status).label}</Badge>,
+    },
+  ];
   const lifetime = invoices.filter((i) => i.status !== 'void').reduce((s, i) => s + Number(i.total_paise || 0), 0);
   const upcoming = upcomingPatientAppointments(appts, today());
   const lastCompletedVisit = lastVisit(store.consultations, id);
@@ -208,7 +273,15 @@ export default function PatientDetail() {
       {activeTab === 'overview' ? (
         <div className="split">
           <Card>
-            <CardHead title={canReadConsults ? 'Clinical timeline' : 'Appointments & records'} sub="Most recent first" icon={Activity} action={canReadConsults ? <Button size="sm" variant="subtle" onClick={() => patientHistory(patient.id)}>Patient history</Button> : null} />
+            <CardHead
+              title={canReadConsults ? 'Clinical timeline' : 'Appointments & records'}
+              sub={`${canReadConsults ? 'Most recent first' : 'Visits and records'} · showing ${Math.min(visits.length, 6)} of ${visits.length}`}
+              icon={Activity}
+              action={<div className="row" style={{ gap: 6 }}>
+                {visits.length > 6 ? <Button size="sm" variant="ghost" onClick={() => setTab('visits')}>View all {visits.length}</Button> : null}
+                {canReadConsults ? <Button size="sm" variant="subtle" onClick={() => patientHistory(patient.id)}>Patient history</Button> : null}
+              </div>}
+            />
             <div className="card-body" style={{ paddingTop: 14 }}>
               {!canReadConsults ? (
                 <p className="small muted" style={{ margin: 0 }}>
@@ -364,17 +437,25 @@ export default function PatientDetail() {
       {activeTab === 'prescriptions' ? (
         <Card>
           <CardHead title="Prescription history" sub="Every medication issued to this patient" icon={Pill} />
-          <div className="card-body" style={{ paddingTop: 10 }}>
-            {visits.filter((v) => v.prescription?.length).length ? visits.filter((v) => v.prescription?.length).map((visit) => (
-              <div key={visit.id} className="list-item" style={{ cursor: 'default' }}>
-                <span className="kpi-icon" style={{ width: 32, height: 32 }}><Pill size={14} /></span>
-                <span className="li-main">
-                  <span className="li-title">{visit.prescription.map((rx) => rx.drug).join(', ')}</span>
-                  <span className="li-sub">{formatDate(visit.visited_on)} · {doctorOf(visit.doctor_id)?.full_name ?? 'Doctor'}</span>
-                </span>
-                <Button size="sm" variant="ghost" icon={Printer} onClick={() => navigate(`/prescription/${visit.id}`)}>Open</Button>
-              </div>
-            )) : <EmptyState icon={Pill} title="No prescriptions yet" />}
+          <div className="card-body" style={{ paddingTop: 6 }}>
+            <RecordList
+              label="Prescription history"
+              columns={prescriptionColumns}
+              rows={visits.filter((v) => v.prescription?.length)}
+              rowLabel={(visit) => `Open the prescription for ${formatDate(visit.visited_on)}`}
+              actions={(visit) => [
+                <Button key="open" size="sm" variant="subtle" icon={Printer} onClick={() => navigate(`/prescription/${visit.id}`)}>Open</Button>,
+                <RowMenu
+                  key="more"
+                  label={`More actions for the prescription of ${formatDate(visit.visited_on)}`}
+                  items={[
+                    { key: 'visit', label: 'Open consultation', icon: FileText, onSelect: () => setTab('visits') },
+                    { key: 'chart', label: 'Patient timeline', icon: Activity, onSelect: () => setTab('overview') },
+                  ]}
+                />,
+              ]}
+              empty={<EmptyState icon={Pill} title="No prescriptions yet" description="A prescription is written during a consultation." />}
+            />
           </div>
         </Card>
       ) : null}
@@ -383,28 +464,28 @@ export default function PatientDetail() {
         <Card>
           <CardHead title="Invoices" sub={`${formatMoney(dues)} outstanding across ${invoices.filter((i) => invoiceBalance(i) > 0).length} invoice(s)`} icon={CreditCard}
             action={<Button size="sm" variant="primary" icon={CreditCard} onClick={() => newInvoice(patient.id)}>New invoice</Button>} />
-          <div className="card-body" style={{ paddingTop: 10 }}>
-            {invoices.length ? invoices.map((inv) => {
-              const meta = invoiceStatus(inv);
-              return (
-                <div key={inv.id} className="list-item" style={{ cursor: 'default' }}>
-                  <button className="li-main" onClick={() => navigate(`/invoice/${inv.id}`)} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', textAlign: 'left' }}>
-                    <span className="li-title mono">{inv.number}</span>
-                    <span className="li-sub">{formatDate(inv.issued_on)} · {(inv.lines ?? []).map((l) => l.name).join(', ') || 'charges'}</span>
-                  </button>
-                  <span className="stack" style={{ alignItems: 'flex-end', gap: 2 }}>
-                    <span className="strong mono small">{formatMoney(inv.total_paise)}</span>
-                    <Badge tone={meta.tone}>{meta.label}</Badge>
-                  </span>
-                  <div className="row no-print" style={{ gap: 4, flex: 'none' }}>
-                    {invoiceBalance(inv) > 0 && inv.status !== 'void'
-                      ? <Button size="sm" variant="subtle" icon={HandCoins} onClick={() => setPayFor(inv)}>Collect</Button>
-                      : null}
-                    <ChevronRight size={14} className="faint" />
-                  </div>
-                </div>
-              );
-            }) : <EmptyState icon={CreditCard} title="No invoices yet" description="Raise the first invoice for this patient." action={<Button size="sm" variant="primary" onClick={() => newInvoice(patient.id)}>Raise invoice</Button>} />}
+          <div className="card-body" style={{ paddingTop: 6 }}>
+            <RecordList
+              label="Invoices"
+              columns={invoiceColumns}
+              rows={invoices}
+              rowLabel={(inv) => `Open invoice ${inv.number}`}
+              href={(inv) => `/invoice/${inv.id}`}
+              actions={(inv) => [
+                invoiceBalance(inv) > 0 && inv.status !== 'void'
+                  ? <Button key="collect" size="sm" variant="subtle" icon={HandCoins} onClick={() => setPayFor(inv)}>Collect</Button>
+                  : null,
+                <RowMenu
+                  key="more"
+                  label={`More actions for invoice ${inv.number}`}
+                  items={[
+                    { key: 'open', label: 'Open invoice', icon: Receipt, onSelect: () => navigate(`/invoice/${inv.id}`) },
+                    { key: 'print', label: 'Print / PDF', icon: Printer, onSelect: () => navigate(`/invoice/${inv.id}`) },
+                  ]}
+                />,
+              ].filter(Boolean)}
+              empty={<EmptyState icon={CreditCard} title="No invoices yet" description="Raise the first invoice for this patient." action={<Button size="sm" variant="primary" onClick={() => newInvoice(patient.id)}>Raise invoice</Button>} />}
+            />
           </div>
         </Card>
       ) : null}
@@ -413,17 +494,13 @@ export default function PatientDetail() {
         <Card>
           <CardHead title="Appointment history" sub="Booked, completed and missed visits" icon={CalendarPlus}
             action={!patient.archived ? <Button size="sm" variant="primary" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: patient.id })}>Book</Button> : null} />
-          <div className="card-body" style={{ paddingTop: 10 }}>
-            {appts.length ? appts.map((a) => (
-              <div key={a.id} className="list-item" style={{ cursor: 'default' }}>
-                <span className="kpi-icon" style={{ width: 32, height: 32 }}><CalendarPlus size={14} /></span>
-                <span className="li-main">
-                  <span className="li-title">{formatDate(a.scheduled_on, { weekday: true })} · {formatTime(a.scheduled_at)}</span>
-                  <span className="li-sub">{a.kind} · {doctorOf(a.doctor_id)?.full_name ?? 'Doctor'} · {a.reason || 'no reason noted'}</span>
-                </span>
-                <Badge tone={a.status === 'completed' ? 'success' : a.status === 'cancelled' ? 'danger' : a.status === 'no-show' ? 'warn' : 'info'}>{a.status}</Badge>
-              </div>
-            )) : <EmptyState icon={CalendarPlus} title="No appointments" />}
+          <div className="card-body" style={{ paddingTop: 6 }}>
+            <RecordList
+              label="Appointment history"
+              columns={appointmentColumns}
+              rows={appts}
+              empty={<EmptyState icon={CalendarPlus} title="No appointments" />}
+            />
           </div>
         </Card>
       ) : null}

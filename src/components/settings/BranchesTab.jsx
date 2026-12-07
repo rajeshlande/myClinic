@@ -9,6 +9,7 @@ import {
   ROLE_OWNER, assignmentLimit, staffBranchBadge, visibleBranchIds,
 } from '../../lib/branch-config.mjs';
 import BranchAssignmentModal from '../BranchAssignmentModal.jsx';
+import { PanelList } from '../lists/PanelList.jsx';
 
 /**
  * Settings → Branches (schema 20). One owner, one parent clinic, many child
@@ -18,6 +19,21 @@ import BranchAssignmentModal from '../BranchAssignmentModal.jsx';
 export default function BranchesTab({} = {}) {
   const { Button, Field, Input, Select } = useKit();
   const store = useStore();
+  const assignmentColumns = [
+    {
+      key: 'who', header: 'Staff', priority: 1, card: 'title',
+      render: (row) => (
+        <>
+          <span>{row.full_name}</span>
+          <span className="record-sub">{row.role === ROLE_OWNER ? 'All active branches' : staffBranchBadge(row.id, assignments, branches)}</span>
+        </>
+      ),
+    },
+    {
+      key: 'scope', header: 'Scope', priority: 1, width: 132,
+      render: (row) => <Badge tone="neutral">{row.role === ROLE_OWNER ? 'All active branches' : assignmentLimit(row.role) === null ? 'Multiple' : 'One branch'}</Badge>,
+    },
+  ];
   const toast = useToast();
   const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState('');
@@ -129,19 +145,19 @@ export default function BranchesTab({} = {}) {
         <Card>
           {store.mode === 'live' ? <p role="status" className="small">Live staff branch assignment changes are temporarily disabled pending server-side safeguards.</p> : null}
           <CardHead title="Staff assignments" sub="Owners can access all active branches; doctors and front desk hold one" icon={Users} />
-          <div className="card-body stack" style={{ gap: 8 }}>
-            {staff.length ? staff.map((row) => (
-              <div key={row.id} className="row wrap" style={{ gap: 8, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-                <div className="stack" style={{ gap: 2, flex: 1, minWidth: 200 }}>
-                  <strong className="small">{row.full_name}</strong>
-                  <span className="tiny muted">{row.role} · {row.role === ROLE_OWNER ? 'All active branches' : staffBranchBadge(row.id, assignments, branches)}</span>
-                </div>
-                <Badge tone="neutral">{row.role === ROLE_OWNER ? 'All active branches' : assignmentLimit(row.role) === null ? 'Multiple' : 'One branch'}</Badge>
-                {owner && store.currentStaff?.active !== false && store.mode === 'demo' && row.role !== ROLE_OWNER ? (
-                  <Button size="sm" variant="subtle" icon={GitBranch} onClick={() => setMember(row)}>Assign</Button>
-                ) : null}
-              </div>
-            )) : <p className="tiny muted">No active staff yet.</p>}
+          <div className="card-body" style={{ paddingTop: 6 }}>
+            {/* Capped like every other panel: forty staff is a page, not a card. */}
+            <PanelList
+              label="Staff assignments"
+              columns={assignmentColumns}
+              rows={staff}
+              cap={5}
+              rowKey={(row) => row.id}
+              actions={(row) => (owner && store.currentStaff?.active !== false && store.mode === 'demo' && row.role !== ROLE_OWNER
+                ? [<Button key="assign" size="sm" variant="subtle" icon={GitBranch} onClick={() => setMember(row)}>Assign</Button>]
+                : [])}
+              empty={<p className="tiny muted">No active staff yet.</p>}
+            />
           </div>
         </Card>
       </div>
