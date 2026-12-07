@@ -1,0 +1,102 @@
+// Fictional demo data only. Run against a loopback Vite server.
+//
+// Walks every piloted screen twice — classic, then with ?ui=boardui — and reports
+// what a UI migration can break silently: a screen that stops rendering, an axe
+// violation that only appears in the pilot, a button whose label clips because the
+// vendor component sizes itself differently, and console noise.
+//
+//   MYCLINIC_PLAYWRIGHT=./shim.mjs MYCLINIC_QA_URL=http://localhost:5199 \
+//     node scripts/qa/ui-pilot-parity.mjs
+//
+// Exit code is non-zero if the pilot is worse than classic on any screen, so this can
+// gate a migration increment.
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const { chromium } = await import(process.env.MYCLINIC_PLAYWRIGHT
+  ? pathToFileURL(path.resolve(process.env.MYCLINIC_PLAYWRIGHT)).href
+  : 'playwright');
+const url = new URL(process.env.MYCLINIC_QA_URL || 'http://localhost:5173');
+if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+  throw Error('Only a loopback demo server is allowed');
+}
+const AXE = (await import('node:fs')).readFileSync(
+  path.resolve('node_modules/axe-core/axe.min.js'), 'utf8',
+);
+
+const ROUTES = [
+  ['dashboard', 'Dashboard'],
+  ['queue', 'Queue'],
+  ['appointments', 'Appointments'],
+  ['patients', 'Patients'],
+  ['follow-ups', 'Follow-ups'],
+  ['reports', 'Reports'],
+  ['billing', 'Billing'],
+  ['team', 'Team'],
+  ['day-close', 'Day close'],
+  ['subscription', 'Subscription'],
+  ['consultations', 'Consultations'],
+  ['settings', 'Settings'],
+  ['appointments/new', 'Appointment form'],
+  ['consultations/new', 'Consultation form'],
+  ['patients/new', 'Patient form'],
+  ['queue/issue', 'Token form'],
+  ['billing/new', 'Invoice form'],
+];
+
+const measure = async (page) => ({
+  crash: await page.evaluate(() => document.body.innerText.includes('This screen stopped working')),
+  pilotMarker: await page.evaluate(() => Boolean(document.querySelector('.ui-pilot'))),
+  controls: await page.evaluate(() => document.querySelectorAll('input, select, textarea').length),
+  clipped: await page.evaluate(() => [...document.querySelectorAll('button')]
+    .filter((b) => b.offsetParent && b.scrollWidth > b.clientWidth + 2)
+    .map((b) => (b.textContent || '').trim().slice(0, 24))),
+  axe: await page.evaluate(async () => {
+    const result = await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'] });
+    return result.violations.map((v) => `${v.id}(${v.nodes.length})`);
+  }),
+});
+
+const browser = await chromium.launch();
+const results = [];
+try {
+  for (const mode of ['classic', 'boardui']) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const page = await context.newPage();
+    const consoleErrors = [];
+    page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 120)); });
+    page.on('pageerror', (e) => consoleErrors.push(`PAGEERROR ${String(e).slice(0, 120)}`));
+    for (const [route, label] of ROUTES) {
+      const suffix = mode === 'boardui' ? '?ui=boardui' : '';
+      await page.goto(`${url.origin}/#/app/${route}${suffix}`, { waitUntil: 'networkidle' });
+      await page.waitForTimeout(1200);
+      await page.addScriptTag({ content: AXE });
+      results.push({ mode, route, label, ...(await measure(page)), consoleErrors: consoleErrors.length });
+    }
+    await context.close();
+  }
+} finally {
+  await browser.close();
+}
+
+let failed = false;
+const line = (cells) => console.log(cells.join('  '));
+line(['screen'.padEnd(18), 'classic'.padEnd(30), 'pilot']);
+for (const [, label] of ROUTES) {
+  const c = results.find((r) => r.mode === 'classic' && r.label === label);
+  const b = results.find((r) => r.mode === 'boardui' && r.label === label);
+  const describe = (r) => [
+    r.crash ? 'CRASH' : 'ok',
+    `axe:${r.axe.join(',') || 'clean'}`,
+    `clipped:${r.clipped.length}`,
+    `errors:${r.consoleErrors}`,
+  ].join(' ');
+  line([label.padEnd(18), describe(c).padEnd(30), describe(b)]);
+  if (b.crash || b.axe.length > c.axe.length || b.clipped.length > c.clipped.length || b.consoleErrors > c.consoleErrors) {
+    failed = true;
+  }
+  // the marker must be exactly the pilot's own state
+  if (c.pilotMarker || !b.pilotMarker) failed = true;
+}
+console.log(failed ? '\nThe pilot is worse than classic on at least one screen.' : '\nNo regression detected across the piloted screens.');
+process.exit(failed ? 1 : 0);

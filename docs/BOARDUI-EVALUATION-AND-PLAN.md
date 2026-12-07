@@ -693,3 +693,38 @@ What is still outstanding is verification, not migration:
   out of the kit, but the measurement itself is stale.
 - **The parity scripts live in `/tmp`.** The clipping checker and the pixel-diff matrix
   are the two most reusable tools the pilot produced and they are not in the repo.
+
+### Phase 3 closure checks (same day)
+
+Two gates that were stale are now closed, and one tool the pilot produced is in the
+repo so the checks can be re-run:
+
+**Print, re-measured.** `scripts/qa/document-redesign.mjs` against the preview build
+generated the nine fictional documents and `document-redesign-pdf-check.py` verified
+every one: invoice 1 p, part-paid 30-line invoice 3 p, report 2 p, chart 3 p,
+chart-billing 2 p, prescription 1 p, 25-medicine prescription 3 p, plus the paid and
+void invoices at 1 p.
+
+**Print, with the pilot on.** Generating the same invoice and prescription with
+`?ui=boardui` set gives PDFs whose extracted text and page geometry are **identical**
+to classic (`text identical=True`, same page box, 1 page each). The print views carry
+no `.ui-pilot` marker at all, which is the mechanism: `KitProvider` is mounted inside
+the `/app` shell and the print routes are outside it.
+
+**The parity checker is now committed** as `scripts/qa/ui-pilot-parity.mjs`. It walks
+seventeen routes in both modes and fails if the pilot gains a crash, an axe violation,
+a clipped button or console noise that classic does not have. Last run:
+
+| | Classic | Pilot |
+| --- | --- | --- |
+| 17 routes: crashes | 0 | 0 |
+| axe wcag2a+2aa violations | 0 | 0 |
+| buttons with clipped labels | 0 | 0 |
+| console errors | 0 | 0 |
+
+Run it with:
+`MYCLINIC_PLAYWRIGHT=./shim.mjs MYCLINIC_QA_URL=http://localhost:5199 node scripts/qa/ui-pilot-parity.mjs`
+
+Still outstanding, unchanged: screen reader, RTL, and a systematic keyboard tab-order
+comparison. Those need a person, not a script, and they are the three things that keep
+this phase at "parity measured" rather than "parity proven".
