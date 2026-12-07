@@ -6,7 +6,8 @@
  * the same shape, so both use these components and get the same validation.
  */
 import { useMemo, useState } from 'react';
-import { Button, Field, IconButton, Input } from './ui.jsx';
+import { IconButton } from './ui.jsx';
+import { useKit } from './uikit/KitContext.jsx';
 import { Plus, Trash2, CalendarOff, Clock } from 'lucide-react';
 import {
   MAX_SESSIONS, WEEKDAYS, clockOf, minutesOf,
@@ -19,6 +20,7 @@ export function SessionEditor({
   value = [], onChange, label = 'Working hours', max = MAX_SESSIONS,
   clinicHours = null, disabled = false, hint = '',
 }) {
+  const { Button, Field, Input } = useKit();
   const rows = Array.isArray(value) ? value : [];
   const check = useMemo(
     () => (clinicHours ? validateDoctorSessions(rows, clinicHours, { label }) : validateSessions(rows, { label, max })),
@@ -92,6 +94,7 @@ export function DayOffEditor({
   weekdays = [], dates = [], onWeekdays, onDates, disabled = false,
   inheritNote = '', label = 'Closed days',
 }) {
+  const { Button, Field, Input } = useKit();
   const [draft, setDraft] = useState('');
   const days = Array.isArray(weekdays) ? weekdays.map(Number) : [];
   const holidays = Array.isArray(dates) ? dates : [];

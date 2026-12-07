@@ -5,13 +5,15 @@ import { appointmentInvoiceState } from '../lib/token-policy.mjs';
 import { paymentCoverage, validateInvoiceDraft } from '../lib/billing-safety.mjs';
 import { canAutoPriceConsultation } from '../lib/consultation-screen.mjs';
 import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
-import { useToast, Button, Field, Input, Select, Avatar, Badge, IconButton } from './ui.jsx';
+import { useToast, Avatar, Badge, IconButton } from './ui.jsx';
+import { useKit } from './uikit/KitContext.jsx';
 import {
   DEFAULT_SERVICES, PAYMENT_METHODS, computeInvoice, formatMoney, moneyToPaise, nextId,
   paiseToInput, today,
 } from '../lib/logic.mjs';
 
 export default function InvoiceForm({ onClose, invoice, patient: presetPatient, appointment, onCreated }) {
+  const { Button, Field, Input, Select } = useKit();
   const store = useStore();
   const toast = useToast();
   const catalogue = [...DEFAULT_SERVICES, ...(store.serviceCatalogue ?? [])];

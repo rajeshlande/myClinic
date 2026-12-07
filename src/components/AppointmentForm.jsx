@@ -2,7 +2,8 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CalendarClock, UserPlus, AlertTriangle, Check, ChevronLeft, ChevronRight, Sparkles, Sun, Sunrise, Sunset, Clock } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
-import { useToast, Button, Field, IconButton, Input, Select, Textarea, Avatar, Badge } from './ui.jsx';
+import { useToast, IconButton, Avatar, Badge } from './ui.jsx';
+import { useKit } from './uikit/KitContext.jsx';
 import {
   APPOINTMENT_TYPES, addDays, formatMoney, formatSlotRange, relativeDay, today, validateAppointment,
 } from '../lib/logic.mjs';
@@ -10,6 +11,7 @@ import { appointmentHoursError, availableSlots, detectClashes, explainConflict, 
 import { doctorSessions } from '../lib/hours.mjs';
 
 export default function AppointmentForm({ onClose, appointment, defaults = {}, onCreated, onRegister, baseline }) {
+  const { Button, Field, Input, Select, Textarea } = useKit();
   const store = useStore();
   const toast = useToast();
   const patientSearchId = useId();

@@ -3,11 +3,13 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { ArrowLeft, CheckCircle2, Stethoscope } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { consultationReturnTo, resolveConsultationContext } from '../lib/consultation-navigation.js';
-import { Button, Card, EmptyState } from '../components/ui.jsx';
+import { Card, EmptyState } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import ConsultationForm from '../components/ConsultationForm.jsx';
 import VisitNextSteps from '../components/VisitNextSteps.jsx';
 
 export default function ConsultationWorkspace() {
+  const { Button } = useKit();
   const [params] = useSearchParams();
   // A different route context must never reuse a draft or saved state for the
   // previous patient if navigation within this route is approved.

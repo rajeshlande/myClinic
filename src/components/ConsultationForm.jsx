@@ -10,7 +10,8 @@ import {
 import { useStore } from '../lib/store.jsx';
 import { canAutoPriceConsultation, linkedConsultationInvoices } from '../lib/consultation-screen.mjs';
 import { can } from '../lib/permissions.js';
-import { useToast, Button, Field, Input, Select, Textarea, Badge, IconButton } from './ui.jsx';
+import { useToast, Badge, IconButton } from './ui.jsx';
+import { useKit } from './uikit/KitContext.jsx';
 import { addDays, ageLabel, formatDate, formatMoney, feeForVisit, invoiceNumber, nextRxNumber, today, validateConsultation } from '../lib/logic.mjs';
 import {
   FREQUENCIES, FREQUENCY_SHORTHAND, PATTERN_PRESETS, RELATIONS, RX_LANGUAGES,
@@ -41,6 +42,7 @@ const VITAL_RANGE = {
 
 
 export default function ConsultationForm({ onClose, appointment, patient, onSaved }) {
+  const { Button, Field, Input, Select, Textarea } = useKit();
   const store = useStore();
   const toast = useToast();
   const formRef = useRef(null);

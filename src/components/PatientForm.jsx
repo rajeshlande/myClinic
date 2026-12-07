@@ -2,7 +2,8 @@ import { useMemo, useRef, useState } from 'react';
 import { useStore } from '../lib/store.jsx';
 import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
 import { ArrowLeft } from 'lucide-react';
-import { useToast, Button, Field, Input, Select, Textarea } from './ui.jsx';
+import { useToast } from './ui.jsx';
+import { useKit } from './uikit/KitContext.jsx';
 import { BLOOD_GROUPS, CHRONIC_TAGS, GENDERS, ageLabel, patientCode, validatePatient } from '../lib/logic.mjs';
 
 const blank = {
@@ -12,6 +13,7 @@ const blank = {
 };
 
 export default function PatientForm({ onClose, patient, onCreated }) {
+  const { Button, Field, Input, Select, Textarea } = useKit();
   const store = useStore();
   const toast = useToast();
   const [draft, setDraft] = useState(() => ({ ...blank, ...(patient ?? {}) }));

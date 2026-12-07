@@ -1,7 +1,8 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Ticket, UserPlus } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import { useToast, Avatar, Badge, Button, Field, Input, Select, Textarea, Segmented } from './ui.jsx';
+import { useToast, Avatar, Badge, Segmented } from './ui.jsx';
+import { useKit } from './uikit/KitContext.jsx';
 import {
   APPOINTMENT_TYPES, feeForVisit, formatMoney, nextTokenNo, patientSearch, tokenLabel, today,
 } from '../lib/logic.mjs';
@@ -25,6 +26,7 @@ function hhmm(now = new Date()) {
  * slip, printed, or sent on WhatsApp with the slip image attached.
  */
 export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, baseline }) {
+  const { Button, Field, Input, Select, Textarea } = useKit();
   const store = useStore();
   const toast = useToast();
   const patientSearchId = useId();

@@ -3,10 +3,12 @@ import { useLocation, useNavigate } from 'react-router';
 import { ArrowLeft, Ticket } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { workspaceReturnTo } from '../lib/workspace-navigation.js';
-import { Button, Card, EmptyState } from '../components/ui.jsx';
+import { Card, EmptyState } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import TokenForm from '../components/TokenForm.jsx';
 
 export default function TokenWorkspace() {
+  const { Button } = useKit();
   const location = useLocation();
   return <TokenWorkspaceContent key={location.key} />;
 }

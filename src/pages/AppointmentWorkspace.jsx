@@ -2,11 +2,13 @@ import { useLocation, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, CalendarClock } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { workspaceReturnTo } from '../lib/workspace-navigation.js';
-import { Button, Card, EmptyState } from '../components/ui.jsx';
+import { Card, EmptyState } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import AppointmentForm from '../components/AppointmentForm.jsx';
 import { today } from '../lib/dates.mjs';
 
 export default function AppointmentWorkspace() {
+  const { Button } = useKit();
   const { id } = useParams();
   const location = useLocation();
   return <AppointmentWorkspaceContent key={`${id ?? 'new'}:${location.key}`} id={id} />;

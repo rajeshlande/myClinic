@@ -2,10 +2,12 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { ArrowLeft, Receipt } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { workspaceReturnTo } from '../lib/workspace-navigation.js';
-import { Button, Card, EmptyState } from '../components/ui.jsx';
+import { Card, EmptyState } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import InvoiceForm from '../components/InvoiceForm.jsx';
 
 export default function InvoiceWorkspace() {
+  const { Button } = useKit();
   const { id } = useParams();
   const [params] = useSearchParams();
   return <InvoiceWorkspaceContent key={`${id ?? 'new'}:${params.toString()}`} id={id} patientId={params.get('patient')} appointmentId={params.get('appointment')} />;

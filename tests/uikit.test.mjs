@@ -17,7 +17,12 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const MIGRATED = [
   'Billing', 'Patients', 'Team', 'Queue', 'Appointments', 'FollowUps', 'Reports',
   'Dashboard', 'PatientDetail', 'PatientHistory', 'Consultations', 'DayClose', 'Subscription',
+  'AppointmentWorkspace', 'ConsultationWorkspace', 'PatientWorkspace', 'InvoiceWorkspace', 'TokenWorkspace',
 ];
+
+// The forms those workspaces render. They are components, so the print rule below
+// still applies to them: a form that saves money or a prescription reads the kit.
+const MIGRATED_FORMS = ['AppointmentForm', 'ConsultationForm', 'PatientForm', 'InvoiceForm', 'TokenForm', 'HoursEditor'];
 
 test('every migrated page takes its controls from the kit', () => {
   for (const page of MIGRATED) {
@@ -33,6 +38,19 @@ test('every migrated page takes its controls from the kit', () => {
         assert.ok(!new RegExp(`\\b${control}\\b`).test(classic[1]),
           `${page} still imports ${control} from ui.jsx`);
       }
+    }
+  }
+});
+
+test('every migrated form takes its controls from the kit too', () => {
+  for (const form of MIGRATED_FORMS) {
+    const source = read(`../src/components/${form}.jsx`);
+    assert.match(source, /import \{ useKit \} from '\.\/uikit\/KitContext\.jsx'/,
+      `${form} does not import the kit`);
+    for (const control of ['Button', 'Field', 'Input', 'Select', 'Textarea']) {
+      if (!new RegExp(`<${control}[\\s>]`).test(source)) continue;
+      assert.match(source, new RegExp(`const \\{[^}]*\\b${control}\\b[^}]*\\} = useKit\\(\\)`),
+        `${form} renders <${control}> without reading it from the kit`);
     }
   }
 });

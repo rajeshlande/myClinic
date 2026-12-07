@@ -2,10 +2,12 @@ import { useLocation, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, Users } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { workspaceReturnTo } from '../lib/workspace-navigation.js';
-import { Button, Card, EmptyState } from '../components/ui.jsx';
+import { Card, EmptyState } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import PatientForm from '../components/PatientForm.jsx';
 
 export default function PatientWorkspace() {
+  const { Button } = useKit();
   const { id } = useParams();
   return <PatientWorkspaceContent key={id ?? 'new'} id={id} />;
 }

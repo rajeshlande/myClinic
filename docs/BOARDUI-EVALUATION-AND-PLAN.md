@@ -641,3 +641,55 @@ eye — a script walks twelve routes in both modes and reports any button whose
 
 That check is worth keeping: it is the cheapest way to catch a vendor component whose
 intrinsic sizing disagrees with a layout that was built for a different one.
+
+### Phase 3, third batch — the workspaces and their forms
+
+The "workspaces last" bucket, which is where the clinical and money forms live:
+
+`AppointmentWorkspace`, `ConsultationWorkspace`, `PatientWorkspace`,
+`InvoiceWorkspace`, `TokenWorkspace`, and the five forms they render
+(`AppointmentForm`, `ConsultationForm`, `PatientForm`, `InvoiceForm`, `TokenForm`) plus
+`HoursEditor`, which Settings' clinic tab embeds. That closes the plan's Phase 3
+order.
+
+The forms matter more than the pages: they own validation, the save calls and the
+`onChange` handlers, and they now reach BoardUI through the same kit adapters that
+translate `onChange(e)` to BoardUI's `onChange(value)` — so not one handler changed.
+
+Measured, Chromium 1440 × 1000, demo workspace, fictional data:
+
+| Workspace | Controls (classic / pilot) | axe | Console errors | Clipped buttons |
+| --- | --- | --- | --- | --- |
+| Appointment | 10 / 10 | clean | none | 0 / 0 |
+| Consultation | 21 / 21 | clean | none | 0 / 0 |
+| Patient | 15 / 15 | clean | none | 0 / 0 |
+| Token | 6 / 6 | clean | none | 0 / 0 |
+| Invoice | 15 / 15 | clean | none | 0 / 0 |
+
+Behaviour, run in both modes against the demo store:
+
+- **Registering a patient**: typing a name and saving took the demo store from 26 to 27
+  patients in both modes, and landed on the new patient's record both times.
+- **Invoice total**: typing into an amount field moved `Total payable` from ₹600 to
+  ₹4,50,000 in both modes — same field, same reactive total.
+- No console errors in any workspace, in either mode.
+
+### Where Phase 3 stands
+
+Every screen in the plan's Phase 3 order renders through the kit behind
+`?ui=boardui`: Settings, Team, Patients, Appointments, FollowUps, Reports, Billing,
+Queue, then Dashboard, PatientDetail, PatientHistory, Consultations, DayClose,
+Subscription, and the five workspaces with their forms. Phase 4 (charts and Pro
+templates) stays closed by the decision not to buy Pro.
+
+What is still outstanding is verification, not migration:
+
+- **Screen reader pass** (NVDA/VoiceOver reading order) — never run. axe plus
+  accessible-name counting is not a substitute.
+- **RTL** — never run.
+- **Systematic keyboard tab-order comparison** per screen — spot checks only.
+- **Fresh PDF run** — the nine-document QA has not been repeated since Phase 1. Nothing
+  since then has touched a print file, and `tests/uikit.test.mjs` keeps the print views
+  out of the kit, but the measurement itself is stale.
+- **The parity scripts live in `/tmp`.** The clipping checker and the pixel-diff matrix
+  are the two most reusable tools the pilot produced and they are not in the repo.
