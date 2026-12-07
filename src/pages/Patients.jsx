@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
-  CalendarPlus, Download, Phone, Plus, Users, UserRound, ChevronRight, ShieldAlert, Wallet, X,
+  CalendarPlus, Download, Plus, Users, UserRound, ShieldAlert, X,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useToast, Avatar, Badge, Card, CardHead, EmptyState, SearchInput, Tabs } from '../components/ui.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
+import { RecordList } from '../components/lists/RecordList.jsx';
+import { SORT_OPTIONS, sortRows } from '../lib/list-view.mjs';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import {
   ageLabel, appointmentVisitsSince, downloadFile, formatDate, formatMoney, lastAppointmentVisit, lastVisit, outstandingByPatient, patientSearch, toCSV, today, visitFrequency,
@@ -22,9 +24,6 @@ export default function Patients() {
   const toast = useToast();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  // The register grows; a phone should not have to render all of it.
-  const pageSize = () => (typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches ? 12 : 200);
-  const [shown, setShown] = useState(pageSize);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('recent');
   const [filter, setFilter] = useState('all');
@@ -79,14 +78,18 @@ export default function Patients() {
       const lv = lastSeen(p.id);
       return !lv || lv.visited_on < today().slice(0, 8) + '01';
     });
-    const withVisit = list.map((p) => ({ ...p, _last: lastSeen(p.id), _visits: visitCount(p.id) }));
-    return withVisit.sort((a, b) => {
-      if (sort === 'name') return a.full_name.localeCompare(b.full_name);
-      if (sort === 'newest') return String(b.created_at).localeCompare(String(a.created_at));
-      if (sort === 'visits') return b._visits - a._visits;
-      return String(b._last?.visited_on ?? '').localeCompare(String(a._last?.visited_on ?? ''));
-    });
-  }, [searchFn, filter, sort, dues, store.consultations, store.appointments, lastSeen, visitCount]);
+    return list.map((p) => ({ ...p, _last: lastSeen(p.id), _visits: visitCount(p.id) }));
+  }, [searchFn, filter, lastSeen, visitCount]);
+
+  // One sort vocabulary for every list (src/lib/list-view.mjs). `recent` means the
+  // last visit here, and `amount` is what the patient owes — both are this list's
+  // version of the shared words.
+  const sorted = useMemo(() => sortRows(rows, sort, {
+    recent: (p) => p._last?.visited_on ?? '',
+    name: (p) => p.full_name,
+    visits: (p) => p._visits,
+    amount: (p) => dues.get(p.id) ?? 0,
+  }), [rows, sort, dues]);
 
   const applyPreset = (value) => {
     setPreset(value);
@@ -114,6 +117,63 @@ export default function Patients() {
     toast.success(`${rows.length} patients exported.`);
   };
 
+  // Columns follow docs/LIST-VIEWS-REDESIGN-PLAN.md §4.1: the name is the row and the
+  // link, the code is its sub line, visits and dues are numbers and therefore right
+  // aligned. Dues only exists for a role that may read invoices — the same guard as the
+  // tab, the card badge and the CSV column.
+  const columns = [
+    {
+      // The phone is how a front desk reaches the patient, so it is never lost: when the
+      // Phone column does not fit, the title carries it instead of leaving white space.
+      key: 'name', header: 'Patient', priority: 1, card: 'title',
+      render: (patient, context) => (
+        <>
+          <span>{patient.full_name}</span>
+          {context?.has('phone') || !patient.phone ? null : <span className="record-sub">{patient.phone}</span>}
+        </>
+      ),
+    },
+    { key: 'code', header: 'ID', priority: 1, card: 'sub', render: (patient) => <span className="mono">{patient.code}</span> },
+    {
+      // One chip per row, most urgent first, with a count for the rest: three chips in
+      // one cell wrapped and produced rows of 58, 61 and 84px in the same list.
+      key: 'flags', header: 'Flags', priority: 1, width: 100,
+      render: (patient) => {
+        const chips = [];
+        if (patient.allergies) chips.push({ key: 'allergy', node: <span className="tag" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}><ShieldAlert size={9} aria-hidden="true" /> Allergy</span> });
+        if (patient.archived) chips.push({ key: 'archived', node: <Badge tone="neutral">Archived</Badge> });
+        for (const tag of patient.tags ?? []) chips.push({ key: tag, node: <span className="tag warn">{tag}</span> });
+        if (!chips.length) return null;
+        return (
+          <>
+            {chips[0].node}
+            {chips.length > 1 ? <span className="tag faint">{`+${chips.length - 1}`}</span> : null}
+          </>
+        );
+      },
+    },
+    { key: 'age', header: 'Age / sex', priority: 2, width: 96, render: (patient) => ageLabel(patient) },
+    { key: 'phone', header: 'Phone', priority: 2, width: 144, render: (patient) => patient.phone || null },
+    {
+      key: 'lastSeen', header: 'Last seen', priority: 2, width: 116,
+      render: (patient) => (patient._last ? formatDate(patient._last.visited_on, { withYear: false }) : null),
+    },
+    {
+      // Without invoice permission the visit count is the number the desk glances at,
+      // so it takes the card's title line rather than a column of its own.
+      key: 'visits', header: 'Visits', priority: canReadInvoices ? 3 : 1, numeric: true, width: 72,
+      card: canReadInvoices ? undefined : 'trailing',
+      render: (patient) => patient._visits,
+    },
+    ...(canReadInvoices ? [{
+      key: 'dues', header: 'Dues', priority: 1, numeric: true, width: 'var(--col-status)', card: 'trailing',
+      render: (patient) => (dues.get(patient.id) ? formatMoney(dues.get(patient.id)) : null),
+    }] : []),
+  ];
+
+  const sortOptions = SORT_OPTIONS.filter((option) => option.value !== 'due'
+    && (option.value !== 'amount' || canReadInvoices));
+
   return (
     <div className="page stack" style={{ gap: 16 }}>
       <div className="page-head">
@@ -125,16 +185,6 @@ export default function Patients() {
         <Button variant="subtle" icon={Download} onClick={exportCsv}>Export</Button>
         <Button variant="primary" icon={Plus} onClick={() => registerPatient()}>Register patient</Button>
       </div>
-      <div className="row wrap page-titlebar" style={{ gap: 10 }}>
-        <div style={{ flex: 1, minWidth: 220 }}><SearchInput value={query} onChange={setQuery} placeholder="Search name, phone, patient ID or condition" /></div>
-        <Select value={sort} onChange={(e) => setSort(e.target.value)} style={{ maxWidth: 190 }} aria-label="Sort">
-          <option value="recent">Recent visit first</option>
-          <option value="name">Name A–Z</option>
-          <option value="newest">Newest registrations</option>
-          <option value="visits">Most visits</option>
-        </Select>
-      </div>
-
       <Tabs
         ariaLabel="Patient filters"
         value={filter} onChange={setFilter}
@@ -186,48 +236,21 @@ export default function Patients() {
           <CardHead title={`${rows.length} patient${rows.length === 1 ? '' : 's'}`} sub={`${visiblePatients.length} ${showArchived ? 'archived' : 'active'} patients in this clinic`} icon={Users}
             action={canReadInvoices ? <Badge tone="neutral">{visiblePatients.filter((p) => (dues.get(p.id) ?? 0) > 0).length} with dues</Badge> : null} />
           <div className="card-body" style={{ paddingTop: 6 }}>
-            {rows.length ? rows.slice(0, shown).map((patient) => {
-              const due = dues.get(patient.id) ?? 0;
-              return (
-                <div key={patient.id} className="list-item patient-row" style={{ cursor: 'default' }}>
-                  <button onClick={() => navigate(`/app/patients/${patient.id}`)} style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, background: 'none', border: 0, padding: 0, cursor: 'pointer', textAlign: 'left' }}>
-                    <Avatar name={patient.full_name} />
-                    <span className="li-main">
-                      <span className="li-title">
-                        {patient.full_name}
-                        {patient.archived ? <Badge tone="neutral">Archived</Badge> : null}
-                        {(patient.tags ?? []).slice(0, 2).map((tag) => <span key={tag} className="tag warn">{tag}</span>)}
-                        {patient.allergies ? <span className="tag" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}><ShieldAlert size={9} /> Allergy</span> : null}
-                      </span>
-                      <span className="li-sub">
-                        <span className="mono">{patient.code}</span>
-                        <span className="sep" aria-hidden="true">·</span>
-                        <span>{ageLabel(patient)}</span>
-                        <span className="sep" aria-hidden="true">·</span>
-                        <span>{patient.phone || 'no phone'}</span>
-                        {patient._last ? <><span className="sep" aria-hidden="true">·</span><span>last seen {formatDate(patient._last.visited_on, { withYear: false })}</span></> : <><span className="sep" aria-hidden="true">·</span><span className="faint">never visited</span></>}
-                      </span>
-                    </span>
-                    <span className="stack" style={{ alignItems: 'flex-end', gap: 3, flex: 'none' }}>
-                      {canReadInvoices && due ? <Badge tone="danger"><Wallet size={10} /> {formatMoney(due)}</Badge> : <span className="tiny faint">{patient._visits} visits</span>}
-                    </span>
-                  </button>
-                  <div className="patient-actions no-print">
-                    {!patient.archived ? <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: patient.id })}>Book</Button> : null}
-                    <button className="icon-btn plain sm" aria-label="Open chart" onClick={() => navigate(`/app/patients/${patient.id}`)}><ChevronRight size={15} /></button>
-                  </div>
-                </div>
-              );
-            }) : (
-              <EmptyState icon={UserRound} title="No patients match" description="Try a different search, tab or date range — or register the patient now."
-                action={<Button size="sm" variant="primary" icon={Plus} onClick={() => registerPatient()}>Register patient</Button>} />
-            )}
-            {rows.length > shown ? (
-              <div className="list-more">
-                <Button variant="subtle" onClick={() => setShown((n) => n + pageSize())}>Show {Math.min(pageSize(), rows.length - shown)} more</Button>
-                <span className="tiny faint">{rows.length - shown} left of {rows.length}</span>
-              </div>
-            ) : null}
+            <RecordList
+              label="Patients"
+              columns={columns}
+              rows={sorted}
+              rowKey={(patient) => patient.id}
+              rowLabel={(patient) => `${patient.full_name}, ${patient.code}${patient._last ? `, last seen ${formatDate(patient._last.visited_on, { withYear: false })}` : ', never visited'}`}
+              href={(patient) => `/app/patients/${patient.id}`}
+              sort={{ value: sort, onChange: setSort, options: sortOptions }}
+              toolbar={<SearchInput value={query} onChange={setQuery} placeholder="Search name, phone, patient ID or condition" />}
+              actions={(patient) => (patient.archived ? [] : [
+                <Button key="book" size="sm" variant="ghost" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: patient.id })}>Book</Button>,
+              ])}
+              empty={<EmptyState icon={UserRound} title="No patients match" description="Try a different search, tab or date range — or register the patient now."
+                action={<Button size="sm" variant="primary" icon={Plus} onClick={() => registerPatient()}>Register patient</Button>} />}
+            />
           </div>
         </Card>
       </div>

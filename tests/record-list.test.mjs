@@ -145,11 +145,30 @@ test('the card shell states the total once, labelled', () => {
 test('a card omits an empty field instead of printing a dash', () => {
   const html = render({
     ...base,
-    rows: [{ ...rows[0], issued: '' }, { ...rows[1], issued: '9 Nov 2026' }],
+    // Every field on the first card is blank, so it earns no field grid at all; the
+    // second keeps both of its own.
+    rows: [{ ...rows[0], issued: '', method: '' }, { ...rows[1], issued: '9 Nov 2026' }],
     shell: 'cards',
   });
   assert.equal((html.match(/record-label">Issued</g) ?? []).length, 1, 'only the row that has a date shows the field');
   assert.equal((html.match(/record-fields/g) ?? []).length, 1, 'the empty card has no empty field grid at all');
+});
+
+test('a card shows every priority, because a card has no columns to run out of room for', () => {
+  const html = render({ ...base, shell: 'cards' });
+  assert.match(html, /record-label">Issued</, 'priority 2');
+  assert.match(html, /record-label">Method</, 'priority 3');
+});
+
+test('a cell knows which columns survived the budget', () => {
+  const columns = [
+    { key: 'number', header: 'Invoice', priority: 1, card: 'title', render: (row, ctx) => `${row.number}${ctx.has('issued') ? '' : ' · no date column'}` },
+    { key: 'issued', header: 'Issued', priority: 2 },
+  ];
+  const wide = render({ ...base, columns, shell: 'table', maxPriority: 2 });
+  const narrow = render({ ...base, columns, shell: 'table', maxPriority: 1 });
+  assert.equal((wide.match(/no date column/g) ?? []).length, 0, 'nothing is folded into the title while its column is on screen');
+  assert.equal((narrow.match(/no date column/g) ?? []).length, 10, 'the title carries it once the column is gone');
 });
 
 test('a row with nowhere to go is text, not a link to nowhere', () => {

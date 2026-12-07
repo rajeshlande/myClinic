@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router';
 import { Badge, Button, Card, CardHead, EmptyState, SearchInput } from '../components/ui.jsx';
 import { RecordList } from '../components/lists/RecordList.jsx';
 import { SORT_OPTIONS, sortRows } from '../lib/list-view.mjs';
+import { useMediaQuery } from '../lib/use-media-query.js';
 
 const INVOICES = [
   { id: 'i1', number: 'INV-0041', patient: 'Priya Patel', issued: '8 Nov 2026', method: 'UPI', total: '₹4,500', status: 'Paid', tone: 'success' },
@@ -57,6 +58,10 @@ const patientColumns = [
 
 export default function ListsPreview() {
   const navigate = useNavigate();
+  // The forced table is a reference shape, not a responsive one: below the width where
+  // six columns stop fitting it would scroll sideways inside its card, so the gallery
+  // says so instead of demonstrating the thing the gate forbids.
+  const roomForTable = useMediaQuery('(min-width: 880px)');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('recent');
 
@@ -99,11 +104,22 @@ export default function ListsPreview() {
       </Card>
 
       <Card>
-        <CardHead title="Invoices · table shell, all three priorities" sub="What a 1180px screen shows. Numeric column is right-aligned and tabular; status holds one column width." />
-        <div className="card-body">
-          <RecordList label="Invoices" columns={invoiceColumns} rows={INVOICES.slice(0, 6)} shell="table" maxPriority={3}
-            href={() => '/app/billing'} rowLabel={(row) => `Invoice ${row.number}`} actions={invoiceActions} />
-        </div>
+        {roomForTable ? (
+          <>
+            <CardHead title="Invoices · table shell, all three priorities" sub="What a wide screen shows. Numeric column is right-aligned and tabular; status holds one column width." />
+            <div className="card-body">
+              <RecordList label="Invoices" columns={invoiceColumns} rows={INVOICES.slice(0, 6)} shell="table" maxPriority={3}
+                href={() => '/app/billing'} rowLabel={(row) => `Invoice ${row.number}`} actions={invoiceActions} />
+            </div>
+          </>
+        ) : (
+          <>
+            <CardHead title="Invoices · the table needs room" sub="Six columns do not fit a narrow card without scrolling sideways, so below 880px the card shell above is the answer. This example returns on a wider screen." />
+            <div className="card-body">
+              <p className="sub" style={{ margin: 0 }}>Table shell hidden at this width — 6 columns need about 800px of card.</p>
+            </div>
+          </>
+        )}
       </Card>
 
       <Card>

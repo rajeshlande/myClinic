@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useKit } from '../uikit/KitContext.jsx';
 import { useMediaQuery } from '../../lib/use-media-query.js';
+import { useElementWidth } from '../../lib/use-element-width.js';
 import { pageSize, pageWindow } from '../../lib/list-view.mjs';
 
 /**
@@ -21,18 +22,30 @@ import { pageSize, pageWindow } from '../../lib/list-view.mjs';
  * specific rendering instead of depending on the viewport.
  */
 
+/**
+ * Where the shells change, in the list's own pixels.
+ *
+ * These are the widths at which the column sets actually fit, measured with
+ * scripts/qa/ui-list.mjs (which now also fails if a table scrolls inside its card):
+ * the eight-column patient register needs ~980px, and anything under ~600px is a stack
+ * of cards, not a table with two columns.
+ */
+const CARD_FLIP_AT = 600;
+const DEEP_AT = 960;
+const WIDE_AT = 1060;
+
 const DASH = <span className="faint">—</span>;
 
 const isEmpty = (value) => value === null || value === undefined || value === '';
 
 /** The card's title line keeps the amount; it does not keep a placeholder dash. */
-const trailingValue = (column, row) => Boolean(column) && !isEmpty(column.render ? column.render(row) : row[column.key]);
+const trailingValue = (column, row, context) => Boolean(column) && !isEmpty(column.render ? column.render(row, context) : row[column.key]);
 
 /** Does this cell have anything to say? Used by the card shell, which omits blanks. */
-const hasValue = (column, row) => !isEmpty(column.render ? column.render(row) : row[column.key]);
+const hasValue = (column, row, context) => !isEmpty(column.render ? column.render(row, context) : row[column.key]);
 
-const cell = (column, row) => {
-  const value = column.render ? column.render(row) : row[column.key];
+const cell = (column, row, context) => {
+  const value = column.render ? column.render(row, context) : row[column.key];
   return value === null || value === undefined || value === '' ? DASH : value;
 };
 
@@ -60,11 +73,22 @@ export function RecordList({
 }) {
   const { Button, Select } = useKit();
   const coarse = useMediaQuery('(pointer: coarse)');
-  const wide = useMediaQuery('(min-width: 1180px)');
+  // How many columns fit is a question about this list's own width, not the window's.
+  // Until the first measurement lands (server render, or a browser without
+  // ResizeObserver) the viewport is the best available guess — the same guess the CSS
+  // breakpoints make, so the first frame and the settled one agree.
+  const [listRef, width] = useElementWidth();
   const mid = useMediaQuery('(min-width: 880px)');
+  const measured = width > 0;
 
-  const view = shell ?? (mid ? 'table' : 'cards');
-  const depth = maxPriority ?? (wide ? 3 : 2);
+  const view = shell ?? ((measured ? width >= CARD_FLIP_AT : mid) ? 'table' : 'cards');
+  // Three depths: the row's identity (1), the context columns (2), and the detail that
+  // needs a genuinely wide list (3). Measured, not assumed — see COLUMN_BUDGET.
+  // A card has no columns to run out of room for: every priority is shown, so the card
+  // shell is the information-complete one and the table is what sheds detail.
+  const depth = maxPriority ?? (view === 'cards' ? 3 : measured
+    ? (width >= WIDE_AT ? 3 : width >= DEEP_AT ? 2 : 1)
+    : 2);
   const pageable = paging !== false;
   const size = paging.size ?? pageSize(coarse);
   const [shown, setShown] = useState(size);
@@ -72,6 +96,11 @@ export function RecordList({
   const over = pageWindow(shown, rows.length);
   const visible = pageable ? rows.slice(0, Math.max(0, Math.min(shown, rows.length))) : rows;
   const columnsAt = columns.filter((column) => (column.priority ?? 1) <= depth);
+  // A cell may ask whether a column survived the budget: a row whose own date or phone
+  // column was dropped at this width carries it under the title instead of leaving a
+  // band of white space where a column used to be.
+  const shownKeys = new Set(columnsAt.map((column) => column.key));
+  const context = { depth, has: (key) => shownKeys.has(key) };
 
   // The page usually owns the card title; `heading` is for the gallery and for a
   // screen that wants the count next to the list itself.
@@ -83,6 +112,8 @@ export function RecordList({
           <span className="record-count">{rows.length}</span>
         </h3>
       ) : null}
+      {toolbar ? <div className="record-toolbar">{toolbar}</div> : null}
+      {/* Sort last: it sits at the far right, after whatever the page put in the toolbar. */}
       {sort ? (
         <Select
           aria-label={`Sort ${label.toLowerCase()}`}
@@ -93,13 +124,12 @@ export function RecordList({
           {sort.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </Select>
       ) : null}
-      {toolbar ? <div className="record-toolbar">{toolbar}</div> : null}
     </div>
   ) : null;
 
   if (busy) {
     return (
-      <div className={`record-list ${className}`.trim()} aria-busy="true">
+      <div className={`record-list ${className}`.trim()} aria-busy="true" ref={listRef}>
         {head}
         <div className="record-skeletons" aria-hidden="true">
           {[0, 1, 2].map((key) => <div key={key} className="record-skeleton" />)}
@@ -111,7 +141,7 @@ export function RecordList({
   const titleOf = (row) => {
     const column = columnsAt.find((candidate) => candidate.card === 'title');
     if (!column) return null;
-    const content = cell(column, row);
+    const content = cell(column, row, context);
     // A row without a destination (a patient that no longer exists, a summary row) is
     // text, not a link — never a link to nowhere.
     const to = href ? href(row) : null;
@@ -129,28 +159,28 @@ export function RecordList({
           const sub = columnsAt.find((column) => column.card === 'sub');
           const trailing = columnsAt.find((column) => column.card === 'trailing');
           const fields = columnsAt.filter((column) => (column.card ?? 'field') === 'field');
-          const hasFields = fields.some((column) => hasValue(column, rowItem));
+          const hasFields = fields.some((column) => hasValue(column, rowItem, context));
           return (
             <li key={rowKey(rowItem)} className="record-card">
               {title || trailing ? (
                 <div className="record-card-head">
                   <div className="record-card-title">{titleOf(rowItem)}</div>
-                  {trailing && trailingValue(trailing, rowItem) ? (
-                    <span className={`record-card-trailing${trailing.numeric ? ' record-num' : ''}`}>{cell(trailing, rowItem)}</span>
+                  {trailing && trailingValue(trailing, rowItem, context) ? (
+                    <span className={`record-card-trailing${trailing.numeric ? ' record-num' : ''}`}>{cell(trailing, rowItem, context)}</span>
                   ) : null}
                 </div>
               ) : null}
-              {sub ? <div className="record-sub">{cell(sub, rowItem)}</div> : null}
+              {sub ? <div className="record-sub">{cell(sub, rowItem, context)}</div> : null}
               {hasFields ? (
                 <dl className="record-fields">
                   {fields.map((column) => {
                     // A dash is a table's way of holding a column open. On a card it is
                     // just noise, so an empty field is left out rather than filled in.
-                    if (!hasValue(column, rowItem)) return null;
+                    if (!hasValue(column, rowItem, context)) return null;
                     return (
                       <div key={column.key} className="record-field">
                         <dt className="record-label">{column.header}</dt>
-                        <dd className={`record-value${column.numeric ? ' record-num' : ''}`}>{cell(column, rowItem)}</dd>
+                        <dd className={`record-value${column.numeric ? ' record-num' : ''}`}>{cell(column, rowItem, context)}</dd>
                       </div>
                     );
                   })}
@@ -183,7 +213,7 @@ export function RecordList({
               <th
                 key={column.key}
                 scope="col"
-                className={column.numeric ? 'record-num' : undefined}
+                className={[column.numeric ? 'record-num' : '', column.card === 'title' ? 'record-title-cell' : ''].filter(Boolean).join(' ') || undefined}
                 style={column.width ? { width: column.width } : undefined}
               >
                 {column.header}
@@ -199,10 +229,13 @@ export function RecordList({
           {visible.map((rowItem) => (
             <tr key={rowKey(rowItem)}>
               {columnsAt.map((column) => (
-                <td key={column.key} className={column.numeric ? 'record-num' : undefined}>
+                <td
+                  key={column.key}
+                  className={[column.numeric ? 'record-num' : '', column.card === 'title' ? 'record-title-cell' : ''].filter(Boolean).join(' ') || undefined}
+                >
                   {column.card === 'title' ? titleOf(rowItem)
-                    : column.card === 'sub' ? <span className="record-sub">{cell(column, rowItem)}</span>
-                      : cell(column, rowItem)}
+                    : column.card === 'sub' ? <span className="record-sub">{cell(column, rowItem, context)}</span>
+                      : cell(column, rowItem, context)}
                 </td>
               ))}
               {actions ? <td className="record-actions"><div className="record-actions-inner">{actions(rowItem)}</div></td> : null}
@@ -213,7 +246,10 @@ export function RecordList({
           <tfoot>
             <tr>
               {columnsAt.map((column) => (
-                <td key={column.key} className={column.numeric ? 'record-num' : undefined}>
+                <td
+                  key={column.key}
+                  className={[column.numeric ? 'record-num' : '', column.card === 'title' ? 'record-title-cell' : ''].filter(Boolean).join(' ') || undefined}
+                >
                   {foot[column.key] ?? null}
                 </td>
               ))}
@@ -226,7 +262,7 @@ export function RecordList({
   );
 
   return (
-    <div className={`record-list ${className}`.trim()}>
+    <div className={`record-list ${className}`.trim()} ref={listRef}>
       {head}
       {rows.length === 0
         ? (empty ?? <p className="small muted">Nothing to show yet.</p>)

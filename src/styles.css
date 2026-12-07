@@ -115,6 +115,7 @@
      and the two column widths every list shares (numeric and status). */
   --row-h: 56px;
   --row-h-compact: 44px;
+  --row-h-head: 40px;
   --avatar-md: 36px;
   --col-num: 104px;
   --col-status: 96px;
@@ -639,21 +640,31 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
   font-size: var(--fs-tiny); font-weight: 600; color: var(--text-2);
   background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px;
 }
-.record-toolbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; flex: 1 1 100%; }
+/* One line where there is room: heading, then the toolbar, then the sort at the far
+   right. The toolbar no longer claims a row of its own. */
+.record-toolbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; flex: 1 1 240px; min-width: 200px; }
 .record-toolbar .searchbox { flex: 1 1 240px; min-width: 0; }
 .record-sort, .record-head .select { width: auto; min-width: 190px; flex: none; margin-left: auto; }
 
 /* -- table shell ------------------------------------------------------------ */
 .record-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .record-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); }
+/* Vertical padding is zero on purpose: `height` is a minimum on a table cell, so
+   padding on top of it made every row 59px and rows with a chip 63px. With the height
+   as the only vertical measurement, one line of text and a two-line cell are both a
+   56px row, which is what "rows in one list are the same height" means. */
 .record-table th {
   text-align: left; font-size: var(--fs-small); font-weight: 600; color: var(--text);
-  padding: var(--space-3) var(--pad-cell-x); background: var(--surface-2);
+  padding: 0 var(--pad-cell-x); height: var(--row-h-head); background: var(--surface-2);
   border-bottom: 1px solid var(--border); white-space: nowrap;
 }
 .record-table td {
-  padding: var(--space-3) var(--pad-cell-x); border-bottom: 1px solid var(--border);
+  padding: 0 var(--pad-cell-x); border-bottom: 1px solid var(--border);
   color: var(--text-2); vertical-align: middle; height: var(--row-h);
+  /* A data cell holds one value on one line; a phone number split across two lines is
+     not a narrower column, it is a broken row. The title cell is the one exception —
+     it ellipsizes instead. */
+  white-space: nowrap;
 }
 .record-table.compact td { height: var(--row-h-compact); }
 .record-table tbody tr { position: relative; transition: background 0.12s; }
@@ -668,13 +679,26 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 }
 
 /* -- shared cells ----------------------------------------------------------- */
+/* The title column absorbs the slack and ellipsizes: a name that wraps makes one row
+   taller than the next, which is the alignment problem this redesign exists to fix.
+   The full text stays in the row link's accessible name (rowLabel). */
+/* No width: the title column takes its natural width and the table's slack spreads
+   across every column, instead of one band of white space after the name. */
+.record-table th.record-title-cell, .record-table td.record-title-cell { width: auto; }
+.record-table td.record-title-cell { overflow: hidden; }
+.record-table td.record-title-cell .record-link,
+.record-table td.record-title-cell .record-link-static {
+  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .record-link { color: inherit; font-weight: 600; text-decoration: none; }
 .record-link:hover { color: var(--brand-600); text-decoration: none; }
 /* One link per row: the anchor covers the row, so the whole row is clickable and the
    accessibility tree still contains exactly one navigation target. */
 .record-link::after { content: ''; position: absolute; inset: 0; }
+.record-table td .tag, .record-table td .badge { flex: none; }
 .record-table td .record-sub {
-  display: block; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  line-height: 1.2; /* a second line must still fit inside --row-h */
 }
 .record-sub {
   display: block; font-size: var(--fs-small); color: var(--muted);

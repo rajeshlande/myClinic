@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
-  CreditCard, Download, IndianRupee, Plus, Wallet, Search, ChevronRight, HandCoins, FileText, Receipt, TrendingUp,
+  CreditCard, Download, IndianRupee, Plus, Wallet, HandCoins, FileText, Receipt, TrendingUp,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useToast, Avatar, Badge, Card, CardHead, EmptyState, Kpi, SearchInput, Tabs } from '../components/ui.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
+import { RecordList } from '../components/lists/RecordList.jsx';
+import { SORT_OPTIONS, sortRows } from '../lib/list-view.mjs';
 import CollectPayment from '../components/CollectPayment.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { paymentCoverage, trackedCollections } from '../lib/billing-safety.mjs';
@@ -25,9 +27,7 @@ export default function Billing() {
   const [method, setMethod] = useState('all');
   const { newInvoice, editInvoice } = useWorkspaceNavigation();
   const [payFor, setPayFor] = useState(null);
-  // Long lists are paged: 80 invoice rows is a 10,000px column on a phone.
-  const pageSize = () => (typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches ? 12 : 80);
-  const [shown, setShown] = useState(pageSize);
+  const [sort, setSort] = useState('recent');
 
   useEffect(() => {
     if (params.get('new') === '1') {
@@ -62,8 +62,17 @@ export default function Billing() {
         const patient = patientOf(i.patient_id);
         return [i.number, patient?.full_name, patient?.phone, patient?.code].join(' ').toLowerCase().includes(q);
       })
-      .sort((a, b) => `${b.issued_on}${b.created_at ?? ''}`.localeCompare(`${a.issued_on}${a.created_at ?? ''}`));
+      // Ordered below, so the filter and the sort stay separate decisions.
+      .slice();
   }, [store.invoices, tab, method, query, month]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // `recent` is issue order, `amount` the invoice total, `due` what is still owed.
+  const sorted = useMemo(() => sortRows(rows, sort, {
+    recent: (invoice) => `${invoice.issued_on}${invoice.created_at ?? ''}`,
+    name: (invoice) => patientOf(invoice.patient_id)?.full_name ?? '',
+    amount: (invoice) => Number(invoice.total_paise || 0),
+    due: (invoice) => invoiceBalance(invoice),
+  }), [rows, sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const exportCsv = () => {
     const csv = toCSV(rows, [
@@ -85,6 +94,63 @@ export default function Billing() {
     toast.success(`${rows.length} invoices exported.`);
   };
 
+  // Columns follow the plan §4.1. The total column carries what is still owed beneath
+  // it: an invoice row whose status says "Part paid" is useless to the desk without the
+  // number it will collect.
+/** The label the method column shows, or null when nothing has been paid yet. */
+const methodLabel = (invoice) => {
+  if (Number(invoice.paid_paise || 0) <= 0) return null;
+  return PAYMENT_METHODS.find((entry) => entry.id === invoice.method)?.label ?? invoice.method;
+};
+
+  const columns = [
+    {
+      // Issued and Last method are the first columns to go at narrower widths; the title
+      // keeps them as a sub-line rather than leaving a band of white space.
+      key: 'number', header: 'Invoice', priority: 1, card: 'title', width: 140,
+      render: (invoice, context) => {
+        const folded = [
+          context?.has('issued') ? null : formatDate(invoice.issued_on),
+          context?.has('method') ? null : methodLabel(invoice),
+        ].filter(Boolean).join(' · ');
+        return (
+          <>
+            <span className="mono">{invoice.number}</span>
+            {folded ? <span className="record-sub">{folded}</span> : null}
+          </>
+        );
+      },
+    },
+    { key: 'patient', header: 'Patient', priority: 1, card: 'sub', render: (invoice) => patientOf(invoice.patient_id)?.full_name ?? 'Patient' },
+    { key: 'issued', header: 'Issued', priority: 2, width: 120, render: (invoice) => formatDate(invoice.issued_on) },
+    {
+      key: 'method', header: 'Last method', priority: 3, width: 150,
+      render: (invoice) => {
+        if (Number(invoice.paid_paise || 0) <= 0) return null;
+        return methodLabel(invoice);
+      },
+    },
+    {
+      key: 'total', header: 'Total', priority: 1, numeric: true, width: 'var(--col-num)', card: 'trailing',
+      render: (invoice) => {
+        const balance = invoiceBalance(invoice);
+        return (
+          <>
+            <span className="mono">{formatMoney(invoice.total_paise)}</span>
+            {balance > 0 && invoice.status !== 'void' ? <span className="record-sub">{formatMoney(balance)} due</span> : null}
+          </>
+        );
+      },
+    },
+    {
+      key: 'status', header: 'Status', priority: 1, width: 'var(--col-status)',
+      render: (invoice) => {
+        const status = invoiceStatus(invoice);
+        return <Badge tone={status.tone}>{status.label}</Badge>;
+      },
+    },
+  ];
+
   return (
     <div className="page stack" style={{ gap: 16 }}>
       <div className="page-head">
@@ -104,14 +170,6 @@ export default function Billing() {
 
       {!todayReceipts.complete ? <p className="small muted" role="status">Payment history is incomplete for {todayReceipts.incompleteInvoices} invoice(s). Tracked receipts are partial, not total collections; reconcile older payments before relying on these figures.</p> : null}
 
-      <div className="row wrap page-titlebar" style={{ gap: 10 }}>
-        <div style={{ flex: 1, minWidth: 220 }}><SearchInput value={query} onChange={setQuery} placeholder="Search invoice number or patient" /></div>
-        <Select value={method} onChange={(e) => setMethod(e.target.value)} style={{ maxWidth: 170 }} aria-label="Last recorded payment method">
-          <option value="all">All last methods</option>
-          {PAYMENT_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-        </Select>
-      </div>
-
       <Tabs
         ariaLabel="Invoice status"
         value={tab} onChange={setTab}
@@ -128,39 +186,39 @@ export default function Billing() {
         <CardHead title={`${rows.length} invoice${rows.length === 1 ? '' : 's'}`} sub={`${formatMoney(sumBy(rows.filter((i) => i.status !== 'void'), (i) => i.total_paise))} billed · ${formatMoney(sumBy(rows.filter((i) => i.status !== 'void'), (i) => i.paid_paise))} paid against these invoices`} icon={CreditCard}
           action={<Badge tone="brand">{formatMoney(rows.filter((i) => i.status !== 'void').reduce((s, i) => s + invoiceBalance(i), 0), { compact: true })} due</Badge>} />
         <div className="card-body" style={{ paddingTop: 8 }}>
-          {rows.length ? rows.slice(0, shown).map((inv) => {
-            const patient = patientOf(inv.patient_id);
-            const meta = invoiceStatus(inv);
-            return (
-              <div key={inv.id} className="list-item invoice-row" style={{ cursor: 'default' }}>
-                <button className="invoice-main" onClick={() => navigate(`/invoice/${inv.id}`)}>
-                  <Avatar name={patient?.full_name ?? 'Patient'} size="sm" />
-                  <span className="li-main">
-                    <span className="li-title mono">{inv.number}</span>
-                    <span className="li-sub">{patient?.full_name ?? 'Patient'} · {formatDate(inv.issued_on)} · {Number(inv.paid_paise || 0) > 0 ? `Last method: ${PAYMENT_METHODS.find((m) => m.id === inv.method)?.label ?? inv.method}` : 'No payment recorded'}</span>
-                  </span>
-                </button>
-                <span className="invoice-meta">
-                  <span className="strong mono small">{formatMoney(inv.total_paise)}</span>
-                  <Badge tone={meta.tone}>{meta.label}</Badge>
-                  <button className="icon-btn plain sm invoice-open" aria-label="Open invoice" onClick={() => navigate(`/invoice/${inv.id}`)}><ChevronRight size={15} /></button>
-                </span>
-                <div className="invoice-actions no-print">
-                  {inv.status !== 'void' ? <Button size="sm" variant="ghost" onClick={() => editInvoice(inv.id)}>Edit</Button> : null}
-                  {inv.status !== 'void' && invoiceBalance(inv) > 0 ? <Button size="sm" variant="subtle" icon={HandCoins} onClick={() => setPayFor(inv)}>Collect</Button> : null}
-                </div>
-              </div>
-            );
-          }) : (
-            <EmptyState icon={FileText} title="No invoices here" description="Raise an invoice from a consultation or directly from this screen."
-              action={<Button size="sm" variant="primary" icon={Plus} onClick={() => newInvoice()}>New invoice</Button>} />
-          )}
-          {rows.length > shown ? (
-            <div className="list-more">
-              <Button variant="subtle" onClick={() => setShown((n) => n + pageSize())}>Show {Math.min(pageSize(), rows.length - shown)} more</Button>
-              <span className="tiny faint">{rows.length - shown} left of {rows.length}</span>
-            </div>
-          ) : null}
+          <RecordList
+            label="Invoices"
+            columns={columns}
+            rows={sorted}
+            rowKey={(invoice) => invoice.id}
+            rowLabel={(invoice) => {
+              const patient = patientOf(invoice.patient_id);
+              const status = invoiceStatus(invoice);
+              const balance = invoiceBalance(invoice);
+              return `Invoice ${invoice.number}, ${patient?.full_name ?? 'patient'}, ${formatMoney(invoice.total_paise)}${balance > 0 && invoice.status !== 'void' ? `, ${formatMoney(balance)} due` : ''}, ${status.label}`;
+            }}
+            href={(invoice) => `/invoice/${invoice.id}`}
+            sort={{ value: sort, onChange: setSort, options: SORT_OPTIONS }}
+            toolbar={(
+              <>
+                <SearchInput value={query} onChange={setQuery} placeholder="Search invoice number or patient" />
+                <Select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Last recorded payment method">
+                  <option value="all">All last methods</option>
+                  {PAYMENT_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </Select>
+              </>
+            )}
+            actions={(invoice) => [
+              invoice.status !== 'void' && invoiceBalance(invoice) > 0
+                ? <Button key="collect" size="sm" variant="subtle" icon={HandCoins} onClick={() => setPayFor(invoice)}>Collect</Button>
+                : null,
+              invoice.status !== 'void'
+                ? <Button key="edit" size="sm" variant="ghost" onClick={() => editInvoice(invoice.id)}>Edit</Button>
+                : null,
+            ].filter(Boolean)}
+            empty={<EmptyState icon={FileText} title="No invoices here" description="Raise an invoice from a consultation or directly from this screen."
+              action={<Button size="sm" variant="primary" icon={Plus} onClick={() => newInvoice()}>New invoice</Button>} />}
+          />
         </div>
       </Card>
 

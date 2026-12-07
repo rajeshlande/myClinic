@@ -273,7 +273,8 @@ Estimated effort assumes no new features.
 | --- | --- |
 | 0 · Foundations | **done** — `src/lib/list-view.mjs`, `src/lib/use-media-query.js`, `src/components/lists/RecordList.jsx`, `.record-*` tokens and CSS, gallery at `#/app/lists-preview`, `tests/record-list.test.mjs` (9 tests) |
 | 1 · Tables | **done** — Queue (token table), Day close (Money in, with a total row), Reports (doctor performance, payments by date) on `RecordList`; `RowMenu` for the rest of a row's actions; `scripts/qa/ui-list.mjs` added as the gate |
-| 2–5 | not started |
+| 2 · The paged row lists | **done** — Patients (Patient · ID · Flags · Age/sex · Phone · Last seen · Visits · Dues · Book) and Billing (Invoice · Patient · Issued · Last method · Total · Status) on `RecordList`, both with the shared sort vocabulary and the one page size; the depth budget is now measured from the list's own width (§13.1) |
+| 3–5 | not started |
 
 Day close's second list (the billing-checks rows) is a secondary panel with its own
 two call-to-action buttons, so it moves in Phase 4 with the other panels rather than
@@ -298,9 +299,9 @@ secondary lists are just a density mode.
 | Check | What it proves |
 | --- | --- |
 | existing `scripts/qa/ui-consistency.mjs` | extended with `.record-row/.record-cell/.record-label`: one measurement per class across 17 screens |
-| `scripts/qa/ui-list.mjs` (**added in Phase 1**) | at 1440 / 1180 / 880 / 768 / 390 on ten screens: no horizontal page scroll · every row exactly one primary link · numeric cells `text-align: right` + tabular · action targets ≥ 44px on coarse pointers · row-height variance ≤ 1px within a list · every visible value on a card has its label. Known exceptions live in the script's `PENDING` list, and an exception that stops happening fails the gate, so it cannot outlive its reason |
+| `scripts/qa/ui-list.mjs` (**added in Phase 1**) | at 1440 / 1180 / 880 / 768 / 390 on ten screens: no horizontal page scroll · **no table scrolls inside its own card** (added in Phase 2) · every row exactly one primary link · numeric cells `text-align: right` + tabular · action targets ≥ 44px on coarse pointers · row-height variance ≤ 1px within a list · every visible value on a card has its label. Known exceptions live in the script's `PENDING` list, and an exception that stops happening fails the gate, so it cannot outlive its reason |
 | existing `ui-pilot-parity.mjs` | classic vs `?ui=boardui` still identical on crash/axe/clipping/disabled/focus/RTL/console |
-| `npm run verify` | 880 tests, 31 checks — including `tests/record-list.test.mjs`: one page size, sort vocabulary and stability, footer arithmetic, one link per row, priority columns, labelled card values, empty and busy |
+| `npm run verify` | 888 tests, 31 checks — including `tests/record-list.test.mjs`: one page size, sort vocabulary and stability, footer arithmetic, one link per row, priority columns, labelled card values, empty and busy |
 | print QA (`document-redesign.mjs`) | the three print-only tables are untouched; 9 PDFs, same page counts |
 
 ---
@@ -353,3 +354,30 @@ gallery existed (Phase 0).
 - **Page size is state, not markup.** Server rendering cannot know a coarse pointer, so the
   first paint uses 20 rows and a 10-row device trims after hydration. The footer label is
   computed from what is actually shown, never from the page size.
+
+### 13.1 What Phase 2 learned about widths
+
+- **A viewport breakpoint cannot budget a table's columns.** At a 1180px window the
+  Patients card measured **805px**, not the ~860px the media query assumed, and the Queue
+  card the same — so a priority-2 column set chosen "for 1180px" overflowed its own card
+  by 99px and 203px respectively while fitting exactly at 880px. `RecordList` now measures
+  *itself* (`useElementWidth`, a `ResizeObserver`) and picks the shell and the depth from
+  that number: cards under 600px, depth 1 under 960px, depth 2 under 1060px, depth 3 above.
+  Server rendering and browsers without `ResizeObserver` keep the old viewport guess so the
+  first frame matches the settled one.
+- **The title column must not be the only flexible one.** With `width: 100%` on the title
+  cell the table's slack all landed in that one column: at 1180px the patient name had
+  260px of white space to its right while three useful columns had been dropped. The cell
+  is now `width: auto`, so slack spreads across columns, and a title can carry a
+  **sub-line with what its dropped column said** — the patient's phone when the Phone
+  column is gone, the invoice's date and method when Issued and Last method are gone. A
+  cell asks `context.has(key)` whether a column survived the budget.
+- **Cards show every priority.** A card has no columns to run out of room for, so the card
+  shell is deliberately the information-complete one (depth 3) while the table is what
+  sheds detail. Before this, the 390px patient card was missing age, phone and last seen.
+- **`max-width: 100%` on a nowrap sub-line is what makes a column shrinkable.** A
+  `max-width: 32ch` block inside a cell contributes 32ch to that column's *minimum* width,
+  which is how a six-column table ended up 460px wider than the card it was in.
+- **A forced shell in the gallery needs a width limit too.** The gallery's "table, all
+  three priorities" example is a reference shape, not a responsive one; below 880px it now
+  says so in words instead of demonstrating a table that scrolls under its card edge.

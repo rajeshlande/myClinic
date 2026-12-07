@@ -4,9 +4,11 @@ Every view in the app that renders a collection of records, so that "the same li
 the same" can be checked instead of assumed. Compiled from the source on 2026-12-02
 (HEAD `9635749`); line numbers are where the list is rendered.
 
-**Status:** the redesign in `LIST-VIEWS-REDESIGN-PLAN.md` is converting these; Phase 0
-(shake-out) and Phase 1 (tables: Queue, Day close · Money in, Reports ×2) are done. The
-line numbers below describe the pre-redesign source; they move as each phase lands.
+**Status:** the redesign in `LIST-VIEWS-REDESIGN-PLAN.md` is converting these. Phase 0
+(shake-out), Phase 1 (tables: Queue, Day close · Money in, Reports ×2) and Phase 2 (the
+paged row lists: Patients, Billing) are done — those screens now render `RecordList`, so
+their line numbers and their hand-rolled row markup below are historical. The table records
+what the pre-redesign source did, which is what Phase 5 retires.
 
 **20 screens carry record lists.** Twelve are primary — the screen exists to show that
 list. Eight more hold a list inside a card, tab or panel. Four forms hold editable

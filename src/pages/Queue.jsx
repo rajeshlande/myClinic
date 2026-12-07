@@ -202,7 +202,7 @@ export default function Queue() {
       },
     },
     {
-      key: 'visit', header: 'Visit', priority: 2,
+      key: 'visit', header: 'Visit', priority: 3, width: 190,
       render: (appt) => (
         <>
           <span>{appt.kind}</span>
@@ -212,7 +212,7 @@ export default function Queue() {
     },
     { key: 'scheduled', header: 'Scheduled', priority: 2, width: 112, render: (appt) => <span className="mono">{formatTime(appt.scheduled_at)}</span> },
     {
-      key: 'waiting', header: 'Waiting', priority: 1, numeric: true, width: 96,
+      key: 'waiting', header: 'Waiting', priority: 1, numeric: true, width: 84,
       render: (appt) => {
         if (!['checked-in', 'in-consult'].includes(appt.status)) return null;
         const wait = humanWait(waitedMinutes(appt));
@@ -220,7 +220,7 @@ export default function Queue() {
       },
     },
     {
-      key: 'status', header: 'Status', priority: 1, width: 176,
+      key: 'status', header: 'Status', priority: 1, width: 148,
       render: (appt) => <span className="row wrap" style={{ gap: 4 }}><AttendanceBadge appt={appt} /><PriorityBadge appt={appt} /></span>,
     },
   ];

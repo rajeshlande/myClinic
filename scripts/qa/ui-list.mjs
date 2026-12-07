@@ -3,7 +3,8 @@
 // Does every list obey the same rules at every width? The design record is
 // docs/LIST-VIEWS-REDESIGN-PLAN.md §10; this is the sentence that cannot drift:
 //
-//   1. the page never scrolls sideways;
+//   1. the page never scrolls sideways, and a table that does not fit its own card is
+//      a sideways scroll at one remove;
 //   2. a row is one navigation target, never a grid of links;
 //   3. numbers are right-aligned and tabular;
 //   4. rows in one list are the same height;
@@ -66,6 +67,15 @@ const inspect = () => {
     // Chrome's `tbody tr` descendant selector also matches the head row, so body rows
     // are taken from the table's own sections.
     const bodyRows = (table) => [...table.tBodies].flatMap((body) => [...body.rows]);
+
+    // 1b. a table fits the card it is drawn in. RecordList budgets its columns by the
+    // list's own measured width; if a budget is wrong the name column collapses or the
+    // table slides under the card's edge, and both are visible failures, not opinions.
+    for (const table of list.querySelectorAll('.record-table')) {
+      const wrap = table.parentElement;
+      const over = wrap.scrollWidth - wrap.clientWidth;
+      if (over > 1) add('table scrolls inside its card', `${label} — ${over}px`);
+    }
 
     // 2. one navigation target per row
     const rows = [

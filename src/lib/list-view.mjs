@@ -25,6 +25,9 @@ export const SORT_OPTIONS = Object.freeze([
   { value: 'name', label: 'Name A–Z' },
   { value: 'amount', label: 'Largest amount first' },
   { value: 'due', label: 'Due soonest' },
+  // Not a fifth wording: the two lists that carry a visit count (Patients now,
+  // Consultations in Phase 3) need to be able to say so in the same vocabulary.
+  { value: 'visits', label: 'Most visits first' },
 ]);
 
 /**
