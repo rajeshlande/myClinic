@@ -3,6 +3,34 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.45.0] — 2026-12-02 · schema 22
+
+**One row anatomy across the app.** Every list that shows records — patients, billing,
+consultations, the appointment list, follow-ups, the token queue, day close, reports, the
+patient chart, invitations and staff assignments — now renders the same shared list, so a
+row has one left edge, one right edge, one badge column and exactly one inline action plus
+a `⋯` menu for the rest.
+
+- Columns are priority-ordered and the list drops them by its own measured width, folding
+  what it drops into the row's second line instead of leaving a gap: a phone gets the
+  patient, the date and the reason for the visit, a 1440px monitor gets all eight columns.
+- Secondary lists inside a card are capped and say how many more there are ("5 of 12",
+  "Show N more"); the panels that used to render every record they had — dashboard recalls,
+  the patient chart's prescriptions and invoices, pending invitations, staff assignments,
+  the day-close billing checks — can no longer grow the page without limit.
+- A row's next step is inline; everything else is behind `⋯`, and an action that cannot run
+  is shown disabled with its reason in view, not hidden behind a tooltip. A suppressed
+  reminder now carries a state badge that says why (`Opted out`, `No mobile`,
+  `Booking found`, `Reminded recently`).
+- "Most recent first" now sorts newest first on patients, billing and consultations (it had
+  been sorting oldest first, because ISO dates are strings).
+- Five workspace screens no longer crash on save (`Button is not defined`), and the `⋯` menu
+  no longer draws underneath the rows below it.
+- The old per-screen row CSS is gone, and `tests/list-anatomy.test.mjs` fails if a screen
+  builds a row or a table by hand again.
+- Print and PDF output is unchanged: documents keep their own tables.
+- No new migration; `SCHEMA_VERSION` stays 22.
+
 ## [1.44.1] — 2026-12-02 · schema 21
 
 - Refresh the appointment day board and list from the supplied layout: responsive

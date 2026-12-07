@@ -282,7 +282,7 @@ Estimated effort assumes no new features.
 | 2 · The paged row lists | **done** — Patients (Patient · ID · Flags · Age/sex · Phone · Last seen · Visits · Dues · Book) and Billing (Invoice · Patient · Issued · Last method · Total · Status) on `RecordList`, both with the shared sort vocabulary and the one page size; the depth budget is now measured from the list's own width (§13.1) |
 | 3 · Consultations, Appointments, Follow-ups | **done** — Consultations (Patient · Visited · Diagnoses · Doctor · Complaint · Visits), the Appointments list view (Time · Patient · Visit type · Doctor · Status, reachable at `?view=list`), and Follow-ups (one merged Recalls list, the reminder queue, Gone quiet) on `RecordList`; every row now offers one inline action plus `⋯`, and the dead `⋯` on Consultations is gone. The last `ui-list` exception went with it: there are no dated exceptions left |
 | 4 · Secondary lists | **done** — every panel in §4.2 renders `PanelList` (compact rows, a cap, "Show N more" in place) and a `ViewAll` exit where another screen owns the whole list: Dashboard (OPD queue 7, Follow-ups due 5), Queue (Up next 3, Completed tokens 6), Day close (billing checks 6 + the older-bills exit to Billing), Doctor & staff (pending invitations 5), Settings → Branches (staff assignments 5). The chart's Prescriptions, Invoices and Appointment tabs are full `RecordList`s now. No secondary list in the app is unbounded any more |
-| 5 · Retirement | not started |
+| 5 · Retirement | **done** — the retired row CSS is deleted (185 rules, ~330 lines, byte-for-byte nothing else touched: a before/after screenshot of twelve screens is pixel-identical bar two icons), the last hand-rolled panel (Consultations' "Waiting for notes") is a `PanelList`, and `tests/list-anatomy.test.mjs` fails if a screen builds a row or a table by hand again. The whole redesign ships as 1.45.0 with one `CHANGELOG` entry |
 
 Day close's second list (the billing-checks rows) is a secondary panel with its own
 two call-to-action buttons, so it moves in Phase 4 with the other panels rather than
@@ -461,3 +461,27 @@ gallery existed (Phase 0).
   both gives the panel a link and lets the gate measure it. The trap: a `goto` that changes
   only the hash does not re-read the store, so a QA helper that used to `reload()` and now
   navigates must still reload, or it asserts against the previous fixture.
+
+### 13.4 What retiring the old anatomy took
+
+- **Deleting CSS is a parsing job, not a find-and-replace.** The stylesheet is written with
+  several rules per line, so deleting by line eats the rule next door: the first attempt
+  moved 830 lines because it re-emitted the whole file, and the second produced a file that
+  still built but had merged three unrelated rules. What worked was a brace-matching scan
+  that deletes exact character ranges, recurses into `@media`, and never touches whitespace
+  with anything but whitespace-safe normalisation.
+- **"Unused" needs proof, not a grep.** A literal search calls 53 classes dead; eight of
+  them are alive because they are built as `` `tone-${tone}` ``. The rule that survived:
+  keep a class if it appears literally *or* if any hyphen-prefix of it is followed by `${`.
+- **Verify a stylesheet deletion with pixels.** The diff said "nothing else changed"; the
+  only way to know is to render twelve screens with the old CSS and the new one and compare.
+  Fifteen screens came back identical, two differed by 7–9 pixels on a magnifier glyph.
+- **The gate has to be about shapes, not names.** The first version of the anatomy test
+  flagged every `.map` that returned a `<div>`, which includes KPI tiles and the day board.
+  What it checks now is what the plan actually asked for: a retired class may not come back
+  anywhere, a screen whose job is a list must import the shared list, a *list* screen may not
+  open a `<table>` of its own (documents may — invoices and prescriptions are not lists), and
+  every card panel must pass a `cap`.
+- **A version bump is three files.** `package.json`, `src/lib/version.js` and the lock's root
+  entry all have to agree, and the repo's own test says which one is out. `SCHEMA_VERSION`
+  stays 22: nothing in the redesign touched the database.

@@ -1,18 +1,19 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Activity, Check as CheckIcon, Plus, Stethoscope, Printer, FileText, Clock as ClockIcon, Clock, History, Receipt } from 'lucide-react';
+import { Activity, Check as CheckIcon, Plus, Stethoscope, Printer, FileText, Clock as ClockIcon, Clock, History, Receipt, UserRound } from 'lucide-react';
 import { canAutoPriceConsultation, consultationDateRange, linkedConsultationInvoices } from '../lib/consultation-screen.mjs';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { useToast, Avatar, Badge, Card, CardHead, EmptyState, SearchInput, Segmented, Kpi } from '../components/ui.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
 import { RecordList } from '../components/lists/RecordList.jsx';
+import { PanelList } from '../components/lists/PanelList.jsx';
 import { RowMenu } from '../components/lists/RowMenu.jsx';
 import { SORT_OPTIONS, sortRows } from '../lib/list-view.mjs';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import {
-  appointmentsForDate, currentMonth, feeForVisit, formatDate, invoiceNumber, monthLabel, today, patientVisits, followUpDue,
+  appointmentsForDate, currentMonth, feeForVisit, formatDate, formatTime, invoiceNumber, monthLabel, today, patientVisits, followUpDue,
 } from '../lib/logic.mjs';
 
 const VISIT_COUNT_LABEL = (n) => n === 1 ? '1 visit' : `${n} visits`;
@@ -113,6 +114,26 @@ export default function Consultations() {
 
   const rangeLabel = (r) => r === 'month' ? monthLabel(currentMonth()) : r === 'today' ? 'Today' : 'Last 7 days';
 
+  const awaitingColumns = [
+    {
+      key: 'patient', header: 'Patient', priority: 1, card: 'title',
+      render: (appt) => {
+        const patient = patientOf(appt.patient_id);
+        const visits = patient ? patientVisits(store.consultations, patient.id).length : 0;
+        return (
+          <>
+            <span>{patient?.full_name ?? 'Patient'}</span>
+            <span className="record-sub">{[formatTime(appt.scheduled_at), appt.kind, appt.reason || 'no reason noted', VISIT_COUNT_LABEL(visits)].filter(Boolean).join(' · ')}</span>
+          </>
+        );
+      },
+    },
+    {
+      key: 'state', header: 'State', priority: 1, width: 116,
+      render: (appt) => <Badge tone={appt.status === 'in-consult' ? 'brand' : 'info'}>{appt.status === 'in-consult' ? 'In consult' : 'Checked in'}</Badge>,
+    },
+  ];
+
   const columns = [
     {
       // Date and doctor are the first things that stop fitting; the title keeps them
@@ -199,28 +220,28 @@ export default function Consultations() {
         <Card>
           <CardHead title="Waiting for notes" sub="Checked in but consultation not saved" icon={Activity}
             action={<Badge tone="warn">{awaiting.length}</Badge>} />
-          <div className="card-body waiting-queue" style={{ paddingTop: 10 }}>
-            {awaiting.map((appt) => {
-              const patient = patientOf(appt.patient_id);
-              const visits = patient ? patientVisits(store.consultations, patient.id).length : 0;
-              const ongoing = appt.status === 'in-consult';
-              return (
-                <div key={appt.id} className="appt live row wrap" style={{ gap: 10, alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-                  <div className="when">{appt.scheduled_at}</div>
-                  <Avatar name={patient?.full_name} size="sm" />
-                  <div className="who" style={{ minWidth: 0, flex: 1 }}>
-                    <b>{patient?.full_name ?? 'Patient'}</b>
-                    <span className="tiny muted">{appt.kind} · {appt.reason || 'no reason noted'} · {VISIT_COUNT_LABEL(visits)}</span>
-                  </div>
-                  <Badge tone={ongoing ? 'brand' : 'info'}>
-                    {ongoing ? 'In consult' : 'Checked in'}
-                  </Badge>
-                  <Button size="sm" variant="primary" icon={Stethoscope} onClick={() => openForm(patient, appt)} type="button">
-                    Write notes
-                  </Button>
-                </div>
-              );
-            })}
+          <div className="card-body" style={{ paddingTop: 6 }}>
+            {/* A list like any other: capped, and the row is the record. */}
+            <PanelList
+              label="Waiting for notes"
+              columns={awaitingColumns}
+              rows={awaiting}
+              cap={5}
+              rowKey={(appt) => appt.id}
+              rowLabel={(appt) => `Write notes for ${patientOf(appt.patient_id)?.full_name ?? 'patient'}`}
+              href={(appt) => (patientOf(appt.patient_id) ? `/app/patients/${appt.patient_id}` : null)}
+              actions={(appt) => [
+                <Button key="notes" size="sm" variant="primary" icon={Stethoscope} onClick={() => openForm(patientOf(appt.patient_id), appt)} type="button">Write notes</Button>,
+                <RowMenu
+                  key="more"
+                  label={`More actions for ${patientOf(appt.patient_id)?.full_name ?? 'this visit'}`}
+                  items={[
+                    { key: 'chart', label: 'Open patient chart', icon: UserRound, onSelect: () => navigate(`/app/patients/${appt.patient_id}`) },
+                    { key: 'history', label: 'Previous notes', icon: FileText, onSelect: () => navigate(`/app/patients/${appt.patient_id}?tab=visits`) },
+                  ]}
+                />,
+              ]}
+            />
           </div>
         </Card>
       ) : null}

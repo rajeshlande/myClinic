@@ -7,9 +7,9 @@ the same" can be checked instead of assumed. Compiled from the source on 2026-12
 **Status:** the redesign in `LIST-VIEWS-REDESIGN-PLAN.md` is converting these. Phase 0
 (shake-out), Phase 1 (tables: Queue, Day close · Money in, Reports ×2), Phase 2 (the paged
 row lists: Patients, Billing), Phase 3 (Consultations, the Appointments list view, and
-all three Follow-ups lists) and Phase 4 (every secondary panel — Dashboard, Queue, Day
-close's billing checks, the patient chart's tabs, pending invitations, staff assignments)
-are done — those screens now render `RecordList`, so their line
+all three Follow-ups lists), Phase 4 (every secondary panel — Dashboard, Queue, Day close's
+billing checks, the patient chart's tabs, pending invitations, staff assignments) and Phase 5
+(the old row CSS deleted and a test that fails if a screen hand-builds rows again) are done — those screens now render `RecordList`, so their line
 numbers and their hand-rolled row markup below are historical. The table records what the
 pre-redesign source did, which is what Phase 5 retires.
 
