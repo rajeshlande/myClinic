@@ -33,7 +33,10 @@ const row=p=>p.locator('[aria-label="Consultations"] tbody tr');
 // Open a row's ⋯ and activate one item. The panel closes on scroll (so it never drifts
 // away from its row), and Playwright scrolls to reach elements below the fold — so the
 // trigger is clicked until `aria-expanded` is true, then the item is activated directly.
-async function openMenu(p,rowLoc){const trigger=rowLoc.locator('.record-menu button').first();for(let i=0;i<6;i++){await trigger.scrollIntoViewIfNeeded();await p.waitForTimeout(150);await trigger.click();if(await trigger.getAttribute('aria-expanded')==='true')return;}throw Error('row menu did not open');}
+// The panel is portalled to <body> and closes on scroll, so Playwright's own click-scroll
+// can open it and shut it again in the same breath. Open it, then check the panel is still
+// there a moment later before trusting it.
+async function openMenu(p,rowLoc){const trigger=rowLoc.locator('.record-menu button').first();for(let i=0;i<8;i++){await trigger.scrollIntoViewIfNeeded();await p.waitForTimeout(200);await trigger.click();await p.waitForTimeout(200);if(await trigger.getAttribute('aria-expanded')==='true'&&await p.locator('.record-menu-panel').count())return;await p.keyboard.press('Escape').catch(()=>{});}throw Error('row menu did not open');}
 async function pick(p,rowLoc,label){await openMenu(p,rowLoc);await p.getByRole('menuitem',{name:label,exact:true}).evaluate((el)=>el.click());}
 {
   const {context,page,errors}=await open(fixture());

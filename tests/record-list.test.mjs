@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { createServer } from 'vite';
+import { readFileSync } from 'node:fs';
 
 // Load JSX the same way as the application, without adding a browser test dependency.
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
@@ -215,4 +216,21 @@ test('an action that cannot run is shown disabled, with its reason', () => {
     items: [{ key: 'remind', label: 'Remind', disabled: true, hint: 'Patient opted out of messages' }],
   }));
   assert.match(html, /aria-haspopup="menu"/);
+});
+
+test('the open menu is portalled, so the next row cannot paint over it', () => {
+  // `.record-actions-inner` is `position: relative; z-index: 1` (it has to sit above the
+  // row's stretched link), which is a stacking context — so a panel rendered inside it
+  // was drawn under the buttons of every following row, and clicks landed on those
+  // buttons instead. The panel has to leave the row.
+  const source = readFileSync(new URL('../src/components/lists/RowMenu.jsx', import.meta.url), 'utf8');
+  assert.match(source, /import \{ createPortal \} from 'react-dom';/);
+  assert.match(source, /createPortal\(\s*<div[\s\S]*?document\.body,\s*\)/);
+});
+
+test('a disabled menu item prints its reason in the panel, not only in a title', () => {
+  const source = readFileSync(new URL('../src/components/lists/RowMenu.jsx', import.meta.url), 'utf8');
+  assert.match(source, /\{hint \? <span className="record-menu-hint" aria-hidden="true">\{hint\}<\/span> : null\}/);
+  assert.match(source, /title=\{hint \|\| undefined\}/, 'the hover tooltip stays');
+  assert.match(source, /className="record-menu-hint" aria-hidden="true"/, 'and it does not rename the item for assistive tech');
 });

@@ -185,6 +185,26 @@ export default function FollowUps() {
     [overdue, todayDue, upcoming],
   );
 
+  // Why a recall's Remind button is dead has to be readable on a phone, where a `title`
+  // is invisible. One verdict, computed once, drives both the State cell and the button:
+  // a short label for the cell, the full sentence for the disabled control.
+  const recallState = (consultation) => {
+    const patient = patientOf(consultation.patient_id);
+    const permission = canMessage(patient);
+    if (!permission.ok) {
+      const label = { 'opted-out': 'Opted out', 'no-mobile': 'No mobile', 'no-patient': 'No patient' }[permission.code] ?? 'Cannot remind';
+      return { label, tone: 'warn', reason: permission.reason };
+    }
+    if (store.appointments.some((a) => a.patient_id === consultation.patient_id && a.doctor_id === consultation.doctor_id && a.kind === 'Follow-up' && a.status === 'booked' && a.scheduled_on >= t)) {
+      return { label: 'Booking found', tone: 'warn', reason: 'Review the possible existing booking first' };
+    }
+    if (reminderSuppressed(log, `follow-up:${consultation.id}`, 'follow-up', t)) {
+      return { label: 'Reminded recently', tone: 'neutral', reason: 'Review the reminder log — one was sent or skipped recently' };
+    }
+    if (store.mode === 'live') return { label: 'Held', tone: 'neutral', reason: 'Reminder actions are disabled in live mode' };
+    return { label: 'Ready', tone: 'success', reason: undefined };
+  };
+
   const recallColumns = [
     {
       key: 'patient', header: 'Patient', priority: 1, card: 'title',
@@ -216,32 +236,36 @@ export default function FollowUps() {
         );
       },
     },
+    // Same vocabulary as the reminder queue next door (Ready / Review / Held), so the two
+    // lists do not describe the same reminder in two different ways.
+    {
+      key: 'state', header: 'Reminder', priority: 1, width: 128,
+      render: (consultation) => {
+        const state = recallState(consultation);
+        return <Badge tone={state.tone} title={state.reason}>{state.label}</Badge>;
+      },
+    },
     { key: 'kind', header: 'Kind', priority: 2, width: 150, render: (consultation) => (consultation.diagnoses ?? [])[0] ?? 'follow-up' },
     { key: 'doctor', header: 'Doctor', priority: 2, width: 160, render: (consultation) => doctorOf(consultation.doctor_id)?.full_name ?? null },
   ];
 
   const recallActions = (consultation) => {
     const patient = patientOf(consultation.patient_id);
-    const days = daysBetween(t, consultation.follow_up_on);
     const possibleBooking = store.appointments.some((a) => a.patient_id === consultation.patient_id && a.doctor_id === consultation.doctor_id && a.kind === 'Follow-up' && a.status === 'booked' && a.scheduled_on >= t);
-    const permission = canMessage(patient);
-    const suppressed = reminderSuppressed(log, `follow-up:${consultation.id}`, 'follow-up', t);
     const booking = () => {
       if (!patient || !doctorOf(consultation.doctor_id) || doctorOf(consultation.doctor_id)?.active === false) { toast.error('The patient or treating doctor is unavailable. Review this recall first.'); return; }
       if (possibleBooking && !window.confirm('A follow-up may already be booked with this doctor. Continue to book another?')) return;
       newAppointment({ patient_id: consultation.patient_id, doctor_id: consultation.doctor_id, scheduled_on: consultation.follow_up_on >= t ? consultation.follow_up_on : t, scheduled_at: '', kind: 'Follow-up' });
     };
-    const blocked = !permission.ok ? permission.reason
-      : possibleBooking ? 'Review the possible existing booking first'
-        : suppressed ? 'Review the reminder log — one was sent or skipped recently' : undefined;
+    const verdict = recallState(consultation);
     return [
-      <Button key="remind" size="sm" variant="subtle" icon={MessageSquare} disabled={Boolean(blocked) || store.mode === 'live'} title={blocked} onClick={() => setMessageFor({ consultation, patient })}>Remind</Button>,
+      <Button key="remind" size="sm" variant="subtle" icon={MessageSquare} disabled={Boolean(verdict.reason)} title={verdict.reason} onClick={() => setMessageFor({ consultation, patient })}>Remind</Button>,
       <RowMenu
         key="more"
         label={`More actions for ${patient?.full_name ?? 'this recall'}`}
         items={[
           { key: 'book', label: 'Book appointment', icon: CalendarPlus, onSelect: booking },
-          { key: 'call', label: patient?.phone ? `Call ${patient.phone}` : 'No phone on file', icon: Phone, disabled: !patient?.phone, hint: 'This patient has no phone number on file', onSelect: () => { window.location.href = `tel:${String(patient?.phone ?? '').replace(/\s/g, '')}`; } },
+          { key: 'call', label: patient?.phone ? `Call ${patient.phone}` : 'Call', icon: Phone, disabled: !patient?.phone, hint: 'No phone number on file — add one on the patient card', onSelect: () => { window.location.href = `tel:${String(patient?.phone ?? '').replace(/\s/g, '')}`; } },
           { key: 'done', label: 'Close follow-up', icon: Check, disabled: store.mode === 'live', hint: 'Server-confirmed logging is not available yet', onSelect: () => markDone(consultation) },
           { key: 'open', label: 'Open patient chart', icon: UserX, hidden: !patient, onSelect: () => navigate(`/app/patients/${patient.id}`) },
         ]}

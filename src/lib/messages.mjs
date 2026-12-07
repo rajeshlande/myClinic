@@ -37,14 +37,17 @@ function firstName(fullName) {
  * typed in before this existed was already being messaged by hand.
  */
 export function canMessage(patient) {
-  if (!patient) return { ok: false, reason: 'No patient on this visit.' };
+  // `reason` is the sentence a screen shows when it explains itself; `code` is the same
+  // verdict in one word, for the places where a whole sentence will not fit (a table cell
+  // that has to say why a row's button is dead without a mouse to hover it).
+  if (!patient) return { ok: false, code: 'no-patient', reason: 'No patient on this visit.' };
   if (patient.wa_opt_in === false) {
     const when = patient.wa_opt_out_at ? ` on ${formatDate(String(patient.wa_opt_out_at).slice(0, 10))}` : '';
-    return { ok: false, reason: `${firstName(patient.full_name)} opted out of WhatsApp${when}. Call instead.` };
+    return { ok: false, code: 'opted-out', reason: `${firstName(patient.full_name)} opted out of WhatsApp${when}. Call instead.` };
   }
   const digits = whatsappDigits(patient.phone);
-  if (!digits) return { ok: false, reason: 'No usable mobile number on this patient. Add one on the patient card.' };
-  return { ok: true, reason: '' };
+  if (!digits) return { ok: false, code: 'no-mobile', reason: 'No usable mobile number on this patient. Add one on the patient card.' };
+  return { ok: true, code: '', reason: '' };
 }
 
 /** Digits for wa.me: 10-digit Indian mobile → 91-prefixed; anything unusable → ''. */

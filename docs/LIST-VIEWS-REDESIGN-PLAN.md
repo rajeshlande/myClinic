@@ -57,7 +57,7 @@ reorder, restyle or re-invent them.
 | Fields | per column spec, fixed or `auto` | each with a header on desktop, each labelled on the card |
 | Numeric | fixed width per screen | `text-align: end`, `font-variant-numeric: tabular-nums`, right edge aligned across every row |
 | Status | `96px` fixed | one badge; equal-width column so badges form a vertical line — the single biggest visual improvement on Billing |
-| Actions | `auto`, `flex: none` | the record's next step inline + `⋯` for the rest (a card may show two; the queue row measured two labelled buttons at 283px of 1062px and gave up the second); a destructive action never sits inline; every target ≥ 32px desktop / 44px coarse pointer |
+| Actions | `auto`, `flex: none` | the record's next step inline + `⋯` for the rest (a card may show two; the queue row measured two labelled buttons at 283px of 1062px and gave up the second); a destructive action never sits inline; every target ≥ 32px desktop / 44px coarse pointer; **an action that cannot run is disabled and its reason is visible without a hover** — a Status badge in the row, and the sentence printed under the item in the menu |
 
 ### 3.2 Row anatomy, mobile card (≤ 879px)
 
@@ -409,6 +409,20 @@ gallery existed (Phase 0).
   opening an old appointment's edit link, and every invoice/patient/token workspace
   crashed at render with `ReferenceError: Button is not defined`. `tests/kit-scope.test.mjs`
   now reads the source and fails on the pattern, so the class of bug cannot come back.
+- **A reason only a mouse can find is not a reason.** A suppressed `Remind` was disabled with
+  the explanation in `title`, which a phone never shows. The Recalls list now carries a
+  `Reminder` state badge (`Ready`, `Opted out`, `No mobile`, `Booking found`,
+  `Reminded recently`, `Held`) computed by the same function that disables the button,
+  `canMessage` returns a one-word `code` beside its sentence, and a disabled menu item
+  prints its reason under its label. The label still reads "Open WhatsApp" — the reason
+  sits in an `aria-hidden` span with the sentence in `title`, because a descendant's text
+  becomes part of the button's accessible name and `aria-describedby` does not remove it.
+- **A portal, not a z-index, escapes a stacking context.** `RowMenu` lived inside
+  `.record-actions-inner` (`position: relative; z-index: 1` — needed to stay above the
+  row's stretched link), which is a stacking context, so every *following* row's identical
+  `z-index: 1` painted over the open panel: the menu appeared behind the next rows' buttons
+  and clicks landed on those buttons. `createPortal(panel, document.body)` fixes it, and
+  `tests/record-list.test.mjs` fails if the panel goes back inside the row.
 - **The screen-level QA scripts are part of the redesign.** They located rows by the old
   classes (`.consult-list .list-item`, `.appt-list-row`, `.reminder-row`, `.patient-row`,
   `.invoice-row`), which Phases 1–2 had already deleted, and three of them imported

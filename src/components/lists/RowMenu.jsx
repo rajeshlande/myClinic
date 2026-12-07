@@ -8,10 +8,18 @@
  *   table row lives inside `.record-table-wrap { overflow-x: auto }` — which computes
  *   the other axis to `auto` too, so an absolutely positioned panel would be clipped by
  *   a 56px-tall row;
+ * - the panel is portalled to `document.body`. It sits inside `.record-actions-inner`,
+ *   which is `position: relative; z-index: 1` so the row's buttons stay above the
+ *   stretched row link — and that makes a stacking context, so the next row's identical
+ *   `z-index: 1` painted over the open panel. A portal takes the panel out of every row's
+ *   stacking context, so `z-index: 60` means what it says;
  * - Escape closes and returns focus to the trigger; Arrow keys move between items; a
- *   click anywhere else closes; scrolling closes rather than leaving a panel behind.
+ *   click anywhere else closes; scrolling closes rather than leaving a panel behind;
+ * - a disabled item keeps its place and prints its reason underneath, because a `title`
+ *   is not available to a touch screen.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { MoreHorizontal } from 'lucide-react';
 
 const PANEL_WIDTH = 208;
@@ -84,7 +92,7 @@ export function RowMenu({ label = 'More actions', items = [], className = '' }) 
       >
         <MoreHorizontal size={17} />
       </button>
-      {open ? (
+      {open ? createPortal(
         <div
           ref={panelRef}
           role="menu"
@@ -94,6 +102,7 @@ export function RowMenu({ label = 'More actions', items = [], className = '' }) 
         >
           {visible.map((item) => {
             const Icon = item.icon;
+            const hint = item.disabled ? item.hint : '';
             return (
               <button
                 key={item.key ?? item.label}
@@ -101,15 +110,23 @@ export function RowMenu({ label = 'More actions', items = [], className = '' }) 
                 role="menuitem"
                 className={`record-menu-item${item.danger ? ' danger' : ''}`}
                 disabled={item.disabled}
-                title={item.disabled ? item.hint : undefined}
+                title={hint || undefined}
                 onClick={() => { setOpen(false); triggerRef.current?.focus(); item.onSelect?.(); }}
               >
                 {Icon ? <Icon size={15} aria-hidden="true" /> : null}
-                <span>{item.label}</span>
+                <span className="record-menu-text">
+                  <span>{item.label}</span>
+                  {/* The reason a disabled item cannot run, printed in the panel because a
+                      `title` is not available to a phone. It is aria-hidden so the item is
+                      still announced as "Open WhatsApp" (unavailable), with the reason as
+                      its description from the title, rather than renamed by it. */}
+                  {hint ? <span className="record-menu-hint" aria-hidden="true">{hint}</span> : null}
+                </span>
               </button>
             );
           })}
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </span>
   );

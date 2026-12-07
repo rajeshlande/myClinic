@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { reminderDrafts, reminderKey } from '../src/lib/daybook.mjs';
+import * as messages from '../src/lib/messages.mjs';
 const now = new Date('2027-01-10T12:00:00');
 const day='2027-01-10', patient={id:'p',full_name:'Fictional Person',phone:'9876501234'}, doctor={id:'d',full_name:'Doctor Example'};
 const visit={id:'v',patient_id:'p',doctor_id:'d',visited_on:'2027-01-01',follow_up_on:day,follow_up_done:false};
@@ -44,4 +45,29 @@ test('follow-up reminder writes fail closed in live mode pending server-confirme
   const page=readFileSync(new URL('../src/pages/FollowUps.jsx',import.meta.url),'utf8');
   assert.match(page,/storeRef\.current\.mode === 'live'/);
   assert.match(page,/Server-confirmed reminder logging and cross-device deduplication are not yet available/);
+});
+test('a recall whose Remind is dead says why in the row, not only in a tooltip',()=>{
+  const page=readFileSync(new URL('../src/pages/FollowUps.jsx',import.meta.url),'utf8');
+  const menu=readFileSync(new URL('../src/components/lists/RowMenu.jsx',import.meta.url),'utf8');
+  // One verdict, computed once: the State cell and the disabled button share it, so the
+  // cell can never disagree with the control.
+  assert.match(page,/const recallState = \(consultation\) => \{/);
+  assert.match(page,/const verdict = recallState\(consultation\);/);
+  assert.match(page,/disabled=\{Boolean\(verdict\.reason\)\}/);
+  assert.match(page,/key: 'state', header: 'Reminder', priority: 1/);
+  for (const label of ['Opted out','No mobile','Booking found','Reminded recently','Held','Ready']) {
+    assert.match(page,new RegExp(`'${label}'`),`the State cell can say ${label}`);
+  }
+  // A phone has no hover: a disabled menu item prints its reason underneath.
+  assert.match(menu,/\{hint \? <span className="record-menu-hint" aria-hidden="true">\{hint\}<\/span> : null\}/);
+  assert.match(menu,/aria-hidden="true">\{hint\}/,'the reason is printed, but it does not rename the item');
+});
+
+test('canMessage gives a one-word verdict for screens that cannot fit the sentence',()=>{
+  const { canMessage } = messages;
+  assert.equal(canMessage({ ...patient, wa_opt_in: false }).code, 'opted-out');
+  assert.equal(canMessage({ ...patient, phone: '' }).code, 'no-mobile');
+  assert.equal(canMessage(null).code, 'no-patient');
+  assert.equal(canMessage(patient).code, '');
+  assert.equal(canMessage(patient).ok, true);
 });
