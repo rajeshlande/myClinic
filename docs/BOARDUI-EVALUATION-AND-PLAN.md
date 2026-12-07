@@ -22,6 +22,7 @@ The one section to read first. Sections 9 to 14 are the dated record; this is th
 | Phase 4 (charts, Pro) | **closed, not deferred** — Pro never purchased |
 | Print path | untouched, re-verified: 9 documents, and identical output with the flag on |
 | Checks | `npm run verify` 867/867 tests, 29/29 contributing; parity checker green on 17 routes |
+| Accessibility | axe clean on 17 routes; accessibility tree compared in both modes (§15): 0 unnamed controls, option strings identical, one deliberate change — a select is announced as a button with its value fused into the name, not as a combo box. Reading order still unrun (no NVDA/VoiceOver here). |
 | Not verified | screen reader reading order (no NVDA/VoiceOver here). RTL is not supported by this app at all, in either mode. |
 
 How to see it: run a build and preview, then open `#/app/queue` and
@@ -32,9 +33,10 @@ How to check an increment:
 `MYCLINIC_PLAYWRIGHT=./shim.mjs MYCLINIC_QA_URL=http://localhost:5199 node scripts/qa/ui-pilot-parity.mjs`
 
 What would have to be true before this is called ready for real clinics: a screen-reader
-pass, a decision on TypeScript (section 8), a look at the native-`select` to list-box
-trade recorded in section 14, and the same behaviour checks run against a real server
-rather than the demo store. Nothing here is deployed.
+pass by a person, a decision on TypeScript (section 8), a look at the two trade-offs
+already recorded — native `<select>` to list box (§14) and how a select is announced
+(§15) — and the same behaviour checks run against a real server rather than the demo
+store. Nothing here is deployed.
 
 ## 1. What BoardUI is
 
@@ -842,9 +844,11 @@ unrun. What stands in for it today, and what that proxy is worth:
 - **Every focusable has an accessible name** (checked by the earlier matrix; 107/107 on
   Patients, 60/60 on Settings).
 - **Tab order matches** — the mechanical part of reading order.
-- **Not covered:** the screen reader's announced role and state for the list box
-  (`combobox` vs native `select`), the popup's own reading, table semantics when
-  navigating by cell, and anything that depends on speech.
+- **The announced role, name and state of every control** — read from Chromium's
+  accessibility tree in both modes; see section 15. That is where the one real change
+  lives: a select announces as a button with its value fused into the name.
+- **Not covered:** anything that depends on speech — order, pauses, verbosity — the
+  popup's own reading as a list box, and table semantics when navigating by cell.
 
 Until a person runs it, this document says *parity measured*, never *parity proven*.
 
@@ -860,3 +864,73 @@ the pilot by one per list box, because React Aria renders a hidden native `<sele
 for form submission. Excluding `[aria-hidden="true"]` subtrees, `tabindex="-1"` and
 zero-rect elements makes the counts line up — and that is exactly the kind of
 near-miss that turns a check into a false alarm if it is not tightened.
+
+## 15. What a screen reader is told: the accessibility tree (2026-12-02)
+
+Section 14 had to say the screen-reader pass was unrun. It still is — there is no NVDA
+or VoiceOver here — but the *content* of the announcement is no longer guesswork.
+Chromium builds an accessibility tree for every page, and that tree is what assistive
+technology consumes. Reading it directly answers the question axe cannot: not "is this
+legal ARIA" but "does it say the same thing as before".
+
+Measured with `scripts/qa/ui-pilot-ax.mjs` (new, committed): CDP
+`Accessibility.getFullAXTree` after load, both modes, all 17 routes, comparing every
+control's role, accessible name and state.
+
+`page.accessibility.snapshot()` does not exist in current Playwright — it was removed.
+The CDP call above is the replacement; the script encodes that so the next person does
+not rediscover it.
+
+### Result: every control is named, in both modes
+
+| | Classic | Pilot |
+| --- | --- | --- |
+| Named controls, 17 routes | 1560 | 1370 |
+| Unnamed controls | 0 | 0 |
+
+The 190-control difference is expected and is not a loss: a native `<select>` exposes its
+`<option>` children in the tree while closed, a list box exposes nothing until it opens.
+Opening one puts the options back with **identical names** — Patients' sort list box
+announces `Recent visit first`, `Name A–Z`, `Newest registrations`, `Most visits`, the
+same six strings the `<select>` announces — and Escape returns focus to the trigger.
+
+### The one real difference: how a select is announced
+
+Fourteen controls across these screens are selects. Classic announces them as a combo
+box and keeps the value separate; the pilot announces a button and fuses the value into
+the name, value first.
+
+| | Classic | Pilot |
+| --- | --- | --- |
+| Role | `combobox` | `button`, `aria-haspopup="listbox"` |
+| Patients sort | `Sort`, value `Recent visit first` | `Recent visit first Sort` |
+| Appointments doctor filter | `Filter by doctor`, value `All doctors` | `All doctors Filter by doctor` |
+| Settings clinic type | `Clinic type`, value `General Practice` | `General Practice Clinic type` |
+
+Spoken, that is "Recent visit first Sort, button, collapsed, has popup list box" against
+"Sort, combo box, collapsed, Recent visit first". The selection is still conveyed — that
+is why it sits in the name — but the role word changes and the label arrives second.
+This is React Aria's composing, not this repository's: the vendored `select.tsx`
+documents `label` as the prop that "names the select for assistive technology", and it
+composes `aria-labelledby` from the value element and the label element in that order.
+Nothing in the kit overrides it, and `aria-label` does not win — `aria-labelledby` takes
+precedence, which was measured by trying it.
+
+Two smaller artefacts of the same mechanism, both noise rather than lost meaning, on
+controls whose page passes a visible label *and* an `aria-label`:
+
+- Patients date filter: `Registered Date to filter by Date to filter`
+- Patients quick range: `Choose… Quick date range Quick range`
+
+The fix, if it is worth one, is upstream or in the vendor file — not a kit hack that
+would strip the selection out of the name. **Decision left open**, and added to section 0's
+ready-for-real-clinics list as a vendor question rather than a bug to paper over.
+
+### What this does and does not prove
+
+Proven: every control has a name; no control became unnamed or unlabelled; the values and
+the option strings are the ones classic has; the disabled/expanded/selected states survive.
+
+Still unproven: how a speech synthesiser orders and pauses the fused name in practice
+(that needs a person and a screen reader), table cell-by-cell navigation, and the popup's
+own reading as a list box rather than a native picker. Parity remains **measured**.

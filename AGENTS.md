@@ -174,4 +174,8 @@ CSS in `src/styles.css` is still authoritative, including the entire print path.
   `MYCLINIC_PLAYWRIGHT=./shim.mjs MYCLINIC_QA_URL=http://localhost:5199 node scripts/qa/ui-pilot-parity.mjs`
   before calling it done. It fails on a crash, an axe violation, a clipped button, a
   disabled/focusable count change, RTL overflow or console noise.
+- When an increment touches a control's markup, also run
+  `node scripts/qa/ui-pilot-ax.mjs` and read its diff: it compares the accessibility
+  tree (role, name, state) between modes. It reports rather than fails, because a real
+  role change is a decision to review, not a test to silence.
 <!-- boardui:rules:end -->

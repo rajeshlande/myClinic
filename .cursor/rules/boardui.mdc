@@ -22,7 +22,9 @@ CSS (`src/styles.css`) stays authoritative, and the print path is off limits.
   children. The adapters translate to BoardUI's API.
 - Keep `lucide-react` as the only icon set in app code.
 - Put the label, hint and error on the kit control and let `Field` hand them over.
-- Run `scripts/qa/ui-pilot-parity.mjs` before finishing a migration increment.
+- Run `scripts/qa/ui-pilot-parity.mjs` before finishing a migration increment, and
+  `scripts/qa/ui-pilot-ax.mjs` when a control's markup changed — read its accessibility-tree
+  diff instead of assuming axe covers it.
 
 ## Don't
 
