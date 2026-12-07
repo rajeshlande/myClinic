@@ -35,7 +35,7 @@ export default function Login() {
             <span className="tiny faint">or</span>
             <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
           </div>
-          <Button variant="subtle" className="block" onClick={() => navigate('/app/dashboard')} icon={ArrowRight}>
+          <Button variant="subtle" block onClick={() => navigate('/app/dashboard')} icon={ArrowRight}>
             Explore the demo clinic instead
           </Button>
           <p className="tiny faint center">
@@ -76,7 +76,7 @@ export default function Login() {
         <div className="row">
           <Link to="/forgot-password" className="tiny">Forgot password?</Link>
         </div>
-        <Button type="submit" variant="primary" size="lg" className="block" loading={busy} disabled={!configured} icon={ArrowRight}>
+        <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!configured} icon={ArrowRight}>
           Sign in
         </Button>
       </form>

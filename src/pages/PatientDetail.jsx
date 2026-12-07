@@ -99,7 +99,7 @@ export default function PatientDetail() {
           <Avatar name={patient.full_name} size="xl" />
           <div className="stack" style={{ gap: 6, flex: 1, minWidth: 200 }}>
             <div className="row wrap" style={{ gap: 8 }}>
-              <h2 style={{ fontSize: '1.35rem' }}>{patient.full_name}</h2>
+              <h2>{patient.full_name}</h2>
               <Badge tone="brand" >{patient.code}</Badge>
               {patient.archived ? <Badge tone="neutral">Archived</Badge> : null}
             </div>
@@ -118,10 +118,10 @@ export default function PatientDetail() {
           </div>
           <div className="stack" style={{ gap: 8, minWidth: 190 }}>
             <div className="row" style={{ gap: 8 }}>
-              {!patient.archived ? <Button size="sm" variant="subtle" icon={CalendarPlus} className="block" onClick={() => newAppointment({ patient_id: patient.id })}>Book appointment</Button> : null}
+              {!patient.archived ? <Button size="sm" variant="subtle" icon={CalendarPlus} block onClick={() => newAppointment({ patient_id: patient.id })}>Book appointment</Button> : null}
             </div>
             {canCreateInvoice ? (
-              <Button size="sm" variant="subtle" icon={CreditCard} className="block" onClick={() => newInvoice(patient.id)}>Raise invoice</Button>
+              <Button size="sm" variant="subtle" icon={CreditCard} block onClick={() => newInvoice(patient.id)}>Raise invoice</Button>
             ) : null}
             {canReadInvoices
               ? (dues
@@ -264,7 +264,7 @@ export default function PatientDetail() {
                       ['Weight', lastCompletedVisit.vitals.weight_kg, 'kg'],
                       ['Height', lastCompletedVisit.vitals.height_cm, 'cm'],
                     ].filter(([, v]) => v).map(([label, value, unit]) => (
-                      <div key={label} className="card pad" style={{ padding: 10, background: 'var(--surface-2)', boxShadow: 'none' }}>
+                      <div key={label} className="card pad-sm subtle">
                         <span className="tiny faint">{label}</span>
                         <div className="strong mono">{value}<span className="tiny faint"> {unit}</span></div>
                       </div>
@@ -295,7 +295,7 @@ export default function PatientDetail() {
                   <p className="tiny faint" style={{ marginTop: 6 }}>{lifetime ? Math.round(((lifetime - dues) / lifetime) * 100) : 100}% of lifetime billing collected</p>
                 </div>
                 {canCreateInvoice ? (
-                  <Button size="sm" variant="subtle" className="block" icon={CreditCard} style={{ marginTop: 10 }} onClick={() => newInvoice(patient.id)}>Raise an invoice</Button>
+                  <Button size="sm" variant="subtle" block icon={CreditCard} style={{ marginTop: 10 }} onClick={() => newInvoice(patient.id)}>Raise an invoice</Button>
                 ) : null}
               </div>
             </Card>

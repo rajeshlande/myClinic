@@ -67,6 +67,20 @@ Additional domain invariants:
 - **Keep sensitive payloads local.** QR generation (`qrcode-generator`) and print/export logic run on the client; nothing is sent to a third-party service. `central-sync.mjs` calls the central project with raw `fetch` and its anon key — never a second Supabase client, which would attach this project's session JWT to another project.
 - **Scoped obfuscation is deliberate.** The build plugin in `vite.config.js` obfuscates exactly `src/lib/license.mjs` and `src/lib/central-sync.mjs`, keeping their export names, and prints what it transformed. Do not widen it without a reason.
 
+## UI standards
+
+The token contract lives in `docs/UI-STANDARDS.md`; read it before touching
+`src/styles.css` or a component's classes. The short version:
+
+- A repeated size is decided once, in `:root` (`--space-*`, `--fs-*`, `--control-h*`,
+  `--radius*`). A page that needs a different size adds a step, not a literal.
+- A card is one of four surfaces — default, `.subtle`, `.tinted`, `.feature` — at one of
+  two densities, `.pad` or `.pad-sm`. No page writes its own background or padding.
+- Never reuse a vendored utility name as an app class: `.btn-block`, never `.btn.block`.
+  The `utility-names` check fails on `className="block"` and friends.
+- `npm run check:contributing` runs the static half; `scripts/qa/ui-consistency.mjs`
+  measures the rendered half (same class must measure the same on every screen).
+
 ## Testing & Verification Gates
 
 Run these before finishing any task or opening a PR:

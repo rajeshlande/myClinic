@@ -226,7 +226,7 @@ export default function Team() {
 
   return (
     <div className="page stack" style={{ gap: 16 }}>
-      <div className="row wrap" style={{ gap: 10 }}>
+      <div className="page-head">
         <div className="stack" style={{ gap: 1, flex: 1, minWidth: 200 }}>
           <h2>{store.clinic?.name}</h2>
           <div className="row wrap" style={{ gap: 6 }}>

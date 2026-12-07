@@ -196,7 +196,7 @@ export default function Queue() {
           <div className="card-body stack" style={{ gap: 12, paddingTop: 12 }}>
             {/* now serving + next up */}
             <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 10 }}>
-              <div className="card pad" style={{ padding: 12, background: row.roomCount ? 'var(--brand-50)' : 'var(--surface-2)', borderColor: row.roomCount ? 'var(--brand-300)' : 'var(--border)', boxShadow: 'none' }}>
+              <div className={`card pad-sm ${row.roomCount ? 'tinted' : 'subtle'}`}>
                 <div className="row" style={{ gap: 8, marginBottom: 6 }}>
                   <span className="eyebrow">Now in the room</span>
                   <span className="spacer" />
@@ -256,7 +256,7 @@ export default function Queue() {
                 {row.next && !row.canCallNext ? <p className="tiny muted" role="status" style={{ marginTop: 8 }}>{row.roomFull}</p> : null}
               </div>
 
-              <div className="card pad" style={{ padding: 13, background: 'var(--surface-2)', boxShadow: 'none' }}>
+              <div className="card pad-sm subtle">
                 <div className="row" style={{ gap: 8, marginBottom: 6 }}>
                   <span className="eyebrow">Up next</span>
                   <span className="spacer" />
@@ -441,13 +441,13 @@ export function WaitingDisplay({ board }) {
   const called = [...new Set(board.rows.flatMap((row) => row.seats.map((seat) => seat.appt.token_no)).filter((no) => no != null))];
   return (
     <div className="stack" style={{ gap: 10 }}>
-      <div className="center card pad" style={{ padding: 16, background: 'var(--brand-50)', boxShadow: 'none', borderColor: 'var(--brand-300)' }}>
+      <div className="center card pad-sm tinted">
         <span className="eyebrow">Called by staff</span>
         {called.length ? called.map((no) => (
           <div key={no} style={{ fontFamily: 'var(--font-display)', fontSize: '2rem', fontWeight: 800 }}>{tokenLabel(no)}</div>
         )) : <div className="small muted">No token called</div>}
       </div>
-      <div className="center card pad" style={{ padding: 10, background: 'var(--surface-2)', boxShadow: 'none' }}>
+      <div className="center card pad-sm subtle">
         <span className="eyebrow">Please wait for staff</span>
         <div className="small muted">Token numbers can be shared. Wait until staff call you personally.</div>
       </div>

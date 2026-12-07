@@ -246,6 +246,36 @@ export function iconSetProblems(files, read) {
 }
 
 /**
+ * Class names the vendored utility layer already owns.
+ *
+ * Tailwind ships `.block { display: block }`. The app had `.btn.block` and 19 buttons
+ * written `className="block"`, so the utility won the cascade and those buttons
+ * stopped being `inline-flex`: the icon un-centred from its label, and the Dashboard's
+ * four quick actions measured 43.5px beside 30px siblings — invisible in a screenshot,
+ * obvious on the screen. `.grid` and `.truncate` are deliberately absent: the app
+ * declares both itself with the same meaning, so sharing the name changes nothing.
+ */
+export const RESERVED_UTILITY = [
+  'block', 'inline', 'inline-block', 'flex', 'inline-flex', 'hidden', 'contents',
+  'absolute', 'fixed', 'relative', 'sticky',
+];
+
+export function reservedUtilityProblems(files, read) {
+  const problems = [];
+  for (const file of files) {
+    if (!/\.jsx$/.test(file) || !/^src\/(pages|components)\//.test(file)) continue;
+    if (VENDOR_DIRS.some((dir) => file.startsWith(dir))) continue;
+    const source = read(file);
+    for (const match of source.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {
+      const tokens = (match[1] ?? match[2] ?? '').split(/[\s`${}?:]/).filter(Boolean);
+      const hit = tokens.find((token) => RESERVED_UTILITY.includes(token));
+      if (hit) problems.push({ file, rule: `className="${hit}" belongs to the utility layer — use the component's own prop or a namespaced class` });
+    }
+  }
+  return problems;
+}
+
+/**
  * The language boundary, decided in docs/BOARDUI-EVALUATION-AND-PLAN.md §8.
  *
  * BoardUI ships TypeScript and this app is JavaScript. Rather than migrate the app
@@ -445,6 +475,11 @@ export function runChecks({ cwd = process.cwd(), online = false, only = null } =
     add('naming', naming.length ? FAIL : PASS,
       'file naming follows the conventions',
       naming.length ? naming.map((n) => `${n.file} (${n.rule})`).join(', ') : 'PascalCase for components and pages, lower-case for lib');
+
+    const reserved = reservedUtilityProblems(files, read);
+    add('utility-names', reserved.length ? FAIL : PASS,
+      'app code does not reuse class names the utility layer owns',
+      reserved.length ? reserved.map((n) => `${n.file} (${n.rule})`).join(', ') : 'no bare layout utilities in app className strings');
 
     const boundary = languageBoundaryProblems(files);
     add('language-boundary', boundary.length ? FAIL : PASS,

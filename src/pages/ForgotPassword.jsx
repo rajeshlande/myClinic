@@ -27,7 +27,7 @@ export default function ForgotPassword() {
               If an account exists for {email}, a reset link is on its way. Do not forward it — it expires and only works once.
             </p>
           </div>
-          <Button variant="subtle" className="block" onClick={() => setSent(false)}>Use a different email</Button>
+          <Button variant="subtle" block onClick={() => setSent(false)}>Use a different email</Button>
           <Link to="/login" className="small center">Back to sign in</Link>
         </div>
       ) : (
@@ -45,7 +45,7 @@ export default function ForgotPassword() {
           <Field label="Work email" htmlFor="reset-email">
             <Input id="reset-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@clinic.in" autoComplete="email" required disabled={!configured} />
           </Field>
-          <Button type="submit" variant="primary" className="block" size="lg" loading={busy} disabled={!configured} icon={ArrowRight}>Send reset link</Button>
+          <Button type="submit" variant="primary" block size="lg" loading={busy} disabled={!configured} icon={ArrowRight}>Send reset link</Button>
           <Link to="/login" className="small center">Back to sign in</Link>
         </form>
       )}

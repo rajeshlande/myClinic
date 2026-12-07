@@ -165,7 +165,7 @@ export default function AppLayout() {
             <div className="plan-name"><Sparkles size={13} style={{ color: 'var(--brand-500)' }} /> {planSidebarLabel(currentPlan(store))}</div>
             <p className="tiny muted" style={{ margin: '4px 0 6px' }}>{store.mode === 'demo' ? 'Demo workspace · sample data' : 'Live workspace · Supabase synced'}</p>
             <span className={`badge ${licenseTone(store.license) === 'success' ? 'success' : licenseTone(store.license) === 'danger' ? 'danger' : 'warn'} tiny`} style={{ marginBottom: 8, display: 'inline-flex' }}>{licenseHeadline(store.license)}</span>
-            <Button size="sm" variant="subtle" className="block" onClick={() => navigate('/app/subscription')}>Manage subscription</Button>
+            <Button size="sm" variant="subtle" block onClick={() => navigate('/app/subscription')}>Manage subscription</Button>
           </div>
         ) : null}
         <div className="sidebar-account">

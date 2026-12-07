@@ -314,15 +314,19 @@ export default function DayClose() {
                       </div>
                     ))}
                   </div>
-                  {leaks.items.length > 6 ? (
-                    <button className="btn ghost block list-more" onClick={() => setShowAll((v) => !v)}>
-                      {showAll ? 'Show fewer' : `Show ${leaks.items.length - 6} more`}
-                    </button>
-                  ) : null}
-                  {leaks.totals.staleCount > leaks.staleDues.length ? (
-                    <button className="btn ghost block list-more" onClick={() => navigate('/app/billing')}>
-                      {leaks.totals.staleCount - leaks.staleDues.length} more older bills · {amount(leaks.totals.staleValue)} in all
-                    </button>
+                  {leaks.items.length > 6 || leaks.totals.staleCount > leaks.staleDues.length ? (
+                    <div className="list-more no-print">
+                      {leaks.items.length > 6 ? (
+                        <button className="btn ghost" onClick={() => setShowAll((v) => !v)}>
+                          {showAll ? 'Show fewer' : `Show ${leaks.items.length - 6} more`}
+                        </button>
+                      ) : null}
+                      {leaks.totals.staleCount > leaks.staleDues.length ? (
+                        <button className="btn ghost" onClick={() => navigate('/app/billing')}>
+                          {leaks.totals.staleCount - leaks.staleDues.length} more older bills · {amount(leaks.totals.staleValue)} in all
+                        </button>
+                      ) : null}
+                    </div>
                   ) : null}
                 </>
               ) : (

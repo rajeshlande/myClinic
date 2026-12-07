@@ -109,7 +109,7 @@ export default function BranchesTab({} = {}) {
                 {branches.map((branch) => {
                   const assigned = assignments.filter((a) => a.branch_id === branch.id && a.active).length;
                   return (
-                    <div key={branch.id} className="card pad" style={{ padding: 12, background: 'var(--surface-2)', boxShadow: 'none' }}>
+                    <div key={branch.id} className="card pad-sm subtle">
                       <div className="row" style={{ gap: 8 }}>
                         <MapPin size={14} className="muted" />
                         <strong className="small">{branch.name}</strong>

@@ -5,7 +5,7 @@ import {
   ALLOWED_DEPENDENCIES, SECRET_SCAN_SKIP, findSecrets, envFileTracked, isScannable,
   destructiveSqlProblems,
   unbalancedListeners, unsafeHtml, namingProblems, parseFrontmatter, versionAgreement,
-  languageBoundaryProblems,
+  languageBoundaryProblems, reservedUtilityProblems,
   runChecks, formatReport,
 } from '../scripts/check-contributing.mjs';
 import { shellOptions } from '../scripts/lib/platform.mjs';
@@ -108,6 +108,29 @@ test('components and pages are PascalCase, and the shared kit is exempt', () => 
   assert.equal(problems.length, 1);
   assert.match(problems[0].rule, /PascalCase/);
   assert.equal(namingProblems(['src/lib/RxLanguage.js']).length, 1, 'lib modules are lower-case');
+});
+
+test('a className never reuses a name the utility layer owns', () => {
+  const read = (source) => () => source;
+  const flag = (source) => reservedUtilityProblems(['src/pages/Thing.jsx'], read(source));
+
+  assert.equal(flag('<Button className="block">Save</Button>').length, 1,
+    '.block is Tailwind display:block — it un-centres a button');
+  assert.equal(flag('<div className={`block ${tone}`} />').length, 1, 'template literals are read too');
+  assert.equal(flag('<div className="card pad feature" />').length, 0, 'app classes are fine');
+  assert.equal(flag('<button className="btn ghost btn-block" />').length, 0,
+    'btn-block is the app\'s own name for width:100%');
+  assert.equal(flag('<div className="grid two" />').length, 0,
+    '.grid is declared by the app with the same meaning as the utility');
+  assert.equal(reservedUtilityProblems(['src/components/base/input/input.jsx'], read('<div className="hidden" />')).length, 0,
+    'vendored code may use the utility layer');
+});
+
+test('the real tree keeps its class names out of the utility layer', async () => {
+  const { runChecks } = await import('../scripts/check-contributing.mjs');
+  const outcome = runChecks({ only: ['style'] });
+  const reserved = outcome.results.find((r) => r.id === 'utility-names');
+  assert.equal(reserved.status, 'pass', reserved.detail);
 });
 
 test('TypeScript stops at the vendored boundary', () => {

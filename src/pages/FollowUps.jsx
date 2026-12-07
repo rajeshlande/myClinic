@@ -216,7 +216,7 @@ export default function FollowUps() {
 
       <div className="row wrap page-titlebar" style={{ gap: 10 }}>
         <div className="stack" style={{ gap: 1, flex: 1, minWidth: 220 }}>
-          <h2 style={{ fontSize: '1.05rem' }}>Recall list</h2>
+          <h3>Recall list</h3>
           <span className="tiny muted">Follow-up dates set inside consultations. Closing one keeps the clinical record.</span>
         </div>
         <Segmented
@@ -286,9 +286,11 @@ export default function FollowUps() {
                 })}
               </div>
               {queue.total > draftsShown ? (
-                <button className="btn ghost block list-more" onClick={() => setDraftsShown((n) => n + 6)}>
-                  Show {Math.min(6, queue.total - draftsShown)} more
-                </button>
+                <div className="list-more no-print">
+                  <button className="btn ghost" onClick={() => setDraftsShown((n) => n + 6)}>
+                    Show {Math.min(6, queue.total - draftsShown)} more
+                  </button>
+                </div>
               ) : null}
             </>
           ) : (
@@ -366,7 +368,7 @@ export default function FollowUps() {
             </div>
           </Card>
 
-          <Card className="pad" style={{ background: 'linear-gradient(160deg, var(--brand-50), var(--surface) 70%)' }}>
+          <Card className="pad feature">
             <div className="row" style={{ gap: 8, marginBottom: 8 }}>
               <span className="kpi-icon"><MessageSquare size={15} /></span>
               <strong className="small">Reminder etiquette</strong>

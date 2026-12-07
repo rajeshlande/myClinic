@@ -149,7 +149,7 @@ export default function Patients() {
 
       {/* Date filter on the register. Composes with the tab, search and sort;
           the same scoped list is what Export writes to the CSV. */}
-      <div className="card pad no-print" style={{ padding: 12, boxShadow: 'none' }}>
+      <div className="card pad-sm no-print">
         <div className="row wrap" style={{ gap: 10, alignItems: 'flex-end' }}>
           <Field label="Date to filter">
             <Select value={dateField} onChange={(e) => setDateField(e.target.value)} aria-label="Date to filter by" style={{ minWidth: 148 }}>

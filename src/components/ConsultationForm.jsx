@@ -530,7 +530,7 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
               const name = rx.drug.trim().toLowerCase();
               const duplicateDrug = Boolean(name) && draft.prescription.some((other, j) => j !== i && other.drug.trim().toLowerCase() === name);
               return (
-              <div key={i} className="card pad" style={{ padding: 10, background: 'var(--surface-2)' }}>
+              <div key={i} className="card pad-sm subtle">
                 <div className="row" style={{ marginBottom: 8 }}>
                   <span className="tiny eyebrow">Drug {i + 1}</span>
                   <span className="spacer" />

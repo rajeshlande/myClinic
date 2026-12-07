@@ -58,7 +58,7 @@ export function AttendanceSummary({ counts = {} }) {
 export function MissedTokens({ tokens = [], patientOf = () => null, onArrivedLate, disabled = false }) {
   if (!tokens.length) return null;
   return (
-    <div className="card pad no-print" style={{ padding: 12, background: 'var(--surface-2)', borderColor: 'var(--border)', boxShadow: 'none' }}>
+    <div className="card pad-sm subtle no-print">
       <div className="row" style={{ gap: 8, marginBottom: 6 }}>
         <AlertTriangle size={14} className="muted" />
         <span className="eyebrow">No show / arrived later</span>

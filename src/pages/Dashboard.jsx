@@ -98,7 +98,7 @@ export default function Dashboard() {
       <div className="page-head">
         <div style={{ flex: 1, minWidth: 220 }}>
           <span className="eyebrow">{formatDate(t, { weekday: true })} · {monthLabel(month)}</span>
-          <h2 style={{ fontSize: 'clamp(1.25rem, 1.05rem + 0.7vw, 1.6rem)' }}>Today's clinic</h2>
+          <h2>Today's clinic</h2>
           <div className="sub">
             {queue.length ? `${queue.length} patient${queue.length > 1 ? 's' : ''} still to be seen` : 'The queue is clear.'}
             {recalls.length ? ` · ${recalls.length} follow-up${recalls.length > 1 ? 's' : ''} due this week` : ''}
@@ -264,7 +264,7 @@ export default function Dashboard() {
                     </button>
                   );
                 })}
-                <Button size="sm" variant="ghost" className="block" style={{ marginTop: 6 }} onClick={() => navigate('/app/follow-ups')}>All recalls</Button>
+                <Button size="sm" variant="ghost" block style={{ marginTop: 6 }} onClick={() => navigate('/app/follow-ups')}>All recalls</Button>
               </div>
             ) : (
               <p className="small muted">{store.profile?.reminders_enabled === false ? 'Dashboard recall reminders are hidden in your preferences. Follow-ups remain available on the Follow-ups page.' : 'Nothing due in the next week. Follow-up dates set during consultations show up here automatically.'}</p>
@@ -306,17 +306,17 @@ export default function Dashboard() {
           </Card>
           ) : null}
 
-          <Card className="pad" style={{ background: 'linear-gradient(160deg, var(--brand-50), var(--surface) 65%)' }}>
+<Card className="pad feature">
             <div className="row" style={{ gap: 8, marginBottom: 8 }}>
               <span className="kpi-icon"><UserPlus size={15} /></span>
               <strong className="small">Quick register</strong>
             </div>
             <p className="tiny muted" style={{ marginBottom: 10 }}>Walk-in at the desk? Register and book in one flow.</p>
             <div className="stack" style={{ gap: 7 }}>
-              <Button size="sm" variant="primary" icon={Ticket} className="block" onClick={() => newToken()}>Issue token</Button>
-              <Button size="sm" variant="subtle" icon={UserPlus} className="block" onClick={() => registerPatient()}>New patient</Button>
-              <Button size="sm" variant="subtle" icon={CalendarPlus} className="block" onClick={() => newAppointment()}>Book appointment</Button>
-              {canSeeMoney ? <Button size="sm" variant="ghost" icon={CreditCard} className="block" onClick={() => navigate('/app/billing/new')}>Raise invoice</Button> : null}
+              <Button size="sm" variant="primary" icon={Ticket} block onClick={() => newToken()}>Issue token</Button>
+              <Button size="sm" variant="subtle" icon={UserPlus} block onClick={() => registerPatient()}>New patient</Button>
+              <Button size="sm" variant="subtle" icon={CalendarPlus} block onClick={() => newAppointment()}>Book appointment</Button>
+              {canSeeMoney ? <Button size="sm" variant="ghost" icon={CreditCard} block onClick={() => navigate('/app/billing/new')}>Raise invoice</Button> : null}
             </div>
           </Card>
         </div>

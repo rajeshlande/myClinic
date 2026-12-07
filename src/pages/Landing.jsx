@@ -180,7 +180,7 @@ export default function Landing({ anchor }) {
               ))}
             </div>
           </div>
-          <div className="card pad" style={{ background: 'linear-gradient(160deg, var(--brand-50), var(--surface) 62%)' }}>
+          <div className="card pad feature">
             <div className="stack" style={{ gap: 14 }}>
               <div className="row"><span className="kpi-icon" style={{ background: 'var(--brand-500)', color: '#fff' }}><Zap size={16} /></span><strong>What changes on day one</strong></div>
               {[
@@ -242,7 +242,7 @@ export default function Landing({ anchor }) {
               <ul>
                 {plan.features.map((f) => <li key={f}><Check size={13} strokeWidth={3} /> {f}</li>)}
               </ul>
-              <Button variant={plan.popular ? 'primary' : 'subtle'} className="block" onClick={() => navigate(configured ? '/signup' : '/setup')}>
+              <Button variant={plan.popular ? 'primary' : 'subtle'} block onClick={() => navigate(configured ? '/signup' : '/setup')}>
                 {configured ? (planNeedsSales(plan.id) ? 'Talk to us' : 'Start 14-day trial') : 'Connect a project'}
               </Button>
             </article>

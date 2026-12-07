@@ -54,7 +54,7 @@ export default function Signup() {
               : 'Open the link in the same browser. You will land on clinic setup, where you name your clinic and add the first doctor.'}
           </p>
         </div>
-        <Button variant="subtle" className="block" onClick={() => navigate('/login')}>Back to sign in</Button>
+        <Button variant="subtle" block onClick={() => navigate('/login')}>Back to sign in</Button>
       </AuthShell>
     );
   }
@@ -110,7 +110,7 @@ export default function Signup() {
         <Field label="Password" htmlFor="signup-password" hint="At least 8 characters">
           <Input id="signup-password" type="password" value={form.password} onChange={set('password')} placeholder="••••••••" autoComplete="new-password" disabled={!configured} />
         </Field>
-        <Button type="submit" variant="primary" size="lg" className="block" loading={busy} disabled={!configured || Boolean(inviteToken)} icon={ArrowRight}>
+        <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!configured || Boolean(inviteToken)} icon={ArrowRight}>
           {inviteToken ? 'Create account and join' : 'Create clinic account'}
         </Button>
         <p className="tiny faint">

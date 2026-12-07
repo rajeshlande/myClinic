@@ -47,7 +47,7 @@ export default function ResetPassword() {
           <Field label="Confirm password" htmlFor="confirm-pw">
             <Input id="confirm-pw" type="password" value={confirm} onChange={(e) => { setLocal(''); setConfirm(e.target.value); }} autoComplete="new-password" disabled={!configured} />
           </Field>
-          <Button type="submit" variant="primary" className="block" size="lg" loading={busy} disabled={!configured}>Update password</Button>
+          <Button type="submit" variant="primary" block size="lg" loading={busy} disabled={!configured}>Update password</Button>
         </form>
       )}
     </AuthShell>

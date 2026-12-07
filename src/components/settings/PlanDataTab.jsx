@@ -59,7 +59,7 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
                   ['Front desk', `${store.licenseUsage?.frontdesk ?? 0} / ${cap(planLimits(activePlan).frontdesk)}`],
                   ['Patients', String(store.patients.length)],
                 ].map(([label, value]) => (
-                  <div key={label} className="card pad" style={{ padding: 10, background: 'var(--surface-2)', boxShadow: 'none' }}>
+                  <div key={label} className="card pad-sm subtle">
                     <span className="tiny faint">{label}</span><div className="strong mono small">{value}</div>
                   </div>
                 ))}

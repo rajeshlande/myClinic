@@ -1,0 +1,108 @@
+# UI standards: the token contract
+
+Status: **applied to classic and pilot alike.** Nothing here is a proposal.
+
+Two published checklists were used to review the app and to decide what to change:
+`wshobson/agents` → `tailwind-design-system` (token hierarchy, variants, CSS-first
+theming) and `vercel-labs/agent-skills` → `web-design-guidelines` (the Web Interface
+Guidelines: accessibility, focus, forms, typography, content handling). Neither was
+vendored and no code was copied; the rules were applied to this repository's own CSS and
+kit (`src/styles.css`, `src/components/ui.jsx`).
+
+## 1. The one rule this document exists for
+
+**A repeated size is decided once, and named.** A page that needs a different size is
+asking for a new step in the scale, not for a literal.
+
+That rule was not being kept. Measured before this pass:
+
+| Symptom | What was there |
+| --- | --- |
+| `.page-head h2` font size | four declarations: `clamp(…)`, `1.22rem`, `1.2rem`, `1.18rem` |
+| `.card.pad` padding | `10px`, `12px`, `13px`, `16px`, `20px` — five values for one class |
+| `.card` background | white, `--surface-2`, `--brand-50`, a gradient, and transparent |
+| `.btn.block` vs `.block` | the vendored utility won; 19 buttons stopped being `inline-flex` |
+| page headings | `fontSize: '1.35rem'` and `'1.05rem'` inline on two screens |
+| "show more" row | a wrapper class used on a `<button>` on two screens, on a `<div>` on a third |
+
+## 2. The scale
+
+Declared once in `:root` (`src/styles.css`), used by the components below it.
+
+| Group | Tokens |
+| --- | --- |
+| Space | `--space-1` 4 · `--space-2` 6 · `--space-3` 8 · `--space-4` 10 · `--space-5` 12 · `--space-6` 16 · `--space-7` 20 · `--space-8` 24 |
+| Card padding | `--pad-card` (20) · `--pad-card-sm` (12) |
+| Table cell | `--pad-cell-y` (12) · `--pad-cell-x` (16) |
+| Type | `--fs-tiny` .75 · `--fs-small` .8125 · `--fs-body` .875 · `--fs-card-title` 1 · `--fs-section` 1 · `--fs-page-title` `clamp(1.12rem, 1rem + 0.4vw, 1.36rem)` |
+| Control height | `--control-h-sm` 30 · `--control-h` 36 · `--control-h-lg` 44 |
+| Shape | `--radius-sm` 4 · `--radius` 5 · `--radius-lg` 5 · `--radius-xl` 10 |
+
+`--fs-page-title` is clamped, so the narrow breakpoints have nothing left to re-declare —
+that is why the three duplicated `.page-head h2` overrides could be deleted rather than
+"corrected".
+
+## 3. Card surfaces, and nothing else
+
+A card is one of four surfaces. A page does not write its own background.
+
+| Class | Use |
+| --- | --- |
+| `.card` | the default white surface with elevation |
+| `.card.subtle` | inside another card, or behind a form — `--surface-2`, no shadow |
+| `.card.tinted` | the branded tile: token strip, queue room |
+| `.card.feature` | the one gradient surface — dashboard quick register, recalls, landing |
+
+Density is `.card.pad` (20px) or `.card.pad-sm` (12px). `.btn-block`, never `.btn.block`.
+
+## 4. What is enforced, not just written
+
+| Check | Catches | Where |
+| --- | --- | --- |
+| `utility-names` | an app `className` that reuses a name the vendored utility layer owns (`block`, `flex`, `hidden`, …) | `scripts/check-contributing.mjs` (31 checks) |
+| `ui-consistency.mjs` | the same class measuring differently on two screens; a primitive wearing a class nothing styles | `scripts/qa/ui-consistency.mjs` |
+| `icons` | a second icon family in app code | `scripts/check-contributing.mjs` |
+| `language-boundary` | `.ts`/`.tsx` outside the vendored boundary | `scripts/check-contributing.mjs` |
+| `ui-pilot-parity.mjs` | pilot-vs-classic regression: crash, axe, clipping, disabled and focusable counts, RTL overflow, console | `scripts/qa/ui-pilot-parity.mjs` |
+
+```bash
+MYCLINIC_PLAYWRIGHT=./shim.mjs MYCLINIC_QA_URL=http://localhost:5199 \
+  node scripts/qa/ui-consistency.mjs              # classic
+MYCLINIC_UI=boardui … node scripts/qa/ui-consistency.mjs   # pilot
+```
+
+The consistency probe measures 148 class signatures across 17 screens — height, padding,
+font size and weight, radius, background, colour, shadow, gap — and fails if one of them
+takes two values. It found 28 at the start of this pass and 0 now, in both modes.
+
+`page.accessibility.snapshot()` does not exist in current Playwright; the accessibility
+comparison (`ui-pilot-ax.mjs`) goes through CDP instead.
+
+## 5. Web Interface Guidelines: what was applied, and what was not
+
+| Rule | Status |
+| --- | --- |
+| Icon-only buttons need `aria-label` | already true — `IconButton` requires `label` |
+| Form controls need a label | already true; axe `wcag2aa` clean on 17 routes |
+| Visible focus, `:focus-visible` over `:focus` | **changed**: `.input/.select/.textarea` ring now on `:focus-visible`; a global 2px ring already existed |
+| No `outline: none` without replacement | the two occurrences both have a ring replacement (`.input`, recharts wrapper is decorative) |
+| `transition: all` | none in the app |
+| `prefers-reduced-motion` | honoured globally, plus 14 component cases |
+| `touch-action: manipulation` | **added** to buttons, inputs, labels, links, tabs |
+| `scroll-margin-top` on anchors | **added**, keyed to `--header` |
+| Tabular numerals for compared numbers | **added** `.money/.count/.num/.metric`; `.data td.num` already had it |
+| `…` not `...` in UI copy | already true in every user-facing string |
+| `Intl.*` for dates and money | app-level formatters already wrap `Intl` in `src/lib` |
+| Numbers in copy, Title Case, active voice | not audited — this pass was structural |
+| Virtualise lists over 50 rows | not done: lists are paged (`Show N more`) rather than virtualised; Billing renders 283 focusables by design |
+| `<img>` width/height | 7 images, none dimensional. The clinic logo and branding previews have unknown aspect ratios — wrong fixed dimensions would distort a real clinic's logo, so the containment is CSS. Recorded, not silently "fixed" |
+| `name` on every input | not added wholesale: this app submits through handlers, not form posts, and the auth screens already carry correct `autoComplete` (`email`, `current-password`, `new-password`, `name`, `organization`) |
+
+## 6. Open, and honestly open
+
+- A screen-reader reading-order pass by a person (see `BOARDUI-EVALUATION-AND-PLAN.md` §15).
+- The marketing page (`Landing.jsx`) keeps its own two heading clamps: it is a different
+  surface with a different rhythm, and folding it into `--fs-page-title` would shrink a
+  hero. If it grows more one-offs, it gets its own scale.
+- `--fs-*` tokens exist, but not every legacy rule uses them yet; the gate catches
+  *measurement* drift, not every literal in the stylesheet.

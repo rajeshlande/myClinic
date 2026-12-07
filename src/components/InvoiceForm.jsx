@@ -187,7 +187,7 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
           </div>
           <div className="stack" style={{ gap: 8 }}>
             {lines.map((line, i) => (
-              <div key={i} className="card pad" style={{ padding: 10, background: 'var(--surface-2)' }}>
+              <div key={i} className="card pad-sm subtle">
                 <div className="row" style={{ marginBottom: 8 }}>
                   <span className="tiny eyebrow">Charge {i + 1}</span>
                   <span className="spacer" />

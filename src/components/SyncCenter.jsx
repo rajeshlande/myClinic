@@ -136,7 +136,7 @@ export function SyncCenter({ open, onClose }) {
             {conflicts.length ? (
               <div className="stack" style={{ gap: 8 }}>
                 {conflicts.map((c) => (
-                  <div key={c.id} className="card pad" style={{ padding: 12, boxShadow: 'none' }}>
+                  <div key={c.id} className="card pad-sm">
                     <div className="row" style={{ gap: 8 }}>
                       <AlertTriangle size={14} style={{ color: 'var(--warn)' }} />
                       <div style={{ minWidth: 0, flex: 1 }}>
@@ -189,7 +189,7 @@ export function SyncCenter({ open, onClose }) {
 
 function Stat({ icon: Icon, label, value, tone }) {
   return (
-    <div className={`card pad sync-stat ${tone}`} style={{ padding: 11, boxShadow: 'none' }}>
+    <div className={`card pad-sm subtle sync-stat ${tone}`}>
       <span className="row tiny muted" style={{ gap: 6 }}><Icon size={12} /> {label}</span>
       <div className="small strong" style={{ marginTop: 3 }}>{value}</div>
     </div>
@@ -252,7 +252,7 @@ function ResolveConflict({ conflict, onClose, store, onResolved }) {
       </>}>
       <div className="stack" style={{ gap: 10 }}>
         {conflict.fields.map((f) => (
-          <div key={f.field} className="card pad" style={{ padding: 12, boxShadow: 'none' }}>
+          <div key={f.field} className="card pad-sm">
             <div className="small strong" style={{ marginBottom: 8 }}>{f.field.replace(/_/g, ' ')}</div>
             <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               {['local', 'remote'].map((side) => {

@@ -21,6 +21,8 @@ CSS (`src/styles.css`) stays authoritative, and the print path is off limits.
 - Keep the app's handler shapes: `onChange(e)` with `e.target.value`, `<option>`
   children. The adapters translate to BoardUI's API.
 - Keep `lucide-react` as the only icon set in app code.
+- Style through the token scale in `docs/UI-STANDARDS.md`: no literal padding, radius,
+  font size or card background in a page — pick a step or add one.
 - Keep app code `.js`/`.jsx`: the vendored `.tsx` files are the only TypeScript, and the
   `language-boundary` check rejects a new `.ts`/`.tsx` elsewhere.
 - Put the label, hint and error on the kit control and let `Field` hand them over.

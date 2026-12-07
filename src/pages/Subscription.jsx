@@ -318,11 +318,11 @@ export default function Subscription() {
                 </ul>
                 <span className="spacer" style={{ flex: 1 }} />
                 {current ? (
-                  <Button variant="subtle" className="block" disabled>Current plan</Button>
+                  <Button variant="subtle" block disabled>Current plan</Button>
                 ) : (
                   <Button
                     variant={p.popular ? 'primary' : 'subtle'}
-                    className="block"
+                    block
                     disabled={!canChangeLocally}
                     onClick={() => setOpen(p.id)}
                   >
@@ -380,7 +380,7 @@ export default function Subscription() {
               </button>
             ))}
           </div>
-          <div className="card pad" style={{ background: 'var(--surface-2)', boxShadow: 'none' }}>
+          <div className="card pad subtle">
             <div className="row small" style={{ justifyContent: 'space-between' }}>
               <span className="muted">{PLANS.find((p) => p.id === open)?.name} · {shopPeriod}</span>
               <strong className="mono">{money(planPrice(open, { interval: shopPeriod }))}</strong>
