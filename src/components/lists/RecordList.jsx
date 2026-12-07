@@ -26,7 +26,10 @@ const DASH = <span className="faint">—</span>;
 const isEmpty = (value) => value === null || value === undefined || value === '';
 
 /** The card's title line keeps the amount; it does not keep a placeholder dash. */
-const trailingValue = (column, row) => !isEmpty(column.render ? column.render(row) : row[column.key]);
+const trailingValue = (column, row) => Boolean(column) && !isEmpty(column.render ? column.render(row) : row[column.key]);
+
+/** Does this cell have anything to say? Used by the card shell, which omits blanks. */
+const hasValue = (column, row) => !isEmpty(column.render ? column.render(row) : row[column.key]);
 
 const cell = (column, row) => {
   const value = column.render ? column.render(row) : row[column.key];
@@ -44,7 +47,10 @@ export function RecordList({
   actions,
   toolbar = null,
   sort = null,
+  // `false` = show every row and no footer. A five-row summary table does not need
+  // "1–5 of 5"; a list that can grow past a screen does.
   paging = {},
+  foot = null,
   empty = null,
   density = 'comfortable',
   busy = false,
@@ -59,11 +65,12 @@ export function RecordList({
 
   const view = shell ?? (mid ? 'table' : 'cards');
   const depth = maxPriority ?? (wide ? 3 : 2);
+  const pageable = paging !== false;
   const size = paging.size ?? pageSize(coarse);
   const [shown, setShown] = useState(size);
 
   const over = pageWindow(shown, rows.length);
-  const visible = rows.slice(0, Math.max(0, Math.min(shown, rows.length)));
+  const visible = pageable ? rows.slice(0, Math.max(0, Math.min(shown, rows.length))) : rows;
   const columnsAt = columns.filter((column) => (column.priority ?? 1) <= depth);
 
   // The page usually owns the card title; `heading` is for the gallery and for a
@@ -105,9 +112,13 @@ export function RecordList({
     const column = columnsAt.find((candidate) => candidate.card === 'title');
     if (!column) return null;
     const content = cell(column, row);
-    return href
-      ? <Link className="record-link" to={href(row)} aria-label={rowLabel ? rowLabel(row) : undefined}>{content}</Link>
-      : <span className="record-link-static">{content}</span>;
+    // A row without a destination (a patient that no longer exists, a summary row) is
+    // text, not a link — never a link to nowhere.
+    const to = href ? href(row) : null;
+    if (!to) return <span className="record-link-static">{content}</span>;
+    return (
+      <Link className="record-link" to={to} aria-label={rowLabel ? rowLabel(row) : undefined}>{content}</Link>
+    );
   };
 
   const card = (
@@ -117,29 +128,32 @@ export function RecordList({
           const title = columnsAt.find((column) => column.card === 'title');
           const sub = columnsAt.find((column) => column.card === 'sub');
           const trailing = columnsAt.find((column) => column.card === 'trailing');
-          const fields = columnsAt.filter((column) => {
-            const role = column.card ?? 'field';
-            return role === 'field';
-          });
+          const fields = columnsAt.filter((column) => (column.card ?? 'field') === 'field');
+          const hasFields = fields.some((column) => hasValue(column, rowItem));
           return (
             <li key={rowKey(rowItem)} className="record-card">
               {title || trailing ? (
                 <div className="record-card-head">
                   <div className="record-card-title">{titleOf(rowItem)}</div>
-                  {trailingValue(trailing, rowItem) ? (
+                  {trailing && trailingValue(trailing, rowItem) ? (
                     <span className={`record-card-trailing${trailing.numeric ? ' record-num' : ''}`}>{cell(trailing, rowItem)}</span>
                   ) : null}
                 </div>
               ) : null}
               {sub ? <div className="record-sub">{cell(sub, rowItem)}</div> : null}
-              {fields.length ? (
+              {hasFields ? (
                 <dl className="record-fields">
-                  {fields.map((column) => (
-                    <div key={column.key} className="record-field">
-                      <dt className="record-label">{column.header}</dt>
-                      <dd className={`record-value${column.numeric ? ' record-num' : ''}`}>{cell(column, rowItem)}</dd>
-                    </div>
-                  ))}
+                  {fields.map((column) => {
+                    // A dash is a table's way of holding a column open. On a card it is
+                    // just noise, so an empty field is left out rather than filled in.
+                    if (!hasValue(column, rowItem)) return null;
+                    return (
+                      <div key={column.key} className="record-field">
+                        <dt className="record-label">{column.header}</dt>
+                        <dd className={`record-value${column.numeric ? ' record-num' : ''}`}>{cell(column, rowItem)}</dd>
+                      </div>
+                    );
+                  })}
                 </dl>
               ) : null}
               {actions ? <div className="record-card-actions">{actions(rowItem)}</div> : null}
@@ -147,6 +161,16 @@ export function RecordList({
           );
         })}
       </ul>
+      {foot ? (
+        <div className="record-total">
+          {columnsAt.map((column) => (foot[column.key] === undefined || foot[column.key] === null ? null : (
+            <span key={column.key} className={column.numeric ? 'record-num' : undefined}>
+              {/* A number needs its label; the word "Total" does not need to be called "Method". */}
+              {column.numeric ? <span className="record-label">{column.header}</span> : null} {foot[column.key]}
+            </span>
+          )))}
+        </div>
+      ) : null}
     </>
   );
 
@@ -185,6 +209,18 @@ export function RecordList({
             </tr>
           ))}
         </tbody>
+        {foot ? (
+          <tfoot>
+            <tr>
+              {columnsAt.map((column) => (
+                <td key={column.key} className={column.numeric ? 'record-num' : undefined}>
+                  {foot[column.key] ?? null}
+                </td>
+              ))}
+              {actions ? <td className="record-actions" /> : null}
+            </tr>
+          </tfoot>
+        ) : null}
       </table>
     </div>
   );
@@ -195,7 +231,7 @@ export function RecordList({
       {rows.length === 0
         ? (empty ?? <p className="small muted">Nothing to show yet.</p>)
         : (view === 'table' ? table : card)}
-      {rows.length ? (
+      {rows.length && pageable ? (
         <div className="record-foot">
           <span className="tiny muted">{over.label}</span>
           {over.hasMore ? (

@@ -615,6 +615,10 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .list-item .li-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .list-item .li-title { font-weight: 600; font-size: 0.875rem; display: flex; align-items: center; gap: 7px; }
 .list-item .li-sub { font-size: 0.8125rem; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* A row's text block shrinks before the row does: without this the Consultations rows
+   pushed the whole page 62px sideways at 390px wide. */
+.list-item .who { min-width: 0; flex: 1; }
+.list-item .li-title, .list-item .li-sub { min-width: 0; overflow-wrap: anywhere; }
 
 /* stacked action rows on small screens */
 .row-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
@@ -669,6 +673,9 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 /* One link per row: the anchor covers the row, so the whole row is clickable and the
    accessibility tree still contains exactly one navigation target. */
 .record-link::after { content: ''; position: absolute; inset: 0; }
+.record-table td .record-sub {
+  display: block; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .record-sub {
   display: block; font-size: var(--fs-small); color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch;
@@ -695,6 +702,42 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
   position: relative; z-index: 1;
 }
 
+/* -- totals ----------------------------------------------------------------- */
+.record-table tfoot td {
+  height: var(--row-h-compact); padding: 0 var(--space-3); border-top: 1px solid var(--border);
+  font-size: var(--fs-body); font-weight: 600; color: var(--text); background: var(--surface-2);
+}
+.record-table tfoot td:first-child { border-bottom-left-radius: var(--radius); }
+.record-table tfoot td:last-child { border-bottom-right-radius: var(--radius); }
+.record-total {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-5);
+  padding: var(--space-3) var(--space-4); border-radius: var(--radius);
+  background: var(--surface-2); border: 1px solid var(--border); font-weight: 600;
+}
+.record-total .record-label { font-weight: 500; }
+
+/* -- the row's overflow menu ------------------------------------------------ */
+.record-menu { position: relative; display: inline-flex; }
+.record-menu-panel {
+  position: fixed; z-index: 60; width: 208px; padding: var(--space-1);
+  display: flex; flex-direction: column; gap: 1px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-lg, 0 12px 32px rgba(15, 23, 42, .16));
+}
+.record-menu-item {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--control-h-sm);
+  padding: 0 var(--space-2); border: 0; border-radius: calc(var(--radius) - 3px);
+  background: none; color: var(--text); font: inherit; font-size: var(--fs-body);
+  text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.record-menu-item:hover { background: var(--surface-2); }
+.record-menu-item.danger { color: var(--danger-600, var(--danger)); }
+.record-menu-item:focus-visible { outline: 2px solid var(--brand-500); outline-offset: -2px; }
+@media (pointer: coarse) {
+  .record-menu-item { min-height: 44px; }
+  .record-menu .icon-btn { min-height: 44px; min-width: 44px; }
+}
+
 /* -- footer, states --------------------------------------------------------- */
 .record-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .record-skeletons { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -705,8 +748,13 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 }
 @keyframes record-sheen { from { background-position: 0 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .record-skeleton { animation: none; } }
+/* Touch sizing, stated once and strongly enough to beat .btn.sm: every control the
+   list itself owns is 44px tall under a finger. */
 @media (pointer: coarse) {
-  .record-actions-inner .btn, .record-card-actions .btn { min-height: 44px; }
+  /* `min-height` has to be restated on .btn.sm too: the mobile block further down sets
+     .btn.sm to 38px and, at equal specificity, later wins. */
+  .record-list .btn, .record-list .btn.sm { min-height: 44px; }
+  .record-list .icon-btn { min-height: 44px; min-width: 44px; }
 }
 
 /* appointment / queue rows */

@@ -45,7 +45,8 @@ const PROPS = ['height', 'paddingLeft', 'paddingRight', 'fontSize', 'fontWeight'
   'borderRadius', 'borderTopColor', 'backgroundColor', 'color', 'boxShadow', 'gap'];
 
 /* Height is content, not style, on anything that wraps text. */
-const NO_HEIGHT = ['card', 'card head', 'table cell', 'page header', 'heading'];
+const NO_HEIGHT = ['card', 'card head', 'table cell', 'record row', 'record head cell',
+  'record card', 'record label', 'record menu item', 'page header', 'heading'];
 
 const GROUPS = {
   button: '.btn',
@@ -60,6 +61,12 @@ const GROUPS = {
   'table cell': 'tbody td',
   heading: 'h1, h2, h3',
   'page header': '.page-head, .page-head h1, .page-head p',
+  // The list primitives, measured across every screen that now uses RecordList.
+  'record row': '.record-table tbody td',
+  'record head cell': '.record-table thead th',
+  'record label': '.record-label',
+  'record card': '.record-card',
+  'record menu item': '.record-menu-item',
 };
 
 /* Declared, reasoned exceptions. Key is `<group> <property>`. */

@@ -220,8 +220,12 @@ test('each seat renders its own Consult and Done on its own appointment', () => 
 
 test('every control that calls a patient in goes through the guarded callIn', () => {
   const q = code('src/pages/Queue.jsx');
-  const calls = [...q.matchAll(/onClick=\{\(\) => callIn\(/g)].length;
-  assert.equal(calls, 3, 'the room card, Up next and the token table all use callIn');
+  // The token table no longer wires the click inline: its Call in is an action
+  // descriptor (`run: () => callIn(doctorRow, appt)`) so the same intent can sit in
+  // the ⋯ menu. Same guard, three entry points.
+  const clicks = [...q.matchAll(/onClick=\{\(\) => callIn\(/g)].length;
+  const runs = [...q.matchAll(/run: \(\) => callIn\(/g)].length;
+  assert.equal(clicks + runs, 3, 'the room card, Up next and the token row all use callIn');
   assert.match(q, /canCallNext\(live\.inRoom\)/, 'the limit is re-read from fresh state');
   assert.match(q, /callingRef\.current/, 'a double click cannot write twice');
   assert.doesNotMatch(q, /setStatus\(appt, 'in-consult', 'Called in\.'\)/, 'no unguarded write left');

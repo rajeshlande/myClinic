@@ -7,6 +7,7 @@ import { safeColor } from '../lib/token-slip.mjs';
 import { can } from '../lib/permissions.js';
 import { useToast, Badge, Card, CardHead, Kpi } from '../components/ui.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
+import { RecordList } from '../components/lists/RecordList.jsx';
 import { TrendChart, BarList, Donut, Columns } from '../components/Charts.jsx';
 import { currentMonth, downloadFile, footfallSeries, formatMoney, inMonth, invoiceBalance, monthLabel, monthTotals, recentMonths, toCSV, today, topDiagnoses } from '../lib/logic.mjs';
 import { leadSourceMix } from '../lib/public-booking.mjs';
@@ -62,6 +63,35 @@ export default function Reports() {
     toast.success('Demo receipt events exported.');
   }
 
+  // Two report tables. Neither pages: they are summaries of a chosen month, and a
+  // "1–8 of 8" footer under a summary table is noise. Numeric columns stay numeric.
+  const doctorRows = canReadConsults ? doctors.map((d) => {
+    const stats = reportOutcomes(appointments.filter((a) => a.doctor_id === d.id), month);
+    return {
+      id: d.id,
+      name: d.full_name,
+      appointments: stats.total,
+      visits: inMonth(consultations.filter((c) => c.doctor_id === d.id), month).length,
+      noShow: stats.noShow,
+      billed: monthInvoices.filter((i) => i.doctor_id === d.id).reduce((n, i) => n + Number(i.total_paise), 0),
+    };
+  }) : [];
+
+  const doctorColumns = [
+    { key: 'name', header: 'Doctor', priority: 1, card: 'title' },
+    { key: 'appointments', header: 'Appointments', priority: 1, numeric: true, render: (row) => row.appointments },
+    { key: 'visits', header: 'Consultations', priority: 1, numeric: true, render: (row) => row.visits },
+    { key: 'noShow', header: 'No-shows', priority: 2, numeric: true, render: (row) => row.noShow },
+    ...(financialReady ? [{ key: 'billed', header: 'Billed on current state', priority: 2, numeric: true, card: 'trailing', render: (row) => formatMoney(row.billed) }] : []),
+  ];
+
+  const paymentDayColumns = [
+    { key: 'date', header: 'Date', priority: 1, card: 'title', render: (row) => row.date },
+    { key: 'count', header: 'Payments', priority: 1, numeric: true, render: (row) => row.count },
+    { key: 'invoices', header: 'Invoices', priority: 2, numeric: true, render: (row) => row.invoiceCount },
+    { key: 'amount', header: 'Received', priority: 1, numeric: true, card: 'trailing', render: (row) => formatMoney(row.amount) },
+  ];
+
   return <div className="page stack workspace-print-document" style={{ gap: 16, '--document-accent': safeColor(store.clinic?.brand_color) }}>
     <table className="workspace-print-flow" role="presentation"><PrintIdentity clinic={store.clinic} title="Clinic report" detail={`${monthLabel(month)} · ${store.branchScopeLabel ?? 'Main branch'} · ${scopedDoctorLabel}`} demo={store.mode === 'demo'} /><tbody><tr><td>
     <WorkspacePrintHeader clinic={store.clinic} title="Clinic report" detail={`${monthLabel(month)} · ${store.branchScopeLabel ?? 'Main branch'} · ${scopedDoctorLabel}`} demo={store.mode === 'demo'} />
@@ -89,19 +119,14 @@ export default function Reports() {
       {financialReady ? <Card><CardHead title="Billed by category" sub="Current invoice line totals, not receipts" icon={BarChart3} /><div className="card-body">{cats.complete ? <BarList items={cats.rows.map((c) => ({ label: c.category, value: c.amount }))} format={formatMoney} /> : <p role="status" className="small">Category totals unavailable: bill-level discounts, missing lines or mismatches require manual review. No allocation has been guessed.</p>}</div></Card> : null}
       <Card><CardHead title="Footfall" sub={canReadConsults ? 'Consultations per month' : 'Completed appointments per month'} icon={Users} /><div className="card-body"><Columns series={foot} height={150} /></div></Card>
     </div>
-    {canReadConsults ? <Card><CardHead title="Doctor performance" sub={`${monthLabel(month)} · ${scopedDoctorLabel}`} icon={Stethoscope} /><div className="card-body table-wrap" role="region" aria-label="Scrollable report table" tabIndex={0}><table className="data"><thead><tr><th>Doctor</th><th className="num">Appointments</th><th className="num">Consultations</th><th className="num">No-shows</th>{financialReady ? <th className="num">Billed on current state</th> : null}</tr></thead><tbody>{doctors.map((d) => {
-      const stats = reportOutcomes(appointments.filter((a) => a.doctor_id === d.id), month);
-      const visits = inMonth(consultations.filter((c) => c.doctor_id === d.id), month).length;
-      const amount = monthInvoices.filter((i) => i.doctor_id === d.id).reduce((n, i) => n + Number(i.total_paise), 0);
-      return <tr key={d.id}><td>{d.full_name}</td><td className="num">{stats.total}</td><td className="num">{visits}</td><td className="num">{stats.noShow}</td>{financialReady ? <td className="num">{formatMoney(amount)}</td> : null}</tr>;
-    })}</tbody></table></div></Card> : null}
+    {canReadConsults ? <Card><CardHead title="Doctor performance" sub={`${monthLabel(month)} · ${scopedDoctorLabel}`} icon={Stethoscope} /><div className="card-body"><RecordList label={`Doctor performance · ${monthLabel(month)}`} columns={doctorColumns} rows={doctorRows} rowKey={(row) => row.id} paging={false} density="compact" /></div></Card> : null}
     <div className="grid" style={{ gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
       {canReadConsults ? <Card><CardHead title="Top diagnoses" sub={monthLabel(month)} icon={Activity} /><div className="card-body">{diagnoses.length ? <BarList items={diagnoses.map((d) => ({ label: d.diagnosis, value: d.visits }))} format={(v) => `${v} visits`} /> : <p className="small muted">No diagnoses recorded.</p>}</div></Card> : null}
       <Card><CardHead title="Appointment outcome" sub={monthLabel(month)} icon={CalendarRange} /><div className="card-body"><BarList items={[{ label: 'Completed', value: outcomes.completed }, { label: 'Booked / pending', value: outcomes.pending }, { label: 'Checked in / in consult', value: outcomes.inProgress }, { label: 'No-show', value: outcomes.noShow }, { label: 'Cancelled', value: outcomes.cancelled }, ...(outcomes.other ? [{ label: 'Other', value: outcomes.other }] : [])]} format={(v) => `${v}`} /><p className="tiny faint">{outcomes.completed} completed of {outcomes.total} total appointments, including pending and cancelled.</p></div></Card>
       <Card><CardHead title="Where the diary comes from" sub={monthLabel(month)} icon={Users} /><div className="card-body"><BarList items={sources.map((s) => ({ label: s.label, value: s.count }))} format={(v) => `${v}`} /></div></Card>
       <Card><CardHead title="Today’s estimated utilisation" sub="Assigned active doctors · configured sessions and closures" icon={TrendingUp} /><div className="card-body">{utilisation.ratio === null ? <p className="small muted">No configured capacity for the selected scope today.</p> : <><strong className="kpi-value mono">{Math.round(utilisation.ratio * 100)}%</strong><p className="tiny muted">{utilisation.occupied} of {utilisation.capacity} configured slots occupied today. Estimate; overlapping and off-grid appointments block slots.</p></>}<Button size="sm" variant="ghost" onClick={() => navigate('/app/appointments')}>Open calendar</Button></div></Card>
     </div>
-    {financialReady ? <Card><CardHead title="Demo payments by date" sub={`${paymentReport.daily.length} payment days in ${monthLabel(month)}`} icon={Download} action={<Badge tone="success">{formatMoney(paymentReport.total)}</Badge>} /><div className="card-body table-wrap" role="region" aria-label="Scrollable report table" tabIndex={0}>{paymentReport.daily.length ? <table className="data"><thead><tr><th>Date</th><th className="num">Received</th><th className="num">Payments</th><th className="num">Invoices</th></tr></thead><tbody>{paymentReport.daily.map((r) => <tr key={r.date}><td>{r.date}</td><td className="num">{formatMoney(r.amount)}</td><td className="num">{r.count}</td><td className="num">{r.invoiceCount}</td></tr>)}</tbody></table> : <p className="small muted">No tracked payments in this period.</p>}</div></Card> : null}
+    {financialReady ? <Card><CardHead title="Demo payments by date" sub={`${paymentReport.daily.length} payment days in ${monthLabel(month)}`} icon={Download} action={<Badge tone="success">{formatMoney(paymentReport.total)}</Badge>} /><div className="card-body"><RecordList label={`Demo payments by date · ${monthLabel(month)}`} columns={paymentDayColumns} rows={paymentReport.daily} rowKey={(row) => row.date} paging={false} density="compact" empty={<p className="small muted">No tracked payments in this period.</p>} /></div></Card> : null}
     <div className="workspace-print-footer"><DocumentFooter clinic={store.clinic} reference={`Report · ${monthLabel(month)} · ${store.branchScopeLabel ?? 'Main branch'} · ${scopedDoctorLabel}`} note="Report reflects the selected scope and displayed data." /></div>
     </td></tr></tbody></table>
   </div>;

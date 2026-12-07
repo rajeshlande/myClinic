@@ -179,9 +179,15 @@ test('TokenForm refuses a duplicate before AND at click time, and re-uses the ro
 test('the queue shows attendance and restores no-shows with the same number', () => {
   const q = code('src/pages/Queue.jsx');
   assert.match(q, /<MissedTokens tokens=\{row\.missed\}/, 'no-show tokens are listed, not dropped');
-  assert.match(q, /\.\.\.row\.missed\]\.map/, 'they appear in the token table');
+  assert.match(q, /const rowTokens = \(row\) => \[\.\.\.row\.waiting, \.\.\.row\.booked, \.\.\.row\.completed, \.\.\.row\.missed\]/,
+    'they appear in the token list, which is now a RecordList row set');
   assert.match(q, /row\.missed\.length \?/, 'empty-state logic accounts for them');
-  assert.match(q, /<AttendanceActions appt=\{appt\}/);
+  // The row's buttons come from one descriptor list now, so the guarantee is that the
+  // attendance rules — not the markup — decide which of them exist.
+  assert.match(q, /const \{ canArrive, canReinstate, canMiss \} = attendanceActionsFor\(appt\)/);
+  assert.match(q, /label: 'Arrived'/);
+  assert.match(q, /label: 'Arrived late'/);
+  assert.match(q, /label: 'No show', icon: UserX, danger: true/);
   assert.match(q, /<AttendanceBadge appt=\{appt\}/);
   assert.match(q, /<AttendanceSummary counts=\{counts\}/);
   assert.match(q, /attendanceCounts\(selectedAppointments, date\)/);

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  CheckCircle2, Clock, CreditCard, HandCoins, MessageSquare, PlayCircle, Ticket, Timer, UserPlus, Users, Volume2, ChevronLeft, ChevronRight,
+  CheckCircle2, Clock, CreditCard, HandCoins, LogIn, MessageSquare, PlayCircle, RotateCcw, Ticket, Timer, UserPlus, UserX, Users, Volume2, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
@@ -12,8 +12,10 @@ import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
 import MessageSheet from '../components/MessageSheet.jsx';
 import { tokenMessage } from '../lib/messages.mjs';
-import { appointmentInvoiceState, attendanceCounts, arrivalPatch, noShowPatch } from '../lib/token-policy.mjs';
-import { AttendanceBadge, AttendanceActions, AttendanceSummary, MissedTokens, PriorityBadge } from '../components/TokenAttendance.jsx';
+import { appointmentInvoiceState, attendanceCounts, attendanceOf, arrivalPatch, noShowPatch } from '../lib/token-policy.mjs';
+import { AttendanceBadge, AttendanceSummary, MissedTokens, PriorityBadge, attendanceActionsFor } from '../components/TokenAttendance.jsx';
+import { RecordList } from '../components/lists/RecordList.jsx';
+import { RowMenu } from '../components/lists/RowMenu.jsx';
 import {
   addDays, averageWait, canCallNext, formatDate, formatMoney, formatTime, humanWait, invoiceBalance, nextTokenNo, queueBoard, relativeDay, roomFullMessage, tokenLabel, today, waitedMinutes,
 } from '../lib/logic.mjs';
@@ -48,16 +50,22 @@ export default function Queue() {
     newToken({ doctor_id: id });
   };
 
-  const billingAction = (appt, variant = 'ghost') => {
+  // The billing step as data, so the same intent can be an inline button or a menu item.
+  const billingIntent = (appt) => {
     const result = appointmentInvoiceState(appt, store.invoices);
-    if (result.kind === 'ambiguous') return <Button size="sm" variant={variant} icon={CreditCard} onClick={() => navigate('/app/billing')}>Review billing</Button>;
+    if (result.kind === 'ambiguous') return { key: 'review', label: 'Review billing', icon: CreditCard, run: () => navigate('/app/billing') };
     if (result.kind === 'one') {
       const balance = invoiceBalance(result.invoice);
       return balance > 0
-        ? <Button size="sm" variant={variant} icon={HandCoins} onClick={() => setPayFor(result.invoice)}>Collect {formatMoney(balance)}</Button>
-        : <Button size="sm" variant={variant} icon={CreditCard} onClick={() => navigate(`/invoice/${result.invoice.id}`)}>View invoice</Button>;
+        ? { key: 'collect', label: `Collect ${formatMoney(balance)}`, icon: HandCoins, run: () => setPayFor(result.invoice) }
+        : { key: 'view', label: 'View invoice', icon: CreditCard, run: () => navigate(`/invoice/${result.invoice.id}`) };
     }
-    return <Button size="sm" variant={variant} icon={CreditCard} onClick={() => setFeeFor(appt)}>Bill</Button>;
+    return { key: 'bill', label: 'Bill', icon: CreditCard, run: () => setFeeFor(appt) };
+  };
+
+  const billingAction = (appt, variant = 'ghost') => {
+    const intent = billingIntent(appt);
+    return <Button size="sm" variant={variant} icon={intent.icon} onClick={intent.run}>{intent.label}</Button>;
   };
 
   async function setStatus(appt, status, message) {
@@ -137,6 +145,87 @@ export default function Queue() {
     applyPatch(appt, noShowPatch(),
       `${tokenLabel(appt.token_no)} marked as no show — restore it with Arrived late, not a new token.`);
   }
+
+  /**
+   * One inline action per row — the next step of the visit — and everything else
+   * behind ⋯. Two labelled buttons plus the menu measured 283px in a 1062px table
+   * (27% of the row), and marking someone absent is not a thing to put under the
+   * thumb next to "Call in": destructive and rare actions belong in the menu.
+   */
+  const queueActions = (appt, doctorRow) => {
+    const { canArrive, canReinstate, canMiss } = attendanceActionsFor(appt);
+    const items = [];
+    if (appt.status === 'checked-in') items.push({ key: 'call-in', label: 'Call in', icon: PlayCircle, primary: true, run: () => callIn(doctorRow, appt) });
+    if (appt.status === 'in-consult' && canWriteConsults) items.push({ key: 'consult', label: 'Consult', icon: PlayCircle, primary: true, run: () => startConsultation({ appointment: appt }) });
+    if (canArrive) items.push({ key: 'arrived', label: 'Arrived', icon: LogIn, primary: true, run: () => markArrived(appt) });
+    if (appt.status === 'completed') items.push({ ...billingIntent(appt), primary: true, always: true });
+    if (canReinstate) items.push({ key: 'arrived-late', label: 'Arrived late', icon: RotateCcw, run: () => markArrivedLate(appt) });
+    if (canMiss) items.push({ key: 'no-show', label: 'No show', icon: UserX, danger: true, run: () => markNoShow(appt) });
+    if (appt.token_no) {
+      items.push({
+        key: 'whatsapp', label: 'Send token', icon: MessageSquare,
+        disabled: ['completed', 'no-show'].includes(appt.status),
+        run: () => setMsgFor({ patient: patientOf(appt.patient_id), message: tokenMessage({ clinic: store.clinic, doctor: doctorRow.doctor, patient: patientOf(appt.patient_id), appointment: appt, ahead: null, etaMinutes: null, at: '' }) }),
+      });
+    }
+
+    const inline = items.filter((item) => item.primary).slice(0, 1);
+    const menu = items.filter((item) => !inline.includes(item));
+    return [
+      ...inline.map((item) => (
+        <Button key={item.key} size="sm" variant="subtle" icon={item.icon} disabled={!isToday && !item.always} onClick={item.run}>
+          {item.label}
+        </Button>
+      )),
+      menu.length
+        ? <RowMenu key="menu" label={`More actions for ${tokenLabel(appt.token_no)}`} items={menu.map((item) => ({ ...item, onSelect: item.run, disabled: item.disabled || (!isToday && !item.always) }))} />
+        : null,
+    ].filter(Boolean);
+  };
+
+  const queueColumns = [
+    {
+      key: 'token', header: 'Token', priority: 1, width: 'var(--col-status)', card: 'trailing',
+      render: (appt) => <span className="mono strong">{tokenLabel(appt.token_no)}</span>,
+    },
+    {
+      key: 'patient', header: 'Patient', priority: 1, card: 'title',
+      render: (appt) => {
+        const patient = patientOf(appt.patient_id);
+        const meta = [patient?.code, patient?.phone].filter(Boolean).join(' · ');
+        return (
+          <>
+            <span>{patient?.full_name ?? 'Patient'}</span>
+            {meta ? <span className="record-sub">{meta}</span> : null}
+          </>
+        );
+      },
+    },
+    {
+      key: 'visit', header: 'Visit', priority: 2,
+      render: (appt) => (
+        <>
+          <span>{appt.kind}</span>
+          {appt.reason ? <span className="record-sub">{appt.reason}</span> : null}
+        </>
+      ),
+    },
+    { key: 'scheduled', header: 'Scheduled', priority: 2, width: 112, render: (appt) => <span className="mono">{formatTime(appt.scheduled_at)}</span> },
+    {
+      key: 'waiting', header: 'Waiting', priority: 1, numeric: true, width: 96,
+      render: (appt) => {
+        if (!['checked-in', 'in-consult'].includes(appt.status)) return null;
+        const wait = humanWait(waitedMinutes(appt));
+        return wait === '—' ? null : wait; // a card leaves the field out rather than print a dash
+      },
+    },
+    {
+      key: 'status', header: 'Status', priority: 1, width: 176,
+      render: (appt) => <span className="row wrap" style={{ gap: 4 }}><AttendanceBadge appt={appt} /><PriorityBadge appt={appt} /></span>,
+    },
+  ];
+
+  const rowTokens = (row) => [...row.waiting, ...row.booked, ...row.completed, ...row.missed];
 
   return (
     <div className="page stack" style={{ gap: 16 }}>
@@ -298,74 +387,22 @@ export default function Queue() {
 
             {/* full token table */}
             {row.waiting.length || row.booked.length || row.done || row.missed.length ? (
-              <div className="table-wrap">
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th>Token</th>
-                      <th>Patient</th>
-                      <th>Visit</th>
-                      <th>Scheduled</th>
-                      <th>Waiting</th>
-                      <th>Status</th>
-                      <th className="num no-print">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...row.waiting, ...row.booked, ...row.completed, ...row.missed].map((appt) => {
-                      const patient = patientOf(appt.patient_id);
-                      return (
-                        <tr key={appt.id}>
-                          <td className="strong mono">{tokenLabel(appt.token_no)}</td>
-                          <td>
-                            <button onClick={() => patient && navigate(`/app/patients/${patient.id}`)} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', textAlign: 'left' }}>
-                              <div className="small strong">{patient?.full_name ?? 'Patient'}</div>
-                              <div className="tiny faint">{patient?.code}{patient?.phone ? ` · ${patient.phone}` : ''}</div>
-                            </button>
-                          </td>
-                          <td className="small">{appt.kind}{appt.reason ? <span className="tiny faint" style={{ display: 'block' }}>{appt.reason}</span> : null}</td>
-                          <td className="small mono">{formatTime(appt.scheduled_at)}</td>
-                          <td className="small">{['checked-in', 'in-consult'].includes(appt.status) ? humanWait(waitedMinutes(appt)) : '—'}</td>
-                          <td><AttendanceBadge appt={appt} /> <PriorityBadge appt={appt} /></td>
-                          <td className="num no-print">
-                            <div className="row" style={{ gap: 4, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                              <AttendanceActions appt={appt} disabled={!isToday} onArrived={markArrived}
-                                onArrivedLate={markArrivedLate} onNoShow={markNoShow} />
-                              {appt.status === 'checked-in' ? <Button size="sm" variant="primary" disabled={!isToday} onClick={() => callIn(row, appt)}>Call in</Button> : null}
-                              {canWriteConsults && appt.status === 'in-consult' ? <Button size="sm" variant="primary" icon={PlayCircle} disabled={!isToday} onClick={() => startConsultation({ appointment: appt })}>Consult</Button> : null}
-                              {appt.status === 'completed' ? billingAction(appt) : null}
-                              {appt.token_no ? (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  icon={MessageSquare}
-                                  aria-label="Send the token on WhatsApp"
-                                  disabled={!isToday || ['completed', 'no-show'].includes(appt.status)}
-                                  onClick={() => {
-                                    setMsgFor({
-                                      patient,
-                                      message: tokenMessage({
-                                        clinic: store.clinic,
-                                        doctor: row.doctor,
-                                        patient,
-                                        appointment: appt,
-                                        ahead: null,
-                                        etaMinutes: null,
-                                        at: '',
-                                      }),
-                                    });
-                                  }}
-                                >Token</Button>
-                              ) : null}
-
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <RecordList
+                label={`Tokens · ${row.doctor.full_name}`}
+                columns={queueColumns}
+                rows={rowTokens(row)}
+                rowKey={(appt) => appt.id}
+                rowLabel={(appt) => {
+                  const patient = patientOf(appt.patient_id);
+                  const wait = ['checked-in', 'in-consult'].includes(appt.status) ? `, waiting ${humanWait(waitedMinutes(appt))}` : '';
+                  return `Token ${tokenLabel(appt.token_no)}, ${patient?.full_name ?? 'patient'}, ${attendanceOf(appt).label}${wait}`;
+                }}
+                href={(appt) => {
+                  const patient = patientOf(appt.patient_id);
+                  return patient ? `/app/patients/${patient.id}` : null;
+                }}
+                actions={(appt) => queueActions(appt, row)}
+              />
             ) : (
               <EmptyState
                 icon={Ticket} title="No tokens for this doctor yet"

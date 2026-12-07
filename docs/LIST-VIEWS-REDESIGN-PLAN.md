@@ -57,7 +57,7 @@ reorder, restyle or re-invent them.
 | Fields | per column spec, fixed or `auto` | each with a header on desktop, each labelled on the card |
 | Numeric | fixed width per screen | `text-align: end`, `font-variant-numeric: tabular-nums`, right edge aligned across every row |
 | Status | `96px` fixed | one badge; equal-width column so badges form a vertical line — the single biggest visual improvement on Billing |
-| Actions | `auto`, `flex: none` | max 2 inline buttons + `⋯` overflow; every target ≥ 32px desktop / 44px coarse pointer |
+| Actions | `auto`, `flex: none` | the record's next step inline + `⋯` for the rest (a card may show two; the queue row measured two labelled buttons at 283px of 1062px and gave up the second); a destructive action never sits inline; every target ≥ 32px desktop / 44px coarse pointer |
 
 ### 3.2 Row anatomy, mobile card (≤ 879px)
 
@@ -261,10 +261,10 @@ Estimated effort assumes no new features.
 | Phase | Scope | Effort | Done when |
 | --- | --- | --- | --- |
 | **0 · Foundations** | tokens (`--row-*`, `--col-*`, `--list-max`), `RecordList` + card shell + `Pager` + `usePaged`, gallery route `#/app/lists-preview` for review | 1 day | gallery renders all four shells at four widths; `ui-consistency` still 0 |
-| **1 · Tables** | Queue token table, Day close ×2, Reports ×2 → `RecordList` | 1.5 days | 3 tables, same numbers, right-aligned; no horizontal scroll at 880 |
+| **1 · Tables** | Queue token table, Day close (Money in), Reports ×2 → `RecordList`; `RowMenu`; the `ui-list` gate | 1.5 days | 3 tables, same numbers, right-aligned; no horizontal scroll at 880 |
 | **2 · The paged row lists** | Patients, Billing + shared sort + one page size | 1.5 days | sort works on both; one threshold; row heights uniform |
-| **3 · Consultations, Appointments, Follow-ups** | three row lists + action overflow (removes the dead `⋯` on Consultations) | 1.5 days | ≤2 inline actions per row; no dead affordance |
-| **4 · Secondary lists** | Dashboard ×2, Queue ×2, Patient detail ×3, Team invites, Settings assignments | 1 day | one panel header, one row anatomy, "View all" where it applies |
+| **3 · Consultations, Appointments, Follow-ups** | three row lists + action overflow (removes the dead `⋯` on Consultations) | 1.5 days | one inline action plus `⋯` per row; no dead affordance |
+| **4 · Secondary lists** | Dashboard ×2, Queue ×2, Day close billing checks, Patient detail ×3, Team invites, Settings assignments | 1 day | one panel header, one row anatomy, "View all" where it applies |
 | **5 · Retirement** | delete the old row CSS and per-screen list code; add a gate that fails on `.patient-row`-style bespoke rows | 0.5 day | `grep` for old classes returns nothing; gates green |
 
 ### 9.1 Status
@@ -272,8 +272,12 @@ Estimated effort assumes no new features.
 | Phase | State |
 | --- | --- |
 | 0 · Foundations | **done** — `src/lib/list-view.mjs`, `src/lib/use-media-query.js`, `src/components/lists/RecordList.jsx`, `.record-*` tokens and CSS, gallery at `#/app/lists-preview`, `tests/record-list.test.mjs` (9 tests) |
-| 1 · Tables | next |
+| 1 · Tables | **done** — Queue (token table), Day close (Money in, with a total row), Reports (doctor performance, payments by date) on `RecordList`; `RowMenu` for the rest of a row's actions; `scripts/qa/ui-list.mjs` added as the gate |
 | 2–5 | not started |
+
+Day close's second list (the billing-checks rows) is a secondary panel with its own
+two call-to-action buttons, so it moves in Phase 4 with the other panels rather than
+in Phase 1 with the tables.
 
 The gallery is the review surface for this phase and stays until Phase 5 retires the old
 row CSS: open it at four widths and the same twelve rows appear as a full table, a
@@ -294,7 +298,7 @@ secondary lists are just a density mode.
 | Check | What it proves |
 | --- | --- |
 | existing `scripts/qa/ui-consistency.mjs` | extended with `.record-row/.record-cell/.record-label`: one measurement per class across 17 screens |
-| new `scripts/qa/ui-list.mjs` | at 1440 / 1180 / 880 / 768 / 390: no horizontal page scroll · every row exactly one primary link · numeric cells `text-align: end` + tabular · action targets ≥ 44px on coarse pointers · row-height variance 0 within a list · every visible value on a card has its label · axe clean |
+| `scripts/qa/ui-list.mjs` (**added in Phase 1**) | at 1440 / 1180 / 880 / 768 / 390 on ten screens: no horizontal page scroll · every row exactly one primary link · numeric cells `text-align: right` + tabular · action targets ≥ 44px on coarse pointers · row-height variance ≤ 1px within a list · every visible value on a card has its label. Known exceptions live in the script's `PENDING` list, and an exception that stops happening fails the gate, so it cannot outlive its reason |
 | existing `ui-pilot-parity.mjs` | classic vs `?ui=boardui` still identical on crash/axe/clipping/disabled/focus/RTL/console |
 | `npm run verify` | 880 tests, 31 checks — including `tests/record-list.test.mjs`: one page size, sort vocabulary and stability, footer arithmetic, one link per row, priority columns, labelled card values, empty and busy |
 | print QA (`document-redesign.mjs`) | the three print-only tables are untouched; 9 PDFs, same page counts |
@@ -308,7 +312,7 @@ secondary lists are just a density mode.
 | Row markup changes break existing click handlers (`stopPropagation`, nested buttons) | `href` + sibling actions is the rule; the accessibility tree check (`ui-pilot-ax.mjs`) confirms the row still announces one link, not five |
 | Two shells diverge over time | both render from one column spec; the gallery route in Phase 0 exists so a reviewer can see all four widths on one page |
 | A screen "needs" a bespoke row | the spec has room for a per-screen `render`, not a per-screen layout — if a screen genuinely needs a fifth pattern, it gets a section in `LIST-VIEWS.md` explaining why |
-| Mobile cards push the primary action below the fold | action strip is pinned inside the card (not sticky) and capped at 2 actions + overflow, measured by the gate at 390px |
+| Mobile cards push the primary action below the fold | the action strip sits inside the card and is capped at two actions + overflow, measured by `ui-list.mjs` at 390px (44px minimum under a finger) |
 | Pilot (BoardUI) rows drift from classic | parity gate; the documented deltas stay limited to vendor button metrics |
 
 ---
@@ -339,6 +343,13 @@ gallery existed (Phase 0).
   `.record-link::after` really does cover the whole row (checked with `elementFromPoint`
   in a middle cell and in the last cell), so a row stays one link rather than a grid of
   five.
+- **`tbody tr` in Chrome also matches the head row.** The gate measured a 37px "row"
+  whose parent was `THEAD`; `table.querySelectorAll('tbody tr')` returned three rows for
+  a two-row table. Body rows are now taken from `table.tBodies`, which is what the spec
+  means. Any script that counts rows must do the same.
+- **`.btn.sm` wins at 38px on a phone.** The mobile block sets `.btn.sm { min-height:
+  38px }` after the coarse-pointer block, so an equal-specificity 44px rule lost. Touch
+  sizing inside a list is therefore stated as `.record-list .btn, .record-list .btn.sm`.
 - **Page size is state, not markup.** Server rendering cannot know a coarse pointer, so the
   first paint uses 20 rows and a 10-row device trims after hydration. The footer label is
   computed from what is actually shown, never from the page size.

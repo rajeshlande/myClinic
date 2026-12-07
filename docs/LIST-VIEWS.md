@@ -4,6 +4,10 @@ Every view in the app that renders a collection of records, so that "the same li
 the same" can be checked instead of assumed. Compiled from the source on 2026-12-02
 (HEAD `9635749`); line numbers are where the list is rendered.
 
+**Status:** the redesign in `LIST-VIEWS-REDESIGN-PLAN.md` is converting these; Phase 0
+(shake-out) and Phase 1 (tables: Queue, Day close · Money in, Reports ×2) are done. The
+line numbers below describe the pre-redesign source; they move as each phase lands.
+
 **20 screens carry record lists.** Twelve are primary — the screen exists to show that
 list. Eight more hold a list inside a card, tab or panel. Four forms hold editable
 line-item lists. Beyond those: one global search list and three print-only tables.
@@ -12,7 +16,7 @@ line-item lists. Beyond those: one global search list and three print-only table
 
 | Pattern | Markup | CSS | Where |
 | --- | --- | --- | --- |
-| **Table** | real `<table class="data">` with `<thead>/<tbody>` | `.data`, `.data.compact`, `.num` for tabular figures | Queue, Day close, Reports (×2) |
+| **Table** | real `<table>"` with `<thead>/<tbody>`, or `RecordList` in its table shell | `.data`, `.num`; `RecordList` owns `.record-*` | ~~Queue, Day close, Reports (×2)~~ — all four now use `RecordList` (Phase 1, `c0ced78`+) |
 | **Row list** | `.list-item` rows, each with a `.li-main`/`.li-title` block | `.list-item`, `.list-item:hover`, row-specific `.patient-row`, `.invoice-row`, `.reminder-row` | Patients, Billing, Consultations, Follow-ups, Queue (completed), Patient detail, Patient history, Day close, Dashboard, palette |
 | **Card grid** | one `<Card>` per record in a `.grid.two`/`.three` | `.card.pad`, `.grid.two` | Team members, Subscription plans, Settings · Plan & data |
 | **Line items** | a row of inputs per line, no table | `.list-item` + form fields | Invoice form, Consultation form, Token form, Appointment form |

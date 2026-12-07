@@ -8,6 +8,7 @@ import {
 import { useStore } from '../lib/store.jsx';
 import { useToast, Badge, Card, CardHead, EmptyState, Kpi, StatRow } from '../components/ui.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
+import { RecordList } from '../components/lists/RecordList.jsx';
 import {
   closeFor, closeSnapshot, closeSummary, closeVariance, collectionsFor, dayTotals,
   isClosed, missedCharges, savedCloseView,
@@ -197,6 +198,13 @@ export default function DayClose() {
     </div>
   );
 
+  // Money in: a summary table small enough to never page, with a total row of its own.
+  const methodColumns = [
+    { key: 'method', header: 'Method', priority: 1, card: 'title', render: (row) => <strong>{row.label}</strong> },
+    { key: 'payments', header: 'Payments', priority: 1, numeric: true, width: 110, render: (row) => <span className="mono">{row.count}</span> },
+    { key: 'amount', header: 'Amount', priority: 1, numeric: true, width: 'var(--col-num)', card: 'trailing', render: (row) => <span className="mono">{amount(row.amount)}</span> },
+  ];
+
   return (
     <div className="page stack" style={{ gap: 16 }}>
       <div className="page-head">
@@ -251,32 +259,20 @@ export default function DayClose() {
             />
             <div className="card-body" style={{ paddingTop: 6 }}>
               {money.used.length ? (
-                <div className="table-wrap">
-                  <table className="data compact">
-                    <thead>
-                      <tr><th>Method</th><th className="num">Payments</th><th className="num">Amount</th></tr>
-                    </thead>
-                    <tbody>
-                      {money.rows.map((row) => (
-                        <tr key={row.method}>
-                          <td><strong className="small">{row.label}</strong></td>
-                          <td className="num mono small">{row.count}</td>
-                          <td className="num mono small">{amount(row.amount)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr>
-                        <td><strong>Total</strong></td>
-                        <td className="num mono small"><strong>{money.count}</strong></td>
-                        <td className="num mono small"><strong>{amount(money.total)}</strong></td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                  <p className="tiny faint" style={{ margin: '8px 0 0' }}>
-                    {closed ? 'Payment method totals saved at close.' : 'Tracked payments count on the recorded payment date, including payments on older bills.'}
-                  </p>
-                </div>
+                <>
+                <RecordList
+                  label={`Payments by method · ${formatDate(iso, { withYear: false })}`}
+                  columns={methodColumns}
+                  rows={money.rows}
+                  rowKey={(row) => row.method}
+                  paging={false}
+                  density="compact"
+                  foot={{ method: <strong>Total</strong>, payments: <strong>{money.count}</strong>, amount: <strong>{amount(money.total)}</strong> }}
+                />
+                <p className="tiny faint" style={{ margin: '8px 0 0' }}>
+                  {closed ? 'Payment method totals saved at close.' : 'Tracked payments count on the recorded payment date, including payments on older bills.'}
+                </p>
+                </>
               ) : (
                 <EmptyState
                   icon={IndianRupee} title="No money recorded for this day"

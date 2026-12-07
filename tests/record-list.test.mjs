@@ -12,6 +12,7 @@ after(async () => { await server.close(); });
 const { sortRows, pageWindow, pageSize, PAGE_SIZE, PAGE_SIZE_COARSE } =
   await server.ssrLoadModule('/src/lib/list-view.mjs');
 const { RecordList } = await server.ssrLoadModule('/src/components/lists/RecordList.jsx');
+const { RowMenu } = await server.ssrLoadModule('/src/components/lists/RowMenu.jsx');
 
 const el = React.createElement;
 const render = (props) => renderToStaticMarkup(el(MemoryRouter, null, el(RecordList, props)));
@@ -118,4 +119,55 @@ test('empty and busy states render instead of a table', () => {
   const busy = render({ ...base, rows: [], busy: true });
   assert.match(busy, /aria-busy="true"/);
   assert.match(busy, /record-skeleton/);
+});
+
+test('a total row is a real tfoot, and a summary table does not page', () => {
+  const html = render({
+    ...base,
+    shell: 'table',
+    paging: false,
+    foot: { number: 'Total', total: '₹12,000' },
+  });
+  assert.match(html, /<tfoot>/);
+  assert.match(html, /<tfoot>.*Total.*₹12,000/s);
+  assert.equal((html.match(/<a class="record-link"/g) ?? []).length, 12, 'paging={false} shows every row');
+  assert.doesNotMatch(html, /record-foot/, 'a summary table does not say "12 of 12"');
+  assert.doesNotMatch(html, /Show \d+ more/);
+});
+
+test('the card shell states the total once, labelled', () => {
+  const html = render({ ...base, shell: 'cards', paging: false, foot: { total: '₹12,000' } });
+  assert.match(html, /<div class="record-total">/);
+  assert.match(html, /record-label">Total<\/span> ₹12,000/);
+  assert.doesNotMatch(html, /<tfoot>/);
+});
+
+test('a card omits an empty field instead of printing a dash', () => {
+  const html = render({
+    ...base,
+    rows: [{ ...rows[0], issued: '' }, { ...rows[1], issued: '9 Nov 2026' }],
+    shell: 'cards',
+  });
+  assert.equal((html.match(/record-label">Issued</g) ?? []).length, 1, 'only the row that has a date shows the field');
+  assert.equal((html.match(/record-fields/g) ?? []).length, 1, 'the empty card has no empty field grid at all');
+});
+
+test('a row with nowhere to go is text, not a link to nowhere', () => {
+  const html = render({ ...base, shell: 'table', href: () => null });
+  assert.equal((html.match(/<a /g) ?? []).length, 0);
+  assert.match(html, /record-link-static/);
+});
+
+test('the overflow menu is a disclosure button until it is opened', () => {
+  const html = renderToStaticMarkup(el(RowMenu, { label: 'More actions', items: [{ key: 'a', label: 'No show', onSelect() {} }] }));
+  assert.match(html, /aria-haspopup="menu"/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /aria-label="More actions"/);
+  assert.doesNotMatch(html, /role="menu"/, 'a closed menu is not in the accessibility tree');
+  assert.doesNotMatch(html, /No show/, 'and its items are not focusable either');
+});
+
+test('a menu with nothing enabled renders nothing at all', () => {
+  const html = renderToStaticMarkup(el(RowMenu, { items: [{ key: 'a', label: 'No show', disabled: true }] }));
+  assert.equal(html, '');
 });
