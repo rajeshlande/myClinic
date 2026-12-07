@@ -1,18 +1,19 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Activity, Plus, Stethoscope, MoreHorizontal, Printer, FileText, Clock as ClockIcon, Clock, History } from 'lucide-react';
+import { Activity, Check as CheckIcon, Plus, Stethoscope, Printer, FileText, Clock as ClockIcon, Clock, History, Receipt } from 'lucide-react';
 import { canAutoPriceConsultation, consultationDateRange, linkedConsultationInvoices } from '../lib/consultation-screen.mjs';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { useToast, Avatar, Badge, Card, CardHead, EmptyState, SearchInput, Segmented, Kpi } from '../components/ui.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
+import { RecordList } from '../components/lists/RecordList.jsx';
+import { RowMenu } from '../components/lists/RowMenu.jsx';
+import { SORT_OPTIONS, sortRows } from '../lib/list-view.mjs';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import {
   appointmentsForDate, currentMonth, feeForVisit, formatDate, invoiceNumber, monthLabel, today, patientVisits, followUpDue,
 } from '../lib/logic.mjs';
-
-const PAGE_SIZE = 20;
 
 const VISIT_COUNT_LABEL = (n) => n === 1 ? '1 visit' : `${n} visits`;
 
@@ -29,7 +30,7 @@ export default function Consultations() {
   const [query, setQuery] = useState('');
   const [range, setRange] = useState('month');
   const [doctorId, setDoctorId] = useState('all');
-  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState('recent');
   const startConsultation = useStartConsultation();
   const { patientHistory } = useWorkspaceNavigation();
 
@@ -48,13 +49,16 @@ export default function Consultations() {
       .sort((a, b) => `${b.visited_on}${b.created_at ?? ''}`.localeCompare(`${a.visited_on}${a.created_at ?? ''}`));
   }, [store.consultations, store.patients, from, to, doctorId, query]);
 
-  const total = allRows.length;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const safePage = Math.min(Math.max(page, 1), totalPages);
-  const rows = allRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-
   const patientOf = (id) => store.patients.find((p) => p.id === id);
   const doctorOf = (id) => store.doctors.find((d) => d.id === id);
+  const visitsOf = (patientId) => patientVisits(store.consultations, patientId).length;
+
+  const total = allRows.length;
+  const rows = useMemo(() => sortRows(allRows, sort, {
+    recent: (visit) => `${visit.visited_on}${visit.created_at ?? ''}`,
+    name: (visit) => patientOf(visit.patient_id)?.full_name ?? '',
+    visits: (visit) => visitsOf(visit.patient_id),
+  }), [allRows, sort, store.consultations, store.patients]);
 
   const awaiting = appointmentsForDate(store.appointments, today()).filter((a) => ['checked-in', 'in-consult'].includes(a.status));
   const followUps = followUpDue(store.consultations, { withinDays: 7 });
@@ -109,6 +113,78 @@ export default function Consultations() {
 
   const rangeLabel = (r) => r === 'month' ? monthLabel(currentMonth()) : r === 'today' ? 'Today' : 'Last 7 days';
 
+  const columns = [
+    {
+      // Date and doctor are the first things that stop fitting; the title keeps them
+      // rather than leaving the column empty (see RecordList's `context.has`).
+      key: 'patient', header: 'Patient', priority: 1, card: 'title',
+      render: (visit, context) => {
+        const doctor = doctorOf(visit.doctor_id);
+        // The complaint is why the patient came in: when its column is dropped, the
+        // title carries it rather than the row quietly losing the reason for the visit.
+        const folded = [
+          context?.has('visited') ? null : formatDate(visit.visited_on),
+          context?.has('doctor') ? null : doctor?.full_name,
+          context?.has('complaint') ? null : visit.complaint,
+        ].filter(Boolean).join(' · ');
+        return (
+          <>
+            <span>{patientOf(visit.patient_id)?.full_name ?? 'Patient'}</span>
+            {folded ? <span className="record-sub">{folded}</span> : null}
+          </>
+        );
+      },
+    },
+    { key: 'visited', header: 'Visited', priority: 1, width: 124, render: (visit) => formatDate(visit.visited_on) },
+    {
+      // One chip, most-specific first, with a count for the rest: two chips wrap and a
+      // wrapped cell makes its row taller than its neighbours.
+      key: 'diagnoses', header: 'Diagnoses', priority: 1, width: 150,
+      render: (visit) => {
+        const list = visit.diagnoses ?? [];
+        if (!list.length) return null;
+        return (
+          <span className="row" style={{ gap: 4 }}>
+            <span className="tag">{list[0]}</span>
+            {list.length > 1 ? <span className="tiny faint">+{list.length - 1}</span> : null}
+          </span>
+        );
+      },
+    },
+    { key: 'doctor', header: 'Doctor', priority: 2, width: 160, render: (visit) => doctorOf(visit.doctor_id)?.full_name ?? null },
+    { key: 'complaint', header: 'Complaint', priority: 2, render: (visit) => visit.complaint || null },
+    {
+      key: 'visits', header: 'Visits', priority: 3, numeric: true, width: 72,
+      render: (visit) => visitsOf(visit.patient_id),
+    },
+  ];
+
+  const rowActions = (visit) => {
+    const patient = patientOf(visit.patient_id);
+    const linked = linkedConsultationInvoices(visit, store.invoices);
+    const followUpOpen = Boolean(visit.follow_up_on && !visit.follow_up_done);
+    return [
+      // The visit's next step, inline; everything else is behind ⋯.
+      <Button key="rx" size="sm" variant="subtle" icon={Printer} type="button" onClick={() => handlePrint(visit)}>Rx</Button>,
+      <RowMenu
+        key="more"
+        label={`More actions for ${patient?.full_name ?? 'this visit'}`}
+        items={[
+          { key: 'history', label: 'Patient history', icon: History, onSelect: () => patient && patientHistory(patient.id), hidden: !patient },
+          {
+            key: 'bill',
+            label: linked.length === 1 ? 'View invoice' : 'Create invoice',
+            icon: Receipt,
+            onSelect: () => handleInvoice(visit),
+            hidden: !canBill,
+            disabled: billingId != null,
+          },
+          { key: 'followup', label: 'Mark follow-up done', icon: CheckIcon, onSelect: () => handleFollowUpDone(visit), hidden: !followUpOpen },
+        ]}
+      />,
+    ];
+  };
+
   return (
     <div className="page stack" style={{ gap: 16 }}>
       <div className="row wrap page-titlebar" style={{ gap: 10, alignItems: 'center' }}>
@@ -149,73 +225,40 @@ export default function Consultations() {
         </Card>
       ) : null}
 
-      <div className="row wrap cons-filters" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <div style={{ flex: 1, minWidth: 220 }}><SearchInput value={query} onChange={(e) => { setQuery(e); setPage(1); }} placeholder="Search by patient, complaint or diagnosis" /></div>
-        <Select value={doctorId} onChange={(e) => { setDoctorId(e.target.value); setPage(1); }} style={{ maxWidth: 190 }} aria-label="Doctor">
-          <option value="all">All doctors</option>
-          {store.doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
-        </Select>
-        <Segmented ariaLabel="Consultation date range" value={range} onChange={(v) => { setRange(v); setPage(1); }} options={[{ value: 'today', label: 'Today' }, { value: 'week', label: '7 days' }, { value: 'month', label: 'This month' }]} />
-        {followUps.length ? (
-          <Button size="sm" variant="subtle" icon={Clock} onClick={() => navigate('/app/follow-ups')} type="button">{followUps.length} overdue or due within 7 days</Button>
-        ) : null}
+      <div className="cons-kpis">
+        <Kpi label="Consultations" value={String(total)} icon={Stethoscope} />
+        <Kpi label="With prescription" value={String(withRx)} icon={FileText} accent />
+        <Kpi label="Overdue + due within 7d" value={String(followUps.length)} icon={ClockIcon} tone="warn" />
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-        <div className="cons-kpis">
-          <Kpi label="Consultations" value={String(total)} icon={Stethoscope} />
-          <Kpi label="With prescription" value={String(withRx)} icon={FileText} accent />
-          <Kpi label="Overdue + due within 7d" value={String(followUps.length)} icon={ClockIcon} tone="warn" />
-        </div>
-        <div className="row wrap" style={{ gap: 6, fontSize: 12.5, color: 'var(--muted)' }}>
-          <span>Page {safePage} of {totalPages}</span>
-          <Button size="sm" variant="ghost" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} type="button">‹</Button>
-          <Button size="sm" variant="ghost" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)} type="button">›</Button>
-        </div>
-      </div>
-
-      <Card>
-        <CardHead title={`${total} consultation${total === 1 ? '' : 's'}`} sub={rangeLabel(range)} icon={Stethoscope} />
-        <div className="card-body" style={{ paddingTop: 8 }}>
-          {rows.length ? (
-            <div className="consult-list" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 8 }}>
-              {rows.map((visit) => {
-                const patient = patientOf(visit.patient_id);
-                const doctor = doctorOf(visit.doctor_id);
-                const visits = patient ? patientVisits(store.consultations, patient.id).length : 0;
-                return (
-                  <div key={visit.id} className="list-item row wrap" style={{ gap: 10, alignItems: 'center', padding: '10px', border: '1px solid var(--border)', borderRadius: 5, cursor: 'pointer' }}
-                    onClick={() => patient && navigate(`/app/patients/${patient.id}`)}>
-                    <Avatar name={patient?.full_name ?? 'Patient'} size="sm" tone={doctor?.color} />
-                    <div className="who" style={{ minWidth: 0, flex: 1 }}>
-                      <div className="li-title row wrap" style={{ gap: 6, alignItems: 'baseline' }}>
-                        <span className="li-title-text">{patient?.full_name ?? 'Patient'}</span>
-                        {(visit.diagnoses ?? []).slice(0, 2).map((d) => <span key={d} className="tag">{d}</span>)}
-                        <Badge tone="neutral" size="sm">{VISIT_COUNT_LABEL(visits)}</Badge>
-                      </div>
-                      <span className="li-sub">{formatDate(visit.visited_on)} · {doctor?.full_name ?? 'Doctor'} · {visit.complaint}</span>
-                    </div>
-                    <div className="actions">
-                      {patient ? <Button size="sm" variant="ghost" icon={History} onClick={(e) => { e.stopPropagation(); patientHistory(patient.id); }} type="button">History</Button> : null}
-                      <Button size="sm" variant="ghost" icon={Printer} onClick={(e) => { e.stopPropagation(); handlePrint(visit); }} type="button" title="Print prescription">Rx</Button>
-                      {canBill ? (
-                        <Button size="sm" variant="subtle" disabled={billingId != null} onClick={(e) => { e.stopPropagation(); handleInvoice(visit); }} type="button">{linkedConsultationInvoices(visit, store.invoices).length === 1 ? 'View invoice' : 'Bill'}</Button>
-                      ) : null}
-                      {visit.follow_up_on && !visit.follow_up_done ? (
-                        <Button size="sm" variant="subtle" onClick={(e) => { e.stopPropagation(); handleFollowUpDone(visit); }} type="button">F/U done</Button>
-                      ) : null}
-                      <MoreHorizontal size={16} style={{ color: 'var(--muted)', cursor: 'default' }} />
-                    </div>
-                  </div>
-                );
-              })}
+      <RecordList
+        label="Consultations"
+        rows={rows}
+        columns={columns}
+        href={(visit) => (patientOf(visit.patient_id) ? `/app/patients/${visit.patient_id}` : null)}
+        rowLabel={(visit) => `${patientOf(visit.patient_id)?.full_name ?? 'Patient'}, ${formatDate(visit.visited_on)}`}
+        actions={rowActions}
+        sort={{ value: sort, onChange: setSort, options: SORT_OPTIONS.filter((option) => ['recent', 'name', 'visits'].includes(option.value)) }}
+        toolbar={(
+          <>
+            <div style={{ flex: 1, minWidth: 200 }}>
+              <SearchInput value={query} onChange={(e) => setQuery(e)} placeholder="Search by patient, complaint or diagnosis" />
             </div>
-          ) : (
-            <EmptyState icon={Stethoscope} title="No consultations in this range" description="Start a consultation from the queue or a patient chart."
-              action={<Button size="sm" variant="primary" icon={Plus} onClick={() => openForm(null, null)}>New consultation</Button>} />
-          )}
-        </div>
-      </Card>
+            <Select value={doctorId} onChange={(e) => setDoctorId(e.target.value)} style={{ maxWidth: 190 }} aria-label="Doctor">
+              <option value="all">All doctors</option>
+              {store.doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
+            </Select>
+            <Segmented ariaLabel="Consultation date range" value={range} onChange={setRange} options={[{ value: 'today', label: 'Today' }, { value: 'week', label: '7 days' }, { value: 'month', label: 'This month' }]} />
+            {followUps.length ? (
+              <Button size="sm" variant="subtle" icon={Clock} onClick={() => navigate('/app/follow-ups')} type="button">{followUps.length} due</Button>
+            ) : null}
+          </>
+        )}
+        empty={(
+          <EmptyState icon={Stethoscope} title={`No consultations ${range === 'today' ? 'today' : range === 'week' ? 'in the last 7 days' : rangeLabel(range).toLowerCase()}`} description="Start a consultation from the queue or a patient chart."
+            action={<Button size="sm" variant="primary" icon={Plus} onClick={() => openForm(null, null)}>New consultation</Button>} />
+        )}
+      />
 
     </div>
   );

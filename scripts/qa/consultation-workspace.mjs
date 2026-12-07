@@ -73,7 +73,7 @@ for (const source of ['dashboard', 'queue', 'appointments', 'consultations', 'pa
     if (source === 'queue') await page.getByRole('button', { name: 'Consult T-77' }).click();
     if (source === 'appointments') {
       await page.getByRole('tab', { name: 'List', exact: true }).click();
-      await page.locator('.appt-list-row').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
+      await page.locator('[aria-label="Appointments"] tbody tr').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
     }
     if (source === 'consultations') await page.locator('.waiting-queue .appt').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
   }

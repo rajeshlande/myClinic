@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   BellRing, CalendarPlus, Check, Clock, Copy, MessageSquare, Phone, Repeat, Send,
-  UserX, X,
+  UserX,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { canMessage } from '../lib/messages.mjs';
 import { useToast, Avatar, Badge, Card, CardHead, EmptyState, IconButton, Kpi, Modal, Segmented } from '../components/ui.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
+import { RecordList } from '../components/lists/RecordList.jsx';
+import { RowMenu } from '../components/lists/RowMenu.jsx';
+import { SORT_OPTIONS } from '../lib/list-view.mjs';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import {
   addDays, daysBetween, followUpDue, formatDate, relativeDay, today,
@@ -25,8 +28,7 @@ export default function FollowUps() {
   const [window_, setWindow] = useState('7');
   const { newAppointment } = useWorkspaceNavigation();
   const [messageFor, setMessageFor] = useState(null);
-  const [draftsShown, setDraftsShown] = useState(6);
-  const [lapsedShown, setLapsedShown] = useState(8);
+  const [recallSort, setRecallSort] = useState('due');
   const [clock, setClock] = useState(() => Date.now());
   const storeRef = useRef(store);
   storeRef.current = store;
@@ -174,7 +176,51 @@ export default function FollowUps() {
     when: formatDate(messageFor.consultation?.follow_up_on, { weekday: true }),
   }) : '';
 
-  const Row = ({ consultation, tone }) => {
+  /* --------------------------------------------------------------- recall list */
+  // One recall list, not two: Overdue and Due soon were the same rows with a different
+  // card head, and the state a person scans for ("3d overdue", "Due today") is now the
+  // sub-line under the due date.
+  const recalls = useMemo(
+    () => [...overdue, ...todayDue, ...upcoming].sort((a, b) => a.follow_up_on.localeCompare(b.follow_up_on)),
+    [overdue, todayDue, upcoming],
+  );
+
+  const recallColumns = [
+    {
+      key: 'patient', header: 'Patient', priority: 1, card: 'title',
+      render: (consultation, context) => {
+        const patient = patientOf(consultation.patient_id);
+        const folded = [
+          context?.has('kind') ? null : (consultation.diagnoses ?? [])[0] ?? 'follow-up',
+          context?.has('doctor') ? null : doctorOf(consultation.doctor_id)?.full_name,
+        ].filter(Boolean).join(' · ');
+        return (
+          <>
+            <span>{patient?.full_name ?? 'Patient'}</span>
+            {folded ? <span className="record-sub">{folded}</span> : null}
+          </>
+        );
+      },
+    },
+    {
+      key: 'due', header: 'Due', priority: 1, width: 116,
+      render: (consultation) => {
+        const days = daysBetween(t, consultation.follow_up_on);
+        return (
+          <>
+            <span>{formatDate(consultation.follow_up_on, { withYear: false })}</span>
+            <span className={`record-sub${days < 0 ? ' danger' : ''}`}>
+              {days < 0 ? `${Math.abs(days)}d overdue` : days === 0 ? 'Due today' : `in ${days}d`}
+            </span>
+          </>
+        );
+      },
+    },
+    { key: 'kind', header: 'Kind', priority: 2, width: 150, render: (consultation) => (consultation.diagnoses ?? [])[0] ?? 'follow-up' },
+    { key: 'doctor', header: 'Doctor', priority: 2, width: 160, render: (consultation) => doctorOf(consultation.doctor_id)?.full_name ?? null },
+  ];
+
+  const recallActions = (consultation) => {
     const patient = patientOf(consultation.patient_id);
     const days = daysBetween(t, consultation.follow_up_on);
     const possibleBooking = store.appointments.some((a) => a.patient_id === consultation.patient_id && a.doctor_id === consultation.doctor_id && a.kind === 'Follow-up' && a.status === 'booked' && a.scheduled_on >= t);
@@ -185,25 +231,105 @@ export default function FollowUps() {
       if (possibleBooking && !window.confirm('A follow-up may already be booked with this doctor. Continue to book another?')) return;
       newAppointment({ patient_id: consultation.patient_id, doctor_id: consultation.doctor_id, scheduled_on: consultation.follow_up_on >= t ? consultation.follow_up_on : t, scheduled_at: '', kind: 'Follow-up' });
     };
-    return (
-      <div className="list-item" style={{ cursor: 'default' }}>
-        <Avatar name={patient?.full_name ?? 'Patient'} size="sm" tone={doctorOf(consultation.doctor_id)?.color} />
-        <button className="li-main" onClick={() => patient && navigate(`/app/patients/${patient.id}`)} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', textAlign: 'left' }}>
-          <span className="li-title">{patient?.full_name ?? 'Patient'}</span>
-          <span className="li-sub">
-            {(consultation.diagnoses ?? [])[0] ?? 'follow-up'} · {doctorOf(consultation.doctor_id)?.full_name ?? 'Doctor'}{possibleBooking ? ' · Possible existing booking — review' : ''}{suppressed ? ' · Recently sent or skipped — review log' : ''}
-          </span>
-        </button>
-        <Badge tone={tone}>{days < 0 ? `${Math.abs(days)}d overdue` : days === 0 ? 'Due today' : `in ${days}d`}</Badge>
-        <div className="row-actions no-print">
-          {patient?.phone ? <a className="icon-btn plain sm" aria-label="Call patient" href={`tel:${patient.phone.replace(/\s/g, '')}`}><Phone size={14} /></a> : null}
-          <Button size="sm" variant="ghost" icon={MessageSquare} disabled={!permission.ok || possibleBooking || suppressed || store.mode === 'live'} title={!permission.ok ? permission.reason : possibleBooking ? 'Review the possible existing booking first' : suppressed ? 'Review the reminder log' : undefined} onClick={() => setMessageFor({ consultation, patient })}>Remind</Button>
-          <Button size="sm" variant="subtle" icon={CalendarPlus} onClick={booking}>Book</Button>
-          <Button size="sm" variant="ghost" icon={Check} disabled={store.mode === 'live'} onClick={() => markDone(consultation)}>Done</Button>
-        </div>
-      </div>
-    );
+    const blocked = !permission.ok ? permission.reason
+      : possibleBooking ? 'Review the possible existing booking first'
+        : suppressed ? 'Review the reminder log — one was sent or skipped recently' : undefined;
+    return [
+      <Button key="remind" size="sm" variant="subtle" icon={MessageSquare} disabled={Boolean(blocked) || store.mode === 'live'} title={blocked} onClick={() => setMessageFor({ consultation, patient })}>Remind</Button>,
+      <RowMenu
+        key="more"
+        label={`More actions for ${patient?.full_name ?? 'this recall'}`}
+        items={[
+          { key: 'book', label: 'Book appointment', icon: CalendarPlus, onSelect: booking },
+          { key: 'call', label: patient?.phone ? `Call ${patient.phone}` : 'No phone on file', icon: Phone, disabled: !patient?.phone, hint: 'This patient has no phone number on file', onSelect: () => { window.location.href = `tel:${String(patient?.phone ?? '').replace(/\s/g, '')}`; } },
+          { key: 'done', label: 'Close follow-up', icon: Check, disabled: store.mode === 'live', hint: 'Server-confirmed logging is not available yet', onSelect: () => markDone(consultation) },
+          { key: 'open', label: 'Open patient chart', icon: UserX, hidden: !patient, onSelect: () => navigate(`/app/patients/${patient.id}`) },
+        ]}
+      />,
+    ];
   };
+
+  /* ------------------------------------------------------------ reminder queue */
+  const draftColumns = [
+    {
+      key: 'patient', header: 'Patient', priority: 1, card: 'title',
+      render: (draft, context) => {
+        // "Possible existing booking" is a state, so it is the State badge, not a
+        // sentence in the sub-line that disappears when the Message column is hidden.
+        const folded = [
+          draft.title,
+          draft.sub ? `· ${draft.sub}` : '',
+          draft.activity ? `· ${draft.activity} today; not confirmed sent` : null,
+        ].filter(Boolean).join(' ');
+        void context;
+        return (
+          <>
+            <span>{draft.patient_name}</span>
+            <span className="record-sub">{folded}</span>
+          </>
+        );
+      },
+    },
+    {
+      key: 'kind', header: 'Kind', priority: 1, width: 108,
+      render: (draft) => {
+        const kind = reminderKind(draft.kind);
+        return <Badge tone={kind.tone}>{kind.label}</Badge>;
+      },
+    },
+    {
+      key: 'message', header: 'Message', priority: 2, width: 330,
+      render: (draft) => <span className="record-ellipsis">{draft.text}</span>,
+    },
+    {
+      key: 'state', header: 'State', priority: 1, width: 110,
+      render: (draft) => (draft.hold
+        ? <Badge tone="neutral">Held</Badge>
+        : draft.possibleBooking
+          ? <Badge tone="warn">Review</Badge>
+          : <Badge tone="success">Ready</Badge>),
+    },
+  ];
+
+  const draftActions = (draft) => {
+    const held = store.mode === 'live' || draft.possibleBooking || draft.hold;
+    const reason = store.mode === 'live' ? 'Reminder actions are disabled in live mode'
+      : draft.possibleBooking ? 'Review the possible existing booking first'
+        : draft.hold ? 'Held during quiet hours' : undefined;
+    return [
+      <Button key="copy" size="sm" variant="subtle" icon={Copy} disabled={held} title={reason} onClick={() => copyDraft(draft)}>Copy</Button>,
+      <RowMenu
+        key="more"
+        label={`More actions for ${draft.patient_name}`}
+        items={[
+          { key: 'whatsapp', label: 'Open WhatsApp', icon: MessageSquare, disabled: held, hint: reason, onSelect: () => openWhatsApp(draft) },
+          { key: 'sent', label: 'Mark sent', icon: Check, disabled: held, hint: reason, onSelect: () => markSent(draft) },
+          { key: 'skip', label: 'Skip today', icon: Clock, danger: true, disabled: store.mode === 'live', hint: 'Reminder actions are disabled in live mode', onSelect: () => skipDraft(draft) },
+        ]}
+      />,
+    ];
+  };
+
+  /* --------------------------------------------------------------- gone quiet */
+  const lapsedColumns = [
+    {
+      key: 'patient', header: 'Patient', priority: 1, card: 'title',
+      render: (consultation) => (
+        <>
+          <span>{patientOf(consultation.patient_id)?.full_name ?? 'Patient'}</span>
+          <span className="record-sub">{consultation.diagnoses?.[0] ?? 'visit'}</span>
+        </>
+      ),
+    },
+    {
+      key: 'lastSeen', header: 'Last seen', priority: 1, width: 130,
+      render: (consultation) => formatDate(consultation.visited_on, { withYear: false }),
+    },
+    {
+      key: 'doctor', header: 'Doctor', priority: 2, width: 160,
+      render: (consultation) => doctorOf(consultation.doctor_id)?.full_name ?? null,
+    },
+  ];
 
   return (
     <div className="page stack" style={{ gap: 16 }}>
@@ -219,11 +345,6 @@ export default function FollowUps() {
           <h3>Recall list</h3>
           <span className="tiny muted">Follow-up dates set inside consultations. Closing one keeps the clinical record.</span>
         </div>
-        <Segmented
-          ariaLabel="Follow-up date range"
-          value={window_} onChange={setWindow}
-          options={[{ value: '0', label: 'Today' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }]}
-        />
       </div>
 
       {store.mode === 'live' ? <div role="status" className="notice warn"><strong>Reminder actions are temporarily disabled.</strong><span className="tiny">Server-confirmed reminder logging and cross-device deduplication are not yet available. No action is saved as a draft.</span></div> : null}
@@ -263,36 +384,15 @@ export default function FollowUps() {
           ) : null}
 
           {queue.drafts.length ? (
-            <>
-              <div className="reminder-list">
-                {queue.drafts.slice(0, draftsShown).map((draft) => {
-                  const kind = reminderKind(draft.kind);
-                  return (
-                    <div key={draft.key} className="list-item reminder-row" style={{ cursor: 'default' }}>
-                      <Avatar name={draft.patient_name} size="sm" />
-                      <div className="li-main">
-                        <span className="li-title">{draft.patient_name}</span>
-                        <span className="li-sub">{draft.title}{draft.sub ? ` · ${draft.sub}` : ''}{draft.possibleBooking ? ' · Possible existing booking — review before sending' : ''}{draft.activity ? ` · ${draft.activity} today; not confirmed sent` : ''}</span>
-                      </div>
-                      <Badge tone={kind.tone}>{kind.label}</Badge>
-                      <div className="row-actions no-print">
-                        <Button size="sm" variant="ghost" icon={Copy} disabled={store.mode === 'live' || draft.possibleBooking || draft.hold} onClick={() => copyDraft(draft)}>Copy</Button>
-                        <Button size="sm" variant="subtle" icon={MessageSquare} disabled={store.mode === 'live' || draft.possibleBooking || draft.hold} onClick={() => openWhatsApp(draft)}>WhatsApp</Button>
-                        <Button size="sm" variant="ghost" icon={Check} disabled={store.mode === 'live' || draft.possibleBooking || draft.hold} onClick={() => markSent(draft)}>Sent</Button>
-                        <IconButton icon={X} label={`Skip ${draft.patient_name}`} disabled={store.mode === 'live'} className="plain sm" onClick={() => skipDraft(draft)} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              {queue.total > draftsShown ? (
-                <div className="list-more no-print">
-                  <button className="btn ghost" onClick={() => setDraftsShown((n) => n + 6)}>
-                    Show {Math.min(6, queue.total - draftsShown)} more
-                  </button>
-                </div>
-              ) : null}
-            </>
+            <RecordList
+              label="Reminder queue"
+              rows={queue.drafts}
+              columns={draftColumns}
+              rowKey={(draft) => draft.key}
+              actions={draftActions}
+              paging={{ size: 6 }}
+              empty={null}
+            />
           ) : (
             <EmptyState
               icon={Check} title="Nothing to chase right now"
@@ -334,39 +434,42 @@ export default function FollowUps() {
 
       <div className="split">
         <div className="stack" style={{ gap: 16 }}>
-          <Card>
-            <CardHead title="Overdue" sub="Reach out first — these patients were expected back" icon={UserX} action={<Badge tone="danger">{overdue.length}</Badge>} />
-            <div className="card-body" style={{ paddingTop: 8 }}>
-              {overdue.length ? overdue.map((c) => <Row key={c.id} consultation={c} tone="danger" />) : <EmptyState icon={Check} title="Nothing overdue" description="Every recall in this window has been seen or closed." />}
-            </div>
-          </Card>
-          <Card>
-            <CardHead title="Due soon" sub={`Today and the next ${window_} days`} icon={BellRing} action={<Badge tone="warn">{todayDue.length + upcoming.length}</Badge>} />
-            <div className="card-body" style={{ paddingTop: 8 }}>
-              {todayDue.length + upcoming.length ? [...todayDue, ...upcoming].map((c) => <Row key={c.id} consultation={c} tone={c.follow_up_on === t ? 'warn' : 'info'} />) : <EmptyState icon={BellRing} title="No recalls in this window" description="Set a follow-up date during the next consultation and it will appear here." />}
-            </div>
-          </Card>
+          <RecordList
+            label="Recalls"
+            heading="Recalls"
+            rows={recalls}
+            columns={recallColumns}
+            href={(consultation) => (patientOf(consultation.patient_id) ? `/app/patients/${consultation.patient_id}` : null)}
+            rowLabel={(consultation) => `${patientOf(consultation.patient_id)?.full_name ?? 'Patient'}, due ${formatDate(consultation.follow_up_on, { withYear: false })}`}
+            actions={recallActions}
+            sort={{ value: recallSort, onChange: setRecallSort, options: SORT_OPTIONS.filter((option) => ['due', 'name'].includes(option.value)) }}
+            toolbar={(
+              <Segmented
+                ariaLabel="Follow-up date range"
+                value={window_} onChange={setWindow}
+                options={[{ value: '0', label: 'Today' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }]}
+              />
+            )}
+            empty={(
+              <EmptyState icon={BellRing} title="No recalls in this window" description="Set a follow-up date during the next consultation and it will appear here." />
+            )}
+          />
         </div>
 
         <div className="stack" style={{ gap: 16 }}>
-          <Card>
-            <CardHead title="Gone quiet" sub="No visit in 60 days" icon={Repeat} />
-            <div className="card-body" style={{ paddingTop: 8 }}>
-              {lapsed.length ? <>{lapsed.slice(0, lapsedShown).map((c) => {
-                const patient = patientOf(c.patient_id);
-                return (
-                  <div key={c.id} className="list-item" style={{ cursor: 'default' }}>
-                    <Avatar name={patient?.full_name ?? 'Patient'} size="sm" />
-                    <button className="li-main" onClick={() => patient && navigate(`/app/patients/${patient.id}`)} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', textAlign: 'left' }}>
-                      <span className="li-title">{patient?.full_name ?? 'Patient'}</span>
-                      <span className="li-sub">last seen {formatDate(c.visited_on, { withYear: false })} · {c.diagnoses?.[0] ?? 'visit'}</span>
-                    </button>
-                    <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: c.patient_id })}>Book</Button>
-                  </div>
-                );
-              })}{lapsed.length > lapsedShown ? <Button variant="ghost" onClick={() => setLapsedShown((n) => n + 8)}>Show more</Button> : null}</> : <p className="small muted">No qualifying patients found in the available consultation records.</p>}
-            </div>
-          </Card>
+          <RecordList
+            label="Gone quiet"
+            heading="Gone quiet"
+            rows={lapsed}
+            columns={lapsedColumns}
+            href={(consultation) => (patientOf(consultation.patient_id) ? `/app/patients/${consultation.patient_id}` : null)}
+            rowLabel={(consultation) => `${patientOf(consultation.patient_id)?.full_name ?? 'Patient'}, last seen ${formatDate(consultation.visited_on, { withYear: false })}`}
+            actions={(consultation) => [
+              <Button key="book" size="sm" variant="subtle" icon={CalendarPlus} onClick={() => newAppointment({ patient_id: consultation.patient_id })}>Book</Button>,
+            ]}
+            paging={{ size: 5 }}
+            empty={<p className="small muted" style={{ margin: 0 }}>No qualifying patients found in the available consultation records.</p>}
+          />
 
           <Card className="pad feature">
             <div className="row" style={{ gap: 8, marginBottom: 8 }}>

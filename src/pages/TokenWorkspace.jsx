@@ -8,11 +8,11 @@ import { useKit } from '../components/uikit/KitContext.jsx';
 import TokenForm from '../components/TokenForm.jsx';
 
 export default function TokenWorkspace() {
-  const { Button } = useKit();
   const location = useLocation();
   return <TokenWorkspaceContent key={location.key} />;
 }
 function TokenWorkspaceContent() {
+  const { Button } = useKit();
   const store = useStore();
   const location = useLocation();
   const navigate = useNavigate();

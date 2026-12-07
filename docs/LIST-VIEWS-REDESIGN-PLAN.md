@@ -274,7 +274,8 @@ Estimated effort assumes no new features.
 | 0 · Foundations | **done** — `src/lib/list-view.mjs`, `src/lib/use-media-query.js`, `src/components/lists/RecordList.jsx`, `.record-*` tokens and CSS, gallery at `#/app/lists-preview`, `tests/record-list.test.mjs` (9 tests) |
 | 1 · Tables | **done** — Queue (token table), Day close (Money in, with a total row), Reports (doctor performance, payments by date) on `RecordList`; `RowMenu` for the rest of a row's actions; `scripts/qa/ui-list.mjs` added as the gate |
 | 2 · The paged row lists | **done** — Patients (Patient · ID · Flags · Age/sex · Phone · Last seen · Visits · Dues · Book) and Billing (Invoice · Patient · Issued · Last method · Total · Status) on `RecordList`, both with the shared sort vocabulary and the one page size; the depth budget is now measured from the list's own width (§13.1) |
-| 3–5 | not started |
+| 3 · Consultations, Appointments, Follow-ups | **done** — Consultations (Patient · Visited · Diagnoses · Doctor · Complaint · Visits), the Appointments list view (Time · Patient · Visit type · Doctor · Status, reachable at `?view=list`), and Follow-ups (one merged Recalls list, the reminder queue, Gone quiet) on `RecordList`; every row now offers one inline action plus `⋯`, and the dead `⋯` on Consultations is gone. The last `ui-list` exception went with it: there are no dated exceptions left |
+| 4–5 | not started |
 
 Day close's second list (the billing-checks rows) is a secondary panel with its own
 two call-to-action buttons, so it moves in Phase 4 with the other panels rather than
@@ -299,7 +300,7 @@ secondary lists are just a density mode.
 | Check | What it proves |
 | --- | --- |
 | existing `scripts/qa/ui-consistency.mjs` | extended with `.record-row/.record-cell/.record-label`: one measurement per class across 17 screens |
-| `scripts/qa/ui-list.mjs` (**added in Phase 1**) | at 1440 / 1180 / 880 / 768 / 390 on ten screens: no horizontal page scroll · **no table scrolls inside its own card** (added in Phase 2) · every row exactly one primary link · numeric cells `text-align: right` + tabular · action targets ≥ 44px on coarse pointers · row-height variance ≤ 1px within a list · every visible value on a card has its label. Known exceptions live in the script's `PENDING` list, and an exception that stops happening fails the gate, so it cannot outlive its reason |
+| `scripts/qa/ui-list.mjs` (**added in Phase 1**) | at 1440 / 1180 / 880 / 768 / 390 on ten screens — Appointments is measured in its list view, via `?view=list` (added in Phase 3), because the day board is not a row list: no horizontal page scroll · **no table scrolls inside its own card** (added in Phase 2) · every row exactly one primary link · numeric cells `text-align: right` + tabular · action targets ≥ 44px on coarse pointers · row-height variance ≤ 1px within a list · every visible value on a card has its label. Known exceptions live in the script's `PENDING` list, and an exception that stops happening fails the gate, so it cannot outlive its reason |
 | existing `ui-pilot-parity.mjs` | classic vs `?ui=boardui` still identical on crash/axe/clipping/disabled/focus/RTL/console |
 | `npm run verify` | 888 tests, 31 checks — including `tests/record-list.test.mjs`: one page size, sort vocabulary and stability, footer arithmetic, one link per row, priority columns, labelled card values, empty and busy |
 | print QA (`document-redesign.mjs`) | the three print-only tables are untouched; 9 PDFs, same page counts |
@@ -381,3 +382,37 @@ gallery existed (Phase 0).
 - **A forced shell in the gallery needs a width limit too.** The gallery's "table, all
   three priorities" example is a reference shape, not a responsive one; below 880px it now
   says so in words instead of demonstrating a table that scrolls under its card edge.
+
+### 13.2 What Phase 3 learned about rows
+
+- **A menu that closes on scroll can close itself.** `RowMenu` closes on any scroll so a
+  `position: fixed` panel never drifts away from its row. It also focused its first item,
+  and focusing an item below the fold scrolls the window — so a `⋯` near the bottom of the
+  screen opened and shut in the same frame. The panel now focuses with
+  `preventScroll: true` and ignores a scroll that lands within 150ms of opening.
+- **A cell that folds text must fold the *important* text.** On Consultations the title
+  carried the date and doctor when their columns were dropped, but not the complaint —
+  which is why the patient came in. A 1280px screen showed the diagnosis chip and no
+  reason for the visit. Fixed by folding the complaint too; the rule is that a dropped
+  column's content moves up rather than disappearing.
+- **"Most recent first" sorted oldest-first.** An ISO date is a string, and the shared
+  comparator sorted strings ascending; Patients, Billing and Consultations all offered
+  "Most recent first" and all showed their oldest record at the top. `sortRows` now names
+  the orders that read largest-first (`recent`, `amount`, `visits`).
+- **A nowrap block inside a cell sets that column's minimum width.** One long sub-line
+  made the Appointments table 23px wider than its card at 880px; `contain: inline-size`
+  takes the block's intrinsic width out of the column's minimum, and the ellipsis was
+  already there to handle the rest.
+- **Kit components must be asked for in the component that renders them.** Five workspace
+  screens had been split into a wrapper and a `…Content` component, and
+  `const { Button } = useKit()` stayed behind in the wrapper: saving a consultation,
+  opening an old appointment's edit link, and every invoice/patient/token workspace
+  crashed at render with `ReferenceError: Button is not defined`. `tests/kit-scope.test.mjs`
+  now reads the source and fails on the pattern, so the class of bug cannot come back.
+- **The screen-level QA scripts are part of the redesign.** They located rows by the old
+  classes (`.consult-list .list-item`, `.appt-list-row`, `.reminder-row`, `.patient-row`,
+  `.invoice-row`), which Phases 1–2 had already deleted, and three of them imported
+  Playwright from a hardcoded `/tmp` path. All of them now use the same `MYCLINIC_QA_URL`
+  + `MYCLINIC_PLAYWRIGHT` convention and row selectors that match the new anatomy; a
+  `⋯` action is opened through one shared helper that retries until `aria-expanded` is
+  true.

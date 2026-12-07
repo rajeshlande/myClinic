@@ -37,6 +37,23 @@ test('sortRows reads numbers largest first, strings in numeric collation', () =>
   assert.deepEqual(sortRows(rows, 'amount', { amount: (row) => row.amount }).map((row) => row.id), ['b', 'a', 'c']);
 });
 
+test('most recent first means the newest row, not the oldest', () => {
+  // ISO dates are strings, so a plain string comparator sorted them ascending and every
+  // list labelled "Most recent first" showed its oldest record at the top.
+  const visits = [
+    { id: 'old', on: '2026-11-01' },
+    { id: 'new', on: '2026-12-01' },
+    { id: 'mid', on: '2026-11-15' },
+  ];
+  assert.deepEqual(sortRows(visits, 'recent', { recent: (row) => row.on }).map((row) => row.id), ['new', 'mid', 'old']);
+  assert.deepEqual(sortRows(visits, 'due', { due: (row) => row.on }).map((row) => row.id), ['old', 'mid', 'new'], 'due soonest is the other direction');
+  assert.deepEqual(
+    sortRows([{ id: 'a', v: 2 }, { id: 'b', v: 9 }, { id: 'c', v: null }], 'visits', { visits: (row) => row.v }).map((row) => row.id),
+    ['b', 'a', 'c'],
+    'a count still reads largest first',
+  );
+});
+
 test('sortRows is stable, sinks missing values, and leaves an unknown sort alone', () => {
   const rows = [
     { id: 'a', due: null },
@@ -186,7 +203,16 @@ test('the overflow menu is a disclosure button until it is opened', () => {
   assert.doesNotMatch(html, /No show/, 'and its items are not focusable either');
 });
 
-test('a menu with nothing enabled renders nothing at all', () => {
-  const html = renderToStaticMarkup(el(RowMenu, { items: [{ key: 'a', label: 'No show', disabled: true }] }));
-  assert.equal(html, '');
+test('a menu with nothing to say renders nothing at all', () => {
+  assert.equal(renderToStaticMarkup(el(RowMenu, { items: [] })), '');
+  assert.equal(renderToStaticMarkup(el(RowMenu, { items: [{ key: 'a', label: 'No show', hidden: true }] })), '');
+});
+
+test('an action that cannot run is shown disabled, with its reason', () => {
+  // "Remind" is unavailable because the patient opted out — that is information. The
+  // menu used to drop the item and look empty instead.
+  const html = renderToStaticMarkup(el(RowMenu, {
+    items: [{ key: 'remind', label: 'Remind', disabled: true, hint: 'Patient opted out of messages' }],
+  }));
+  assert.match(html, /aria-haspopup="menu"/);
 });

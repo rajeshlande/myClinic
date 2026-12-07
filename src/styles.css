@@ -696,9 +696,22 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
    accessibility tree still contains exactly one navigation target. */
 .record-link::after { content: ''; position: absolute; inset: 0; }
 .record-table td .tag, .record-table td .badge { flex: none; }
+/* One line of prose inside a cell: ellipsised, and `contain` keeps the prose out of the
+   column's minimum width — a message preview is the one cell whose text is longer than
+   the column should ever be. */
+.record-ellipsis {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  contain: inline-size;
+}
 .record-table td .record-sub {
   display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   line-height: 1.2; /* a second line must still fit inside --row-h */
+  /* A nowrap block's min-content width *is* its text, and a table column cannot be
+     narrower than its min-content — so one long sub-line ("Fever and body ache for 3
+     days · New consultation · Dr. Imran Sheikh") made the whole table 23px wider than
+     the card. `contain: inline-size` takes the block's intrinsic width out of the
+     column's minimum; the ellipsis already handles the overflow. */
+  contain: inline-size;
 }
 .record-sub {
   display: block; font-size: var(--fs-small); color: var(--muted);
@@ -755,6 +768,8 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
   text-align: left; cursor: pointer; touch-action: manipulation;
 }
 .record-menu-item:hover { background: var(--surface-2); }
+.record-menu-item:disabled { color: var(--faint); cursor: not-allowed; }
+.record-menu-item:disabled:hover { background: none; }
 .record-menu-item.danger { color: var(--danger-600, var(--danger)); }
 .record-menu-item:focus-visible { outline: 2px solid var(--brand-500); outline-offset: -2px; }
 @media (pointer: coarse) {
@@ -779,6 +794,9 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
      .btn.sm to 38px and, at equal specificity, later wins. */
   .record-list .btn, .record-list .btn.sm { min-height: 44px; }
   .record-list .icon-btn { min-height: 44px; min-width: 44px; }
+  /* A segmented control moved into a list's toolbar is a list control now: 30px is a
+     mouse target, not a thumb's. */
+  .record-list .segmented button { min-height: 44px; padding-inline: 14px; }
 }
 
 /* appointment / queue rows */

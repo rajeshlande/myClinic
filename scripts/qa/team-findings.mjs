@@ -1,10 +1,15 @@
-import { chromium } from '/tmp/pw/node_modules/playwright/index.mjs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const { chromium } = await import(process.env.MYCLINIC_PLAYWRIGHT
+  ? pathToFileURL(path.resolve(process.env.MYCLINIC_PLAYWRIGHT)).href
+  : 'playwright');
+const QA_ORIGIN = new URL(process.env.MYCLINIC_QA_URL || 'http://localhost:5199').origin;
 import assert from 'node:assert/strict';
 import { availableSlots } from '../../src/lib/schedule.mjs';
 const browser=await chromium.launch();const ctx=await browser.newContext({viewport:{width:1280,height:900}});
-await ctx.route('**/*',r=>new URL(r.request().url()).origin==='http://127.0.0.1:4205'?r.continue():r.abort());
+await ctx.route('**/*',r=>new URL(r.request().url()).origin===QA_ORIGIN?r.continue():r.abort());
 const p=await ctx.newPage();p.setDefaultTimeout(8000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
-const base='http://127.0.0.1:4205/#/app/team';await p.goto(base,{waitUntil:'domcontentloaded'});await p.getByRole('button',{name:'Invite staff'}).waitFor();
+const base=QA_ORIGIN+'/#/app/team';await p.goto(base,{waitUntil:'domcontentloaded'});await p.getByRole('button',{name:'Invite staff'}).waitFor();
 const original=await p.evaluate(()=>JSON.parse(localStorage.getItem('myclinic.demo.v1')));const owner=original.staff.find(x=>x.role==='owner'),doc=original.staff.find(x=>x.role==='doctor');
 async function state(){return p.evaluate(()=>JSON.parse(localStorage.getItem('myclinic.demo.v1')))}
 async function load(s,ownerView=true){await p.evaluate(x=>localStorage.setItem('myclinic.demo.v1',JSON.stringify(x)),s);await p.reload({waitUntil:'domcontentloaded'});await p.getByRole('heading',{name:'Doctors & staff'}).waitFor();if(ownerView)await p.getByRole('button',{name:'Invite staff'}).waitFor()}

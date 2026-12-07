@@ -21,11 +21,18 @@ export function RowMenu({ label = 'More actions', items = [], className = '' }) 
   const [pos, setPos] = useState(null);
   const triggerRef = useRef(null);
   const panelRef = useRef(null);
-  const enabled = items.filter((item) => !item.disabled && !item.hidden);
-  if (!enabled.length) return null;
+  // When the panel opened. Focusing an item that sits below the fold scrolls the page,
+  // and this menu closes on scroll so a fixed panel never drifts away from its row —
+  // which meant the menu shut itself the instant it opened near the bottom of the
+  // window. Focus is placed without scrolling, and a scroll that arrives in the same
+  // breath as the open is the browser's own, not the user's.
+  const openedAt = useRef(0);
+  const visible = items.filter((item) => !item.hidden);
+  if (!visible.length) return null;
 
   useLayoutEffect(() => {
     if (!open) { setPos(null); return; }
+    openedAt.current = performance.now();
     const rect = triggerRef.current.getBoundingClientRect();
     const below = rect.bottom + 6;
     // Flip above when there is no room below, so the last row of a list is usable.
@@ -47,12 +54,15 @@ export function RowMenu({ label = 'More actions', items = [], className = '' }) 
       const next = event.key === 'ArrowDown' ? (index + 1) % focusable.length : (index - 1 + focusable.length) % focusable.length;
       focusable[index === -1 ? 0 : next].focus();
     };
-    const close = () => setOpen(false);
+    const close = () => {
+      if (performance.now() - openedAt.current < 150) return;
+      setOpen(false);
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     window.addEventListener('resize', close);
     window.addEventListener('scroll', close, true);
-    panelRef.current?.querySelector('button:not(:disabled)')?.focus();
+    panelRef.current?.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
@@ -82,7 +92,7 @@ export function RowMenu({ label = 'More actions', items = [], className = '' }) 
           className="record-menu-panel"
           style={pos ? { top: pos.top, left: pos.left } : { visibility: 'hidden' }}
         >
-          {enabled.map((item) => {
+          {visible.map((item) => {
             const Icon = item.icon;
             return (
               <button
@@ -90,6 +100,8 @@ export function RowMenu({ label = 'More actions', items = [], className = '' }) 
                 type="button"
                 role="menuitem"
                 className={`record-menu-item${item.danger ? ' danger' : ''}`}
+                disabled={item.disabled}
+                title={item.disabled ? item.hint : undefined}
                 onClick={() => { setOpen(false); triggerRef.current?.focus(); item.onSelect?.(); }}
               >
                 {Icon ? <Icon size={15} aria-hidden="true" /> : null}

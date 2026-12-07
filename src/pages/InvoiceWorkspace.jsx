@@ -7,12 +7,12 @@ import { useKit } from '../components/uikit/KitContext.jsx';
 import InvoiceForm from '../components/InvoiceForm.jsx';
 
 export default function InvoiceWorkspace() {
-  const { Button } = useKit();
   const { id } = useParams();
   const [params] = useSearchParams();
   return <InvoiceWorkspaceContent key={`${id ?? 'new'}:${params.toString()}`} id={id} patientId={params.get('patient')} appointmentId={params.get('appointment')} />;
 }
 function InvoiceWorkspaceContent({ id, patientId, appointmentId }) {
+  const { Button } = useKit();
   const store = useStore();
   const navigate = useNavigate();
   const location = useLocation();

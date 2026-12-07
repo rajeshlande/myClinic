@@ -10,6 +10,8 @@ import { useKit } from '../components/uikit/KitContext.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import { DayBoard, WeekGrid } from '../components/DayBoard.jsx';
+import { RecordList } from '../components/lists/RecordList.jsx';
+import { RowMenu } from '../components/lists/RowMenu.jsx';
 import MessageSheet from '../components/MessageSheet.jsx';
 import { appointmentMessage } from '../lib/messages.mjs';
 import {
@@ -29,7 +31,10 @@ export default function Appointments() {
   const [params] = useSearchParams();
   const [date, setDate] = useState(params.get('date') || today());
   const [doctorId, setDoctorId] = useState('all');
-  const [view, setView] = useState('day');
+  // `?view=list` is a real address, not just a segmented control: the list is the view a
+  // front desk keeps open on a second monitor, and the QA gate needs a URL that reaches
+  // it without clicking.
+  const [view, setView] = useState(params.get('view') === 'list' ? 'list' : 'day');
   const [msgFor, setMsgFor] = useState(null); // { patient, message }
   const [status, setStatus] = useState('all');
   const [query, setQuery] = useState('');
@@ -132,6 +137,103 @@ export default function Appointments() {
 
   const openNew = (slot, doctor) => {
     newAppointment({ scheduled_on: date, scheduled_at: slot ?? nextFree?.time ?? '', doctor_id: doctor ?? nextFree?.doctor_id ?? (doctorId !== 'all' ? doctorId : doctorsShown[0]?.id ?? ''), duration_minutes: store.clinic?.slot_minutes ?? 15 });
+  };
+
+  // One day is read in time order, so this list offers no sort control at all: the
+  // shortlist of orders that would make sense here is empty.
+  const listRows = useMemo(
+    () => [...filtered].sort((a, b) => String(a.scheduled_at ?? '').localeCompare(String(b.scheduled_at ?? ''))),
+    [filtered],
+  );
+
+  const columns = [
+    {
+      key: 'time', header: 'Time', priority: 1, width: 76,
+      render: (appt) => <span className="mono" title={formatSlotRange(appt.scheduled_at, appt.duration_minutes ?? 15)}>{String(appt.scheduled_at ?? '').slice(0, 5)}</span>,
+    },
+    {
+      // The reason is what the doctor reads first; the type and the doctor fold in here
+      // once their own columns stop fitting.
+      key: 'patient', header: 'Patient', priority: 1, card: 'title',
+      render: (appt, context) => {
+        const meta = [
+          appt.reason || 'no reason noted',
+          context?.has('kind') ? null : appt.kind,
+          context?.has('doctor') ? null : doctorOf(appt.doctor_id)?.full_name,
+        ].filter(Boolean).join(' · ');
+        return (
+          <>
+            <span>{patientOf(appt.patient_id)?.full_name ?? 'Patient'}</span>
+            <span className="record-sub">{meta}</span>
+          </>
+        );
+      },
+    },
+    { key: 'kind', header: 'Visit type', priority: 2, width: 150, render: (appt) => appt.kind },
+    { key: 'doctor', header: 'Doctor', priority: 2, width: 160, render: (appt) => doctorOf(appt.doctor_id)?.full_name ?? null },
+    {
+      key: 'status', header: 'Status', priority: 1, width: 110,
+      render: (appt) => {
+        const meta = statusMeta(appt.status);
+        return <Badge tone={meta.tone}>{meta.label}</Badge>;
+      },
+    },
+  ];
+
+  /** The row's next step, inline. Everything else is one disclosure away. */
+  const rowActions = (appt) => {
+    const todayAction = appt.scheduled_on === today();
+    const inline = [
+      appt.status === 'booked' ? (
+        <Button key="checkin" size="sm" variant="subtle" icon={LogIn} disabled={!todayAction} onClick={() => setApptStatus(appt, 'checked-in', 'Patient checked in.')}>Check in</Button>
+      ) : null,
+      canWriteConsults && appt.status === 'checked-in' && todayAction ? (
+        <Button key="start" size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Start</Button>
+      ) : null,
+      canWriteConsults && appt.status === 'in-consult' && todayAction ? (
+        <Button key="notes" size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Write notes</Button>
+      ) : null,
+      appt.status === 'completed' ? (
+        <Button key="chart" size="sm" variant="subtle" onClick={() => navigate(`/app/patients/${appt.patient_id}`)}>Chart</Button>
+      ) : null,
+      ['cancelled', 'no-show'].includes(appt.status) ? (
+        <Button key="undo" size="sm" variant="ghost" icon={RotateCcw} disabled={appt.scheduled_on < today()} onClick={() => undoStatus(appt)}>Undo</Button>
+      ) : null,
+    ].filter(Boolean);
+
+    const patient = patientOf(appt.patient_id);
+    const doctor = doctorOf(appt.doctor_id);
+    const rest = [
+      {
+        key: 'reschedule', label: 'Reschedule', icon: Pencil,
+        onSelect: () => editAppointment(appt.id),
+        hidden: appt.status !== 'booked',
+        disabled: appt.scheduled_on < today(),
+      },
+      {
+        key: 'noshow', label: 'Mark no-show', icon: UserX,
+        onSelect: () => setApptStatus(appt, 'no-show', 'Marked as a no-show.'),
+        hidden: appt.status !== 'booked',
+        disabled: !todayAction,
+      },
+      {
+        key: 'cancel', label: 'Cancel & release slot', icon: X, danger: true,
+        onSelect: () => setCancelFor(appt),
+        hidden: appt.status !== 'no-show',
+        disabled: appt.scheduled_on < today(),
+      },
+      {
+        key: 'whatsapp', label: 'Send on WhatsApp', icon: MessageSquare,
+        onSelect: () => setMsgFor({
+          patient, message: appointmentMessage({ clinic: store.clinic, doctor, patient, appointment: appt }),
+        }),
+      },
+    ];
+
+    return [
+      ...inline.slice(0, 1),
+      <RowMenu key="more" label={`More actions for ${patient?.full_name ?? 'this appointment'}`} items={rest} />,
+    ];
   };
 
   return (
@@ -275,59 +377,21 @@ export default function Appointments() {
       ) : null}
 
       {(view === 'list' || view === 'day') && (view === 'list' || query || status !== 'all') ? (
-        <Card className="appt-list-card">
-          <CardHead
-            title={`${filtered.length} appointment${filtered.length === 1 ? '' : 's'}`}
-            sub={formatDate(date, { weekday: true })}
-            icon={CalendarDays}
-            action={<Badge tone="brand">{board.summary.done} completed</Badge>}
-          />
-          <div className="card-body" style={{ paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {filtered.length ? filtered.map((appt) => {
-              const patient = patientOf(appt.patient_id);
-              const doctor = doctorOf(appt.doctor_id);
-              const meta = statusMeta(appt.status);
-              const live = LIVE_STATUSES.includes(appt.status);
-              return (
-                <div key={appt.id} className={`appt-list-row ${live ? 'live' : ''}`}>
-                  <div className="appt-list-ident">
-                    <Avatar name={patient?.full_name} size="sm" tone={doctor?.color} />
-                    <span className="schedule-time mono" title={formatSlotRange(appt.scheduled_at, appt.duration_minutes ?? 15)}>{appt.scheduled_at?.slice(0, 5)}</span>
-                  </div>
-                  <button type="button" className="appt-list-details" onClick={() => navigate(`/app/patients/${appt.patient_id}`)}>
-                    <b>{patient?.full_name ?? 'Patient'}</b>
-                    <span className="tiny muted">{appt.kind} · {doctor?.full_name} · {appt.reason || 'no reason noted'}</span>
-                  </button>
-                  <div className="appt-list-controls">
-                    <Badge tone={meta.tone}>{meta.label}</Badge>
-                    <div className="appt-list-actions no-print">
-                      {appt.status === 'booked' ? (
-                        <>
-                          <Button size="sm" variant="subtle" icon={LogIn} disabled={appt.scheduled_on !== today()} onClick={() => setApptStatus(appt, 'checked-in', 'Patient checked in.')}>Check in</Button>
-                          <IconButton icon={Pencil} label="Reschedule" size={15} disabled={appt.scheduled_on < today()} onClick={() => editAppointment(appt.id)} />
-                          <IconButton icon={UserX} label="No-show" size={15} disabled={appt.scheduled_on !== today()} onClick={() => setApptStatus(appt, 'no-show', 'Marked as a no-show.')} />
-                        </>
-                      ) : null}
-                      {canWriteConsults && appt.status === 'checked-in' && appt.scheduled_on === today() ? <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => startConsultation({ appointment: appt })}>Start</Button> : null}
-                      {canWriteConsults && appt.status === 'in-consult' && appt.scheduled_on === today() ? <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => startConsultation({ appointment: appt })}>Write notes</Button> : null}
-                      {appt.status === 'completed' ? <Button size="sm" variant="subtle" onClick={() => navigate(`/app/patients/${appt.patient_id}`)}>Chart</Button> : null}
-                      {['cancelled', 'no-show'].includes(appt.status) ? <Button size="sm" variant="ghost" icon={RotateCcw} disabled={appt.scheduled_on < today()} onClick={() => undoStatus(appt)}>Undo</Button> : null}
-                      {appt.status === 'no-show' ? <Button size="sm" variant="ghost" disabled={appt.scheduled_on < today()} onClick={() => setCancelFor(appt)}>Cancel & release</Button> : null}
-                      <IconButton icon={MessageSquare} label="Send the appointment on WhatsApp" size={15} onClick={() => setMsgFor({
-                        patient, message: appointmentMessage({ clinic: store.clinic, doctor, patient, appointment: appt }),
-                      })} />
-                    </div>
-                  </div>
-                </div>
-              );
-            }) : (
-              <EmptyState
-                icon={Search} title="Nothing matches this filter"
-                description="Clear the search or switch back to All to see the whole day."
-                action={<Button size="sm" variant="subtle" onClick={() => { setQuery(''); setStatus('all'); }}>Clear filters</Button>} />
-            )}
-          </div>
-        </Card>
+        <RecordList
+          label="Appointments"
+          className="appt-list-card"
+          rows={listRows}
+          columns={columns}
+          href={(appt) => `/app/patients/${appt.patient_id}`}
+          rowLabel={(appt) => `${patientOf(appt.patient_id)?.full_name ?? 'Patient'} at ${String(appt.scheduled_at ?? '').slice(0, 5)}`}
+          actions={rowActions}
+          empty={(
+            <EmptyState
+              icon={Search} title="Nothing matches this filter"
+              description="Clear the search or switch back to All to see the whole day."
+              action={<Button size="sm" variant="subtle" onClick={() => { setQuery(''); setStatus('all'); }}>Clear filters</Button>} />
+          )}
+        />
       ) : null}
 
       {/* ── dialogs ────────────────────────────────────────────────── */}

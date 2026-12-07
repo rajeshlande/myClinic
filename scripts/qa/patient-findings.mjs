@@ -22,19 +22,23 @@ try {
   const visit = {id:'synthetic-visit',patient_id:patient.id,doctor_id:owner.id,appointment_id:'other-appointment',visited_on:clock,created_at:`${clock}T10:00:00Z`,complaint:'Fictional complaint',diagnoses:[],prescription:[],vitals:{}};
   const invoice = {id:'synthetic-invoice',number:'INV-FAKE',patient_id:patient.id,appointment_id:'different-appointment',issued_on:clock,total_paise:10000,paid_paise:10000,status:'paid',lines:[],branch_id:original.activeBranchId};
   const seed = {...original,patients:[patient],appointments:[appt('morning','09:00'),appt('evening','16:00')],consultations:[visit],invoices:[invoice]};
+  // Phase 2 moved Patients onto RecordList: a row is a <tr> in the table shell (or a
+  // card under 600px of list width), and the row's navigation target is its one link.
+  const rows = () => page.locator('[aria-label="Patients"] tbody tr, .record-card');
+  const openRow = (index = 0) => rows().nth(index).locator('a.record-link').first().click();
   async function load(s, route='/app/patients') {
     await page.evaluate((state)=>localStorage.setItem('myclinic.demo.v1',JSON.stringify(state)),s);
     await page.goto(base + route); await page.reload();
     await page.locator('.page').last().waitFor();
   }
   await load(seed); await page.getByRole('heading',{name:'Patient records'}).waitFor();
-  assert.match(await page.locator('.patient-row').innerText(),/0 yr/);
+  assert.match(await rows().innerText(),/0 yr/);
   assert.equal(await page.getByRole('button',{name:'More actions'}).count(),0);
   const downloading=page.waitForEvent('download'); await page.getByRole('button',{name:'Export',exact:true}).click();
   const csv=await readFile(await (await downloading).path(),'utf8');assert.match(csv,/\nPT-00001,'=1\+1,/);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   console.log('mobile list, age zero, inert CSV and removed dead control PASS');
-  await page.locator('.patient-row button').first().click();await page.getByText('Clinical timeline').waitFor();
+  await openRow();await page.getByText('Clinical timeline').waitFor();
   assert.match(await page.locator('body').innerText(),/Next appointment Today at 9:00 am/);
   assert.match(await page.locator('body').innerText(),/billing to review/);
   await page.getByRole('tab',{name:/Visits/}).click(); assert.equal(await page.getByRole('button',{name:'Appointment invoice'}).count(),0);
@@ -44,14 +48,14 @@ try {
   console.log('chart sorts appointments, does not guess linkage or bill from same-day invoice PASS');
   await load(seed, '/app/patients/synthetic-patient');await page.getByText('Clinical timeline').waitFor();
   await page.getByRole('button',{name:'Archive patient'}).click();await page.getByRole('button',{name:'Archive',exact:true}).click();
-  await page.getByRole('heading',{name:'Patient records'}).waitFor();assert.equal(await page.locator('.patient-row').count(),0);
-  await page.getByRole('button',{name:'Show archived patients'}).click();assert.equal(await page.locator('.patient-row').count(),1);
-  await page.locator('.patient-row button').first().click();await page.getByText('Clinical timeline').waitFor();
+  await page.getByRole('heading',{name:'Patient records'}).waitFor();assert.equal(await rows().count(),0);
+  await page.getByRole('button',{name:'Show archived patients'}).click();assert.equal(await rows().count(),1);
+  await openRow();await page.getByText('Clinical timeline').waitFor();
   assert.equal(await page.getByRole('button',{name:'New consultation'}).count(),0);
   await page.getByRole('button',{name:'Edit',exact:true}).click();await page.getByLabel('City').fill('Fictional city');await page.getByRole('button',{name:'Save changes'}).click();
   await page.getByText('Clinical timeline').waitFor();
   let state=await page.evaluate(()=>JSON.parse(localStorage.getItem('myclinic.demo.v1')));assert.equal(state.patients[0].archived,true);assert.equal(state.patients[0].age_years,0);
-  await page.getByRole('button',{name:'Restore patient'}).click();await page.getByRole('button',{name:'Restore',exact:true}).click();await page.getByRole('heading',{name:'Patient records'}).waitFor();assert.equal(await page.locator('.patient-row').count(),1);
+  await page.getByRole('button',{name:'Restore patient'}).click();await page.getByRole('button',{name:'Restore',exact:true}).click();await page.getByRole('heading',{name:'Patient records'}).waitFor();assert.equal(await rows().count(),1);
   console.log('archive, preserved status on edit, zero age on edit, authorized restore PASS');
   await page.getByRole('button',{name:'Register patient',exact:true}).first().click();await page.getByLabel('Full name *').fill('Fictional invalid age');
   await page.getByLabel('Approx. age (years)').fill('-5');await page.getByRole('button',{name:'Register patient',exact:true}).click();
@@ -62,13 +66,13 @@ try {
   console.log('registration blocks negative age and saves zero PASS');
   const front={...seed,staff:[{...owner,role:'frontdesk'}],appointments:[appt('completed','09:00','completed')],consultations:[]};
   await load(front);await page.getByRole('heading',{name:'Patient records'}).waitFor();
-  assert.doesNotMatch(await page.locator('.patient-row').innerText(),/last seen —/);
-  await page.getByLabel('Date to filter by').selectOption('lastVisit');await page.getByLabel('Quick date range').selectOption('today');assert.equal(await page.locator('.patient-row').count(),1);
+  assert.doesNotMatch(await rows().innerText(),/last seen —/);
+  await page.getByLabel('Date to filter by').selectOption('lastVisit');await page.getByLabel('Quick date range').selectOption('today');assert.equal(await rows().count(),1);
   const downloading2=page.waitForEvent('download');await page.getByRole('button',{name:'Export',exact:true}).click();const frontCsv=await readFile(await (await downloading2).path(),'utf8');assert.ok(frontCsv.includes(clock));
   console.log('front desk last-seen label, filter and export PASS');
   const archivedFront={...front,patients:[{...patient,archived:true}]};
   await load(archivedFront);await page.getByRole('heading',{name:'Patient records'}).waitFor();
-  await page.getByRole('button',{name:'Show archived patients'}).click();await page.locator('.patient-row button').first().click();
+  await page.getByRole('button',{name:'Show archived patients'}).click();await openRow();
   await page.getByText('Appointments & records').waitFor();assert.equal(await page.getByRole('button',{name:'Restore patient'}).count(),0);
   await page.getByRole('button',{name:'Edit',exact:true}).click();await page.getByLabel('City').fill('Desk edit');await page.getByRole('button',{name:'Save changes'}).click();
   await page.getByText('Appointments & records').waitFor();state=await page.evaluate(()=>JSON.parse(localStorage.getItem('myclinic.demo.v1')));assert.equal(state.patients[0].archived,true);
@@ -76,6 +80,6 @@ try {
   const doctor={...seed,staff:[{...owner,role:'doctor'}],invoices:[{...invoice, paid_paise:0, status:'unpaid'}]}; await load(doctor);await page.getByRole('heading',{name:'Patient records'}).waitFor();
   assert.equal(await page.getByRole('tab',{name:'Has dues'}).count(),0);assert.doesNotMatch(await page.locator('body').innerText(),/with dues/);
   const downloading3=page.waitForEvent('download');await page.getByRole('button',{name:'Export',exact:true}).click();const docCsv=await readFile(await (await downloading3).path(),'utf8');assert.doesNotMatch(docCsv,/Outstanding/);
-  await page.locator('.patient-row button').first().click();await page.getByText('Clinical timeline').waitFor();await page.getByRole('tab',{name:/Visits/}).click();assert.equal(await page.getByRole('button',{name:'Review billing'}).count(),0);
+  await openRow();await page.getByText('Clinical timeline').waitFor();await page.getByRole('tab',{name:/Visits/}).click();assert.equal(await page.getByRole('button',{name:'Review billing'}).count(),0);
   assert.deepEqual(errors,[]);console.log('doctor dues and billing controls hidden; no browser errors PASS');
 } finally { await browser.close(); }

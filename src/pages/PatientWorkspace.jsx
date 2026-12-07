@@ -7,11 +7,11 @@ import { useKit } from '../components/uikit/KitContext.jsx';
 import PatientForm from '../components/PatientForm.jsx';
 
 export default function PatientWorkspace() {
-  const { Button } = useKit();
   const { id } = useParams();
   return <PatientWorkspaceContent key={id ?? 'new'} id={id} />;
 }
 function PatientWorkspaceContent({ id }) {
+  const { Button } = useKit();
   const store = useStore();
   const navigate = useNavigate();
   const location = useLocation();

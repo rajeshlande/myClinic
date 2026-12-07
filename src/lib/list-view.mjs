@@ -31,16 +31,26 @@ export const SORT_OPTIONS = Object.freeze([
 ]);
 
 /**
- * Numbers sort largest first — a list of invoices is read for the big ones. Strings
- * sort with numeric collation so PT-2 comes before PT-10. Missing values sink to the
- * bottom in either direction rather than pretending to be zero.
+ * Which orders read largest-first. Numbers already compare that way; strings compare
+ * with numeric collation, so PT-2 comes before PT-10, and the direction has to be
+ * stated. "Most recent first" was sorting oldest-first in every list that had it —
+ * an ISO date is a string, and a string comparator sorts ascending.
  */
-function compareValues(a, b) {
+const DESCENDING = new Set(['recent', 'amount', 'visits']);
+
+/**
+ * Strings sort with numeric collation so PT-2 comes before PT-10; numbers sort largest
+ * first in a descending order. Missing values sink to the bottom in either direction
+ * rather than pretending to be zero.
+ */
+function compareValues(a, b, descending = false) {
   if (a === b) return 0;
   if (a === null || a === undefined || a === '') return 1;
   if (b === null || b === undefined || b === '') return -1;
-  if (typeof a === 'number' && typeof b === 'number') return b - a;
-  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+  const order = typeof a === 'number' && typeof b === 'number'
+    ? a - b
+    : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+  return descending ? -order : order;
 }
 
 /**
@@ -51,9 +61,10 @@ function compareValues(a, b) {
 export function sortRows(rows, sort, accessors = {}) {
   const read = accessors[sort];
   if (!read) return rows;
+  const descending = DESCENDING.has(sort);
   return rows
     .map((row, index) => ({ row, index }))
-    .sort((left, right) => compareValues(read(left.row), read(right.row)) || left.index - right.index)
+    .sort((left, right) => compareValues(read(left.row), read(right.row), descending) || left.index - right.index)
     .map(({ row }) => row);
 }
 

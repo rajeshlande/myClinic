@@ -1,10 +1,15 @@
-import { chromium } from '/tmp/pw/node_modules/playwright/index.mjs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const { chromium } = await import(process.env.MYCLINIC_PLAYWRIGHT
+  ? pathToFileURL(path.resolve(process.env.MYCLINIC_PLAYWRIGHT)).href
+  : 'playwright');
+const QA_ORIGIN = new URL(process.env.MYCLINIC_QA_URL || 'http://localhost:5199').origin;
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const b=await chromium.launch();const c=await b.newContext({viewport:{width:1280,height:900},acceptDownloads:true});
-await c.route('**/*',r=>new URL(r.request().url()).origin==='http://127.0.0.1:4208'?r.continue():r.abort());
+await c.route('**/*',r=>new URL(r.request().url()).origin===QA_ORIGIN?r.continue():r.abort());
 const p=await c.newPage();p.setDefaultTimeout(12000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
-const url='http://127.0.0.1:4208/#/app/settings';await p.goto(url,{waitUntil:'domcontentloaded'});await p.getByRole('tab',{name:'Clinic',exact:true}).waitFor();const orig=await p.evaluate(()=>JSON.parse(localStorage.getItem('myclinic.demo.v1')));
+const url=QA_ORIGIN+'/#/app/settings';await p.goto(url,{waitUntil:'domcontentloaded'});await p.getByRole('tab',{name:'Clinic',exact:true}).waitFor();const orig=await p.evaluate(()=>JSON.parse(localStorage.getItem('myclinic.demo.v1')));
 const state=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('myclinic.demo.v1')));
 async function load(data=orig, tab='Clinic'){await p.evaluate(x=>localStorage.setItem('myclinic.demo.v1',JSON.stringify(x)),data);await p.reload({waitUntil:'domcontentloaded'});await p.getByRole('tab',{name:tab,exact:true}).waitFor();}
 async function tab(n){await p.getByRole('tab',{name:n,exact:true}).click()}

@@ -5,10 +5,11 @@ the same" can be checked instead of assumed. Compiled from the source on 2026-12
 (HEAD `9635749`); line numbers are where the list is rendered.
 
 **Status:** the redesign in `LIST-VIEWS-REDESIGN-PLAN.md` is converting these. Phase 0
-(shake-out), Phase 1 (tables: Queue, Day close · Money in, Reports ×2) and Phase 2 (the
-paged row lists: Patients, Billing) are done — those screens now render `RecordList`, so
-their line numbers and their hand-rolled row markup below are historical. The table records
-what the pre-redesign source did, which is what Phase 5 retires.
+(shake-out), Phase 1 (tables: Queue, Day close · Money in, Reports ×2), Phase 2 (the paged
+row lists: Patients, Billing) and Phase 3 (Consultations, the Appointments list view, and
+all three Follow-ups lists) are done — those screens now render `RecordList`, so their line
+numbers and their hand-rolled row markup below are historical. The table records what the
+pre-redesign source did, which is what Phase 5 retires.
 
 **20 screens carry record lists.** Twelve are primary — the screen exists to show that
 list. Eight more hold a list inside a card, tab or panel. Four forms hold editable

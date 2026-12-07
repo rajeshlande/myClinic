@@ -9,7 +9,6 @@ import ConsultationForm from '../components/ConsultationForm.jsx';
 import VisitNextSteps from '../components/VisitNextSteps.jsx';
 
 export default function ConsultationWorkspace() {
-  const { Button } = useKit();
   const [params] = useSearchParams();
   // A different route context must never reuse a draft or saved state for the
   // previous patient if navigation within this route is approved.
@@ -17,6 +16,7 @@ export default function ConsultationWorkspace() {
 }
 
 function ConsultationWorkspaceContent() {
+  const { Button } = useKit();
   const store = useStore();
   const navigate = useNavigate();
   const location = useLocation();

@@ -30,8 +30,10 @@ if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(ur
   throw Error('Only a loopback demo server is allowed');
 }
 
+// The third field is appended to the URL: Appointments shows a day board by default and
+// its list is the thing this gate measures, so the gate asks for the list.
 const ROUTES = [
-  ['dashboard', 'Dashboard'], ['queue', 'Queue'], ['appointments', 'Appointments'],
+  ['dashboard', 'Dashboard'], ['queue', 'Queue'], ['appointments', 'Appointments', '?view=list'],
   ['patients', 'Patients'], ['follow-ups', 'Follow-ups'], ['reports', 'Reports'],
   ['billing', 'Billing'], ['day-close', 'Day close'], ['consultations', 'Consultations'],
   ['lists-preview', 'List gallery'],
@@ -42,13 +44,7 @@ const WIDTHS = [1440, 1180, 880, 768, 390];
 
 const query = process.env.MYCLINIC_UI === 'boardui' ? '?ui=boardui' : '';
 
-const PENDING = [
-  {
-    route: 'consultations',
-    rule: 'page scrolls sideways',
-    why: 'the bespoke consultation rows do not shrink at 390px; Phase 3 replaces them with RecordList cards',
-  },
-];
+const PENDING = [];
 
 /** Runs in the page. No closure over module state may leak in here. */
 const inspect = () => {
@@ -142,10 +138,13 @@ const inspect = () => {
 const only = process.env.MYCLINIC_QA_ROUTES?.split(',').map((r) => r.trim());
 const browser = await chromium.launch();
 const rows = [];
-for (const [route, name] of ROUTES.filter(([slug]) => !only || only.includes(slug))) {
+for (const [route, name, suffix = ''] of ROUTES.filter(([slug]) => !only || only.includes(slug))) {
   for (const width of WIDTHS) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width <= 768 });
-    await page.goto(new URL(`/#/app/${route}${query}`, url).href, { waitUntil: 'networkidle' });
+    // A route's own query first, then the pilot's `?ui=boardui`, joined rather than
+    // overwritten: `?view=list` and `?ui=boardui` must be able to coexist.
+    const routeQuery = [suffix.replace(/^\?/, ''), query.replace(/^\?/, '')].filter(Boolean).join('&');
+    await page.goto(new URL(`/#/app/${route}${routeQuery ? `?${routeQuery}` : ''}`, url).href, { waitUntil: 'networkidle' });
     // Row heights move when the webfont lands, which looks like drift if measured too
     // early: wait for the fonts, then for the list to settle.
     await page.evaluate(() => document.fonts.ready);

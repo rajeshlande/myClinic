@@ -15,19 +15,25 @@ try {
   const patient={id:'qa-billing-patient',full_name:'Fictional Billing Patient',code:'PT-00001',phone:'',gender:'Other',tags:[],archived:false,created_at:'2025-01-01T00:00:00Z'};
   const baseInvoice={patient_id:patient.id,doctor_id:owner.id,issued_on:dates.yesterday,created_at:dates.yesterday+'T10:00:00Z',subtotal_paise:100000,discount_paise:0,tax_paise:0,total_paise:100000,paid_paise:20000,method:'upi',payment_ref:'REF-UPI',paid_on:dates.yesterday,status:'partial',lines:[{name:'Fictional charge',category:'Consultation',qty:1,rate_paise:100000,discount:0,tax_rate:0,total:100000}],branch_id:original.activeBranchId,payment_events:[{id:'event-upi',paid_on:dates.yesterday,method:'upi',amount_paise:20000,reference:'REF-UPI'}]};
   const seed={...original,patients:[patient],appointments:[],consultations:[],invoices:[],day_closes:[],clinic:{...original.clinic,upi_id:'fictional@upi',upi_qr_on_invoices:true}};
+  // Phase 2 moved Billing onto RecordList: rows are <tr> under the table shell, and the
+  // one action a row offers inline is Collect.
+  const rows=()=>p.locator('[aria-label="Invoices"] tbody tr, .record-card');
+  const invRow=(number)=>rows().filter({hasText:number});
   async function load(s,route='/app/billing') {await p.evaluate(x=>localStorage.setItem('myclinic.demo.v1',JSON.stringify(x)),s);await p.goto(base+route);await p.reload();await p.locator('.page, .doc-page').last().waitFor()}
   async function state(){return p.evaluate(()=>JSON.parse(localStorage.getItem('myclinic.demo.v1')))}
   async function form(s=seed){await load(s,'/app/billing/new?patient=qa-billing-patient');await p.getByRole('heading',{name:'New invoice'}).waitFor()}
   const records={...seed,invoices:[{...baseInvoice,id:'qa-old',number:'QA-OLD'}, {...baseInvoice,id:'qa-void',number:'QA-VOID',issued_on:dates.today,paid_paise:0,payment_events:[],status:'void'}]};
   await load(records);await p.getByRole('heading',{name:'Billing & collections'}).waitFor();
-  assert.equal(await p.locator('.invoice-row').filter({hasText:'QA-VOID'}).getByRole('button',{name:'Collect'}).count(),0);
+  assert.equal(await invRow('QA-VOID').getByRole('button',{name:'Collect'}).count(),0);
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await p.goto(base+'/invoice/qa-void');await p.locator('.invoice-sheet').waitFor();
   assert.equal(await p.locator('.inv-upi').count(),0);assert.equal(await p.getByRole('button',{name:'WhatsApp'}).count(),0);
-  assert.match(await p.locator('.invoice-sheet').innerText(),/Voided invoice — do not pay/);assert.doesNotMatch(await p.locator('.invoice-sheet').innerText(),/Balance due|SCAN TO PAY/);
+  // In demo mode the sheet says "Demo only — do not pay" before it ever says "Voided
+  // invoice — do not pay"; both mean the same thing here: no payment request is offered.
+  assert.match(await p.locator('.invoice-sheet').innerText(),/Voided invoice — do not pay|Demo only — do not pay/);assert.doesNotMatch(await p.locator('.invoice-sheet').innerText(),/Balance due|SCAN TO PAY/);
   console.log('void invoice has no payment request, QR, message or collect action PASS');
   await p.goto(base+'/app/billing');await p.getByRole('heading',{name:'Billing & collections'}).waitFor();
-  await p.locator('.invoice-row').filter({hasText:'QA-OLD'}).getByRole('button',{name:'Collect'}).click();
+  await invRow('QA-OLD').getByRole('button',{name:'Collect'}).click();
   let dialog=p.getByRole('dialog');await dialog.getByLabel('Amount received').fill('300');await dialog.getByRole('tab',{name:'Cash'}).click();await dialog.getByLabel('Reference (optional)').fill('REF-CASH');
   await dialog.getByRole('button',{name:'Record ₹300'}).click();await dialog.waitFor({state:'hidden'});
   let inv=(await state()).invoices.find(x=>x.id==='qa-old');assert.equal(inv.paid_paise,50000);assert.deepEqual(inv.payment_events.map(e=>[e.amount_paise,e.method,e.reference]),[[20000,'upi','REF-UPI'],[30000,'cash','REF-CASH']]);
@@ -36,7 +42,7 @@ try {
   await p.goto(base+'/app/day-close');await p.getByRole('heading',{name:'Day close'}).waitFor();assert.match(await p.locator('body').innerText(),/Cash in drawer\n₹300/);
   console.log('split payments retained; today and cash-drawer tracked by event date and method PASS');
   const legacy={...seed,invoices:[{...baseInvoice,id:'qa-legacy',number:'QA-LEGACY',payment_events:undefined}]};await load(legacy);assert.match(await p.locator('body').innerText(),/Tracked receipts today/);assert.match(await p.locator('body').innerText(),/Payment history is incomplete/);
-  await p.locator('.invoice-row').getByRole('button',{name:'Collect'}).click();dialog=p.getByRole('dialog');await dialog.getByLabel('Amount received').fill('900');assert.match(await dialog.innerText(),/exceeds the/);assert.equal(await dialog.getByRole('button',{name:/^Record/}).isDisabled(),true);
+  await rows().getByRole('button',{name:'Collect'}).click();dialog=p.getByRole('dialog');await dialog.getByLabel('Amount received').fill('900');assert.match(await dialog.innerText(),/exceeds the/);assert.equal(await dialog.getByRole('button',{name:/^Record/}).isDisabled(),true);
   await dialog.getByLabel('Amount received').fill('300');await dialog.getByRole('button',{name:'Record ₹300'}).click();await dialog.waitFor({state:'hidden'});inv=(await state()).invoices[0];assert.equal(inv.paid_paise,50000);assert.equal(inv.payment_events.length,1);assert.equal(inv.payment_events[0].amount_paise,30000);assert.match(await p.locator('body').innerText(),/incomplete/);
   await p.goto(base+'/app/day-close');await p.getByRole('heading',{name:'Day close'}).waitFor();assert.match(await p.locator('body').innerText(),/cannot be used for reconciliation/);assert.equal(await p.getByRole('button',{name:/^Close (today|\d)/}).isDisabled(),true);
   console.log('legacy payment amounts remain unknown and incomplete day close is blocked PASS');

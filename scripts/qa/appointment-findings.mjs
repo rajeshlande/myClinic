@@ -72,7 +72,7 @@ async function finish(context,errors){assert.deepEqual(errors,[]);await context.
 {
   const s=fixture();s.appointments=[appt('qa-cancel',0,'cancelled'),appt('qa-replacement',1,'booked')];
   const {context,page,errors}=await open(s);await page.getByRole('tab',{name:'List'}).click();
-  await page.locator('.appt-list-row').filter({hasText:'Fictional Appointment Patient 0'}).getByRole('button',{name:'Undo'}).click();
+  await page.locator('[aria-label="Appointments"] tbody tr').filter({hasText:'Fictional Appointment Patient 0'}).getByRole('button',{name:'Undo'}).click();
   await page.getByText(/slot is now occupied/i).waitFor();assert.equal((await state(page)).appointments[0].status,'cancelled');
   await finish(context,errors);console.log('Undo refuses a reoccupied slot PASS');
 }
@@ -95,8 +95,10 @@ async function finish(context,errors){assert.deepEqual(errors,[]);await context.
   const s=fixture();s.appointments=[appt('qa-missed',0,'booked',{scheduled_on:day})];const {context,page,errors}=await open(s,day);
   await page.getByRole('button',{name:'Mark no-show'}).first().click();
   assert.match(await page.locator('.undo-strip').innerText(),/marked as a no-show.*slot remains reserved/s);
-  await page.getByRole('tab',{name:'List'}).click();const row=page.locator('.appt-list-row').filter({hasText:'Fictional Appointment Patient 0'});
-  await row.getByRole('button',{name:'Cancel & release'}).click();await page.getByRole('button',{name:'Cancel appointment',exact:true}).click();
+  await page.getByRole('tab',{name:'List'}).click();const row=page.locator('[aria-label="Appointments"] tbody tr').filter({hasText:'Fictional Appointment Patient 0'});
+  await row.locator('.record-menu button').first().click();
+  await page.getByRole('menuitem',{name:'Cancel & release slot',exact:true}).click();
+  await page.getByRole('button',{name:'Cancel appointment',exact:true}).click();
   assert.equal((await state(page)).appointments[0].status,'cancelled');
   await finish(context,errors);console.log('No-show stays reserved until explicit cancellation PASS');
 }

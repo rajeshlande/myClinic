@@ -8,12 +8,12 @@ import AppointmentForm from '../components/AppointmentForm.jsx';
 import { today } from '../lib/dates.mjs';
 
 export default function AppointmentWorkspace() {
-  const { Button } = useKit();
   const { id } = useParams();
   const location = useLocation();
   return <AppointmentWorkspaceContent key={`${id ?? 'new'}:${location.key}`} id={id} />;
 }
 function AppointmentWorkspaceContent({ id }) {
+  const { Button } = useKit();
   const store = useStore();
   const location = useLocation();
   const navigate = useNavigate();
