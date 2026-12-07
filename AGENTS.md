@@ -170,6 +170,9 @@ CSS in `src/styles.css` is still authoritative, including the entire print path.
 - Adding a component: `BOARDUI_TELEMETRY_DISABLED=1 npx boardui add <name>` (or
   `npm run boardui:add -- <name>`), then extend `VENDOR_DIRS` in
   `scripts/check-contributing.mjs` if the new directory uses vendor naming.
+- Language: app code is `.js`/`.jsx`. `.ts`/`.tsx` belongs only to the vendored
+  components, `src/utils/` and `supabase/functions/` — the `language-boundary` check
+  fails on anything else. Do not "fix" a type error by renaming a file to `.jsx`.
 - Verify a migration increment with
   `MYCLINIC_PLAYWRIGHT=./shim.mjs MYCLINIC_QA_URL=http://localhost:5199 node scripts/qa/ui-pilot-parity.mjs`
   before calling it done. It fails on a crash, an axe violation, a clipped button, a

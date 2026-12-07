@@ -5,6 +5,7 @@ import {
   ALLOWED_DEPENDENCIES, SECRET_SCAN_SKIP, findSecrets, envFileTracked, isScannable,
   destructiveSqlProblems,
   unbalancedListeners, unsafeHtml, namingProblems, parseFrontmatter, versionAgreement,
+  languageBoundaryProblems,
   runChecks, formatReport,
 } from '../scripts/check-contributing.mjs';
 import { shellOptions } from '../scripts/lib/platform.mjs';
@@ -107,6 +108,37 @@ test('components and pages are PascalCase, and the shared kit is exempt', () => 
   assert.equal(problems.length, 1);
   assert.match(problems[0].rule, /PascalCase/);
   assert.equal(namingProblems(['src/lib/RxLanguage.js']).length, 1, 'lib modules are lower-case');
+});
+
+test('TypeScript stops at the vendored boundary', () => {
+  assert.deepEqual(languageBoundaryProblems([
+    'src/components/select/select.tsx',
+    'src/components/base/input/label.tsx',
+    'src/components/foundations/icons/chevrons.tsx',
+    'src/utils/cx.ts',
+    'src/utils/directional-icon.ts',
+    'supabase/functions/sync-clinic-license/index.ts',
+    'src/pages/Patients.jsx',
+    'src/components/uikit/BoardUiKit.jsx',
+  ]), [], 'vendored, shared-util and Deno files are the whole allowlist');
+
+  const page = languageBoundaryProblems(['src/pages/Patients.tsx']);
+  assert.equal(page.length, 1);
+  assert.match(page[0].rule, /app code is JavaScript/);
+
+  assert.equal(languageBoundaryProblems(['src/components/InvoiceForm.ts']).length, 1,
+    'a new component written in TypeScript is the drift this check exists for');
+  assert.equal(languageBoundaryProblems(['src/lib/money.tsx']).length, 1,
+    'src/utils is the exception, not "any folder called utils-ish"');
+  assert.equal(languageBoundaryProblems(['src/utilsx/cx.ts']).length, 1,
+    'the allowlist is a path prefix with its separator');
+});
+
+test('the two languages do not grow in the real tree', async () => {
+  const { runChecks } = await import('../scripts/check-contributing.mjs');
+  const outcome = runChecks({ only: ['style'] });
+  const boundary = outcome.results.find((r) => r.id === 'language-boundary');
+  assert.equal(boundary.status, 'pass', boundary.detail);
 });
 
 test('version, package and changelog agree — or the check says which one is out', () => {

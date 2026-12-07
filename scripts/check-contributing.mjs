@@ -245,6 +245,30 @@ export function iconSetProblems(files, read) {
   return problems;
 }
 
+/**
+ * The language boundary, decided in docs/BOARDUI-EVALUATION-AND-PLAN.md §8.
+ *
+ * BoardUI ships TypeScript and this app is JavaScript. Rather than migrate the app
+ * (381 files, no payout on a spike) or pretend the vendor files are JS, the rule is:
+ * TypeScript lives exactly where it was vendored or mandated, and nowhere else.
+ * Vite already compiles both; this check exists so the boundary does not drift file
+ * by file, which is how a JavaScript codebase ends up half-typed and unreviewable.
+ *
+ *   vendored BoardUI components   `boardui add` writes .tsx; renaming would turn
+ *                                every future add into a rename diff
+ *   src/utils/                   three vendored helpers the above components import
+ *   supabase/functions/          Deno edge functions, which must be .ts to deploy
+ */
+export const TS_ALLOWED = ['src/utils/', 'supabase/functions/'];
+
+export function languageBoundaryProblems(files) {
+  const allowed = [...VENDOR_DIRS, ...TS_ALLOWED];
+  return files
+    .filter((file) => /\.(ts|tsx)$/.test(file))
+    .filter((file) => !allowed.some((dir) => file.startsWith(dir)))
+    .map((file) => ({ file, rule: 'app code is JavaScript: .ts/.tsx only in vendored components, src/utils and Deno functions' }));
+}
+
 /** Component and page files are PascalCase; library modules are not. */
 export function namingProblems(files) {
   const problems = [];
@@ -421,6 +445,11 @@ export function runChecks({ cwd = process.cwd(), online = false, only = null } =
     add('naming', naming.length ? FAIL : PASS,
       'file naming follows the conventions',
       naming.length ? naming.map((n) => `${n.file} (${n.rule})`).join(', ') : 'PascalCase for components and pages, lower-case for lib');
+
+    const boundary = languageBoundaryProblems(files);
+    add('language-boundary', boundary.length ? FAIL : PASS,
+      'TypeScript stays at the vendored boundary',
+      boundary.length ? boundary.map((n) => `${n.file} (${n.rule})`).join(', ') : 'app code is JavaScript; .ts/.tsx only where BoardUI or Deno put it');
 
     const icons = iconSetProblems(files, read);
     add('icons', icons.length ? FAIL : PASS,

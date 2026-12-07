@@ -23,6 +23,7 @@ The one section to read first. Sections 9 to 14 are the dated record; this is th
 | Print path | untouched, re-verified: 9 documents, and identical output with the flag on |
 | Checks | `npm run verify` 867/867 tests, 29/29 contributing; parity checker green on 17 routes |
 | Accessibility | axe clean on 17 routes; accessibility tree compared in both modes (§15): 0 unnamed controls, option strings identical, one deliberate change — a select is announced as a button with its value fused into the name, not as a combo box. Reading order still unrun (no NVDA/VoiceOver here). |
+| Language | app code is `.js`/`.jsx`; `.ts`/`.tsx` only where vendored or Deno (§8.3), enforced by the `language-boundary` check |
 | Not verified | screen reader reading order (no NVDA/VoiceOver here). RTL is not supported by this app at all, in either mode. |
 
 How to see it: run a build and preview, then open `#/app/queue` and
@@ -33,7 +34,7 @@ How to check an increment:
 `MYCLINIC_PLAYWRIGHT=./shim.mjs MYCLINIC_QA_URL=http://localhost:5199 node scripts/qa/ui-pilot-parity.mjs`
 
 What would have to be true before this is called ready for real clinics: a screen-reader
-pass by a person, a decision on TypeScript (section 8), a look at the two trade-offs
+pass by a person, a look at the two trade-offs
 already recorded — native `<select>` to list box (§14) and how a select is announced
 (§15) — and the same behaviour checks run against a real server rather than the demo
 store. Nothing here is deployed.
@@ -208,10 +209,18 @@ closed off a path the plan had left open.
    first. Phase 3 has since carried it across every screen in the order.
 2. Tailwind v4 in this repository — **answered: yes**, approved for this work. It
    arrives as a pinned layer beneath the app's CSS (see §10), not as the source of truth.
-3. TypeScript — **still open.** Nothing decides it: vendored components are `.tsx` and
-   Vite transpiles them, app code is `.js/.jsx`, and no plan exists for either direction.
-   The cost of continuing as-is is that every vendored file is typed and no app file is,
-   so the types protect the vendor boundary and nothing behind it.
+3. TypeScript — **answered: at the kit boundary only, not in app code.** Vendored
+   BoardUI components stay `.tsx` and stay typed; `src/utils/` (the three helpers they
+   import) and `supabase/functions/` (Deno, which must be `.ts` to deploy) join them;
+   everything else in `src/` stays `.js`/`.jsx`. Vite already compiles both, so this
+   costs no build change. It is enforced rather than written down and hoped for:
+   `language-boundary` in `scripts/check-contributing.mjs` fails on a `.ts`/`.tsx` file
+   anywhere else, so the app cannot drift half-typed one file at a time.
+   What is *not* bought here: no `typescript` dependency and no `tsconfig.json`, so
+   nothing typechecks the vendored files either — their internal types are still only
+   read by an editor. A real typecheck of the boundary would need `typescript` and
+   `@types/react` as dev dependencies and a `tsc --noEmit` step over just the vendored
+   trees; that is a separate, self-contained decision (§16 records it as such).
 4. Pro — **answered: never.** The free MIT tier only; `src/components/Charts.jsx` stays.
    Phase 4 is therefore closed (§5).
 
@@ -934,3 +943,42 @@ the option strings are the ones classic has; the disabled/expanded/selected stat
 Still unproven: how a speech synthesiser orders and pauses the fused name in practice
 (that needs a person and a screen reader), table cell-by-cell navigation, and the popup's
 own reading as a list box rather than a native picker. Parity remains **measured**.
+
+## 16. The language boundary, as a check (2026-12-02)
+
+Section 8's third question is now answered the narrow way: **TypeScript at the vendored
+boundary, JavaScript everywhere behind it.** The vendor files are typed and stay typed;
+the app stays one language. The alternative — migrating 381 files onto a spike branch —
+buys type safety where nothing is being rewritten and pays for it in a diff nobody can
+review.
+
+The rule is worthless as a paragraph, so it is a check:
+
+```js
+export const TS_ALLOWED = ['src/utils/', 'supabase/functions/'];
+
+export function languageBoundaryProblems(files) { /* … */ }
+```
+
+`src/components/{base,foundations,select,textarea}/` — where `boardui add` writes `.tsx`,
+and where renaming would turn every future vendor update into a rename diff.
+`src/utils/` — the three vendored helpers those components import (`cx.ts`,
+`directional-icon.ts`, `use-dismiss-on-outside-press.ts`). `supabase/functions/` — Deno
+edge functions, which have to be `.ts` to deploy. Anywhere else, a `.ts`/`.tsx` file fails
+`npm run check:contributing` as the `language-boundary` check (30 checks now, was 29).
+
+Four tests hold it: the allowlist accepts exactly those six real paths and nothing else;
+`src/pages/Patients.tsx`, `src/components/InvoiceForm.ts` and `src/lib/money.tsx` each
+fail; `src/utilsx/cx.ts` fails too, so the allowlist is a path prefix with its separator
+rather than a string prefix (the near-miss that would quietly allow a new sibling folder).
+
+Deliberately **not** done, so nobody assumes otherwise:
+
+- No `typescript` dev dependency and no `tsconfig.json`. Nothing typechecks the vendored
+  files — an editor reads their types, `npm run verify` does not. Adding a real
+  `tsc --noEmit` over the vendored trees needs `typescript` + `@types/react` and would be
+  its own increment with its own failing-baseline work.
+- The kit adapters (`src/components/uikit/*.jsx`) stay JavaScript, which is the point:
+  the boundary is the adapter, not the vendor folder.
+
+`npm run verify`: 869/869 tests, 30/30 checks.

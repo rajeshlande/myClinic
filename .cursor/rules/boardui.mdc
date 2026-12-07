@@ -21,6 +21,8 @@ CSS (`src/styles.css`) stays authoritative, and the print path is off limits.
 - Keep the app's handler shapes: `onChange(e)` with `e.target.value`, `<option>`
   children. The adapters translate to BoardUI's API.
 - Keep `lucide-react` as the only icon set in app code.
+- Keep app code `.js`/`.jsx`: the vendored `.tsx` files are the only TypeScript, and the
+  `language-boundary` check rejects a new `.ts`/`.tsx` elsewhere.
 - Put the label, hint and error on the kit control and let `Field` hand them over.
 - Run `scripts/qa/ui-pilot-parity.mjs` before finishing a migration increment, and
   `scripts/qa/ui-pilot-ax.mjs` when a control's markup changed — read its accessibility-tree
