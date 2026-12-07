@@ -340,3 +340,73 @@ diffs, `scripts/check-contributing.mjs` now skips `src/components/base/`
   describe a Tailwind-only project.
 - Telemetry from the BoardUI CLI is still on by default; set
   `BOARDUI_TELEMETRY_DISABLED=1` in any documented command.
+
+## 11. Phase 2 — pilot one tab behind a flag (2026-12-02)
+
+Phase 1 proved BoardUI's tokens could sit under the app's own design without
+touching print. Phase 2 asks the harder question: can a *real screen* be rendered
+with vendor components while the app keeps its data flow? One tab answers it —
+Settings → My account — and every other screen is untouched.
+
+### How the pilot is reachable
+
+`src/lib/ui-flag.mjs` reads `?ui=` from the part of the URL after `#` (the app is
+hash-routed, so a normal query string would never reach `Settings`). `boardui`
+turns the pilot on and is remembered in `localStorage` under
+`myclinic.ui.pilot`; `classic` clears it. Nothing turns it on by itself: the flag
+defaults to off and a browser that refuses storage still gets the classic screen
+unless the URL asks for the pilot on that load. Screenshots for this state live in
+`screenshots/settings-account-boardui-{light,dark}.png`.
+
+### What changed in the page
+
+`src/pages/Settings.jsx` keeps `panels` exactly as it was — the classic
+`<AccountTab>` is still what the `account` tab builds. A second map,
+`pilotPanels`, renders the same props through `AccountTabBoardUI`, and the render
+falls back with `(uiPilot && pilotPanels[activeTab]) || panels[activeTab]`. The
+pilot panel is loaded with `React.lazy`, so the classic screen never downloads the
+vendor components. `tests/settings-tabs.test.mjs` guards the new shape: the pilot
+must stay a `Suspense`-wrapped variant behind the flag, the folder may hold exactly
+one pilot file, and the tab-id list is now read from inside the `panels` object so a
+pilot map cannot be mistaken for an extra tab.
+
+### The crash this phase produced, and why
+
+The first version of the edit defined the tab's JSX next to the flag state, above
+`profile`, `pw` and the save handlers. Every screen renders fine until the panel
+object reads `profile` — which is in its temporal dead zone at that point — so
+`#/app/settings` threw `ReferenceError: Cannot access 'profile' before
+initialization` and the app's error boundary printed "Cannot access 'A' before
+initialization" over a blank tab bar. Two lessons worth keeping:
+
+- The minified message names a single letter, so read the error from the console
+  (`page.on('console')`), not from the boundary text, and run it against `npm run
+  dev` to get real identifier names.
+- Building JSX above the state it reads is a hazard that no build step catches.
+  Panels are built at the bottom of the component for this reason.
+
+### Measured result (Chromium 1440 × 1000, demo workspace, fictional data)
+
+| Check | Classic | BoardUI pilot |
+| --- | --- | --- |
+| `#/app/settings` renders, no boundary | yes | yes |
+| Accessible name on all four account fields | 4/4 | 4/4 |
+| Typing into Full name | works | works |
+| Save → demo profile persisted + toast | yes | yes |
+| axe `wcag2a` + `wcag2aa` violations | none | none |
+| Console errors | none | none |
+| Pixel difference vs classic | — | 1.09 % of pixels > 24, inside the card |
+
+`npm run verify`: **862/862 tests, 28/28 contributing checks, 0 fail, 0 warn**
+(857 before the new `tests/ui-flag.test.mjs`). Build 2.4 s, CSS unchanged at
+194.71 kB because the pilot adds no new CSS layer.
+
+### What Phase 2 did *not* prove
+
+- Only one tab, light and dark, at 1440 px. 390 px, keyboard traversal beyond
+  programmatic focus, RTL, and NVDA/VoiceOver reading order are unverified.
+- Screenshot comparison is a proxy for "looks the same"; two components are not
+  pixel-identical by design (BoardUI inputs sit on a filled surface, the app's sit
+  on a hairline), so 1 % is the target, not 0 %.
+- The vendor rules in `AGENTS.md` / `.cursor/rules/boardui.mdc`, the two icon sets
+  and BoardUI telemetry are still open, exactly as recorded in §10.

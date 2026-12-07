@@ -41,9 +41,13 @@ test('every tab id the page can show has a panel of its own', () => {
     // and the tab is still offered to somebody: owner-only tabs are inside canEdit
     assert.match(page, new RegExp(`value: '${id}'`), `no tab entry offers ${id}`);
   }
-  // nothing else is rendered by id — a stray panel with no tab would be dead markup
-  const panels = [...page.matchAll(/^    (\w+): </gm)].map((m) => m[1]).sort();
-  assert.deepEqual(panels, TABS.map(([id]) => id).sort());
+  // nothing else is rendered by id — a stray panel with no tab would be dead markup.
+  // Read inside the `panels` object only: the pilot map below it renders the same
+  // tab ids and must not be mistaken for extra tabs.
+  const block = /const panels = \{([\s\S]*?)\n \};/.exec(page);
+  assert.ok(block, 'the panels object is missing');
+  const rendered = [...block[1].matchAll(/^    (\w+): </gm)].map((m) => m[1]).sort();
+  assert.deepEqual(rendered, TABS.map(([id]) => id).sort());
 });
 
 test('the tab list, its order and the tab it opens on are unchanged', () => {
@@ -119,7 +123,22 @@ test('no panel was given a copy of the save logic', () => {
 
 test('the tab folder holds only the panels the page renders', () => {
   const files = readdirSync(tabsDir).filter((f) => f.endsWith('.jsx')).sort();
-  assert.deepEqual(files, [...TABS.map(([, n]) => `${n}.jsx`), 'MiniStat.jsx'].sort());
+  // AccountTabBoardUI is the Phase 2 pilot: a second rendering of the account
+  // panel through BoardUI components, reachable only behind ?ui=boardui. It is
+  // listed here so a stray file still fails the check.
+  assert.deepEqual(files, [...TABS.map(([, n]) => `${n}.jsx`), 'MiniStat.jsx', 'AccountTabBoardUI.jsx'].sort());
+});
+
+test('the pilot panel is a variant behind the flag, never the default', () => {
+  // The classic panel is still what `panels` builds, so a clinic that never asks
+  // for the pilot cannot reach BoardUI by accident.
+  assert.match(page, /account: <AccountTab /, 'the account tab must keep its classic panel');
+  assert.match(page, /const pilotPanels = \{/);
+  assert.match(page, /account: <Suspense[^\n]*<AccountTabBoardUI /, 'the pilot panel must be a Suspense-wrapped variant');
+  assert.match(page, /\(uiPilot && pilotPanels\[activeTab\]\) \|\| panels\[activeTab\]/, 'the render must fall back to the classic panel');
+  // ...and the flag itself defaults to off for anyone who never asks.
+  const flag = read('../src/lib/ui-flag.mjs');
+  assert.match(flag, /return storage.getItem\(UI_FLAG_KEY\) === 'boardui'/);
 });
 
 

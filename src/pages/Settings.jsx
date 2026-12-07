@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Save, ShieldCheck } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
@@ -16,6 +16,12 @@ import BrandingTab from '../components/settings/BrandingTab.jsx';
 import ClinicTab from '../components/settings/ClinicTab.jsx';
 import BillingTab from '../components/settings/BillingTab.jsx';
 import AccountTab from '../components/settings/AccountTab.jsx';
+
+import { resolveUiPilot } from '../lib/ui-flag.mjs';
+
+// Loaded only when the pilot is on: the BoardUI layer must not be able to affect
+// the classic screen's module graph, and a lazy import keeps it out of the boot path.
+const AccountTabBoardUI = lazy(() => import('../components/settings/AccountTabBoardUI.jsx'));
 import AppearanceTab from '../components/settings/AppearanceTab.jsx';
 import SyncTab from '../components/settings/SyncTab.jsx';
 import AboutTab from '../components/settings/AboutTab.jsx';
@@ -36,6 +42,8 @@ export default function Settings() {
   const [planOpen, setPlanOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [pw, setPw] = useState({ next: '', confirm: '' });
+  // Phase 2 pilot flag: read once per mount, before any panel is built.
+  const [uiPilot] = useState(() => resolveUiPilot(window.location.hash, window.localStorage));
 
   const [clinic, setClinic] = useState(() => ({
     ...(store.clinic ?? {}),
@@ -226,6 +234,14 @@ export default function Settings() {
     branches: <BranchesTab />,
  };
 
+  // Phase 2 pilot. A tab keeps its classic panel above; this map is a second
+  // rendering of the same props through BoardUI components, used only when the
+  // `?ui=boardui` flag is on. Built after the state above so nothing is in its
+  // temporal dead zone, and lazily loaded so the classic screen never pays for it.
+  const pilotPanels = {
+    account: <Suspense fallback={null}><AccountTabBoardUI profile={profile} setProfile={setProfile} pw={pw} setPw={setPw} saveProfile={saveProfile} saving={saving} /></Suspense>,
+  };
+
   return (
     <div className="page narrow stack" style={{ gap: 16 }}>
       <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '9px 12px', borderRadius: 5 }}>
@@ -241,7 +257,7 @@ export default function Settings() {
         value={activeTab} onChange={setTab}
         tabs={visibleTabs}
       />
-      {panels[activeTab] ?? null}
+      {(uiPilot && pilotPanels[activeTab]) || panels[activeTab] || null}
     </div>
   );
 }
