@@ -96,17 +96,23 @@ export const Select = control(function Select({ value, onChange, children, disab
  * loading state, so the spinner is the app's own and the button is disabled while
  * it turns — the behaviour the panels already rely on.
  */
-export function Button({ variant = 'default', size, icon: Icon, loading = false, block = false, children, className = '', ...rest }) {
+export function Button({ variant = 'default', size, icon: Icon, loading = false, block = false, disabled = false, children, className = '', ...rest }) {
   const variants = { default: 'secondary', primary: 'primary', subtle: 'secondary', ghost: 'ghost', danger: 'danger' };
+  // BoardUI's Button is a plain <button>, not a React Aria one: it reads `disabled`,
+  // not `isDisabled`, and its disabled styling hangs off `aria-disabled`. Passing
+  // `isDisabled` left the button *enabled* — clickable and in the tab order — which a
+  // keyboard walk caught and no screenshot would have. Both are set here; `disabled`
+  // out of `rest` so a caller cannot hand back a live button by accident.
+  const inert = disabled || loading;
   return (
     <BuiButton
       variant={variants[variant] ?? 'secondary'}
       size={size === 'sm' ? 'small' : 'medium'}
       leadingIcon={Icon}
       className={['kit-btn', block ? 'w-full' : '', className].filter(Boolean).join(' ')}
-      isDisabled={rest.disabled || loading}
+      disabled={inert}
+      aria-disabled={inert || undefined}
       {...rest}
-      disabled={undefined}
     >
       {loading ? <span aria-hidden className="kit-spinner" /> : children}
     </BuiButton>

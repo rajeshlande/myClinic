@@ -85,7 +85,9 @@
   min-width: 0;
 }
 /* The vendor's label span is `shrink-0`; inside a tight flex row that makes it
- * overflow its own button rather than take the width it is given. */
+ * overflow its own button rather than take the width it is given. Left as inline-flex:
+ * blockifying it makes the scroll-width arithmetic worse without changing a pixel, and
+ * the parity checker below fails on clipped *buttons*, which is the visible symptom. */
 .ui-pilot .kit-btn > span {
   flex-shrink: 1;
 }

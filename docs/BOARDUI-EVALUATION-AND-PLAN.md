@@ -728,3 +728,95 @@ Run it with:
 Still outstanding, unchanged: screen reader, RTL, and a systematic keyboard tab-order
 comparison. Those need a person, not a script, and they are the three things that keep
 this phase at "parity measured" rather than "parity proven".
+
+## 14. Phase 3 verification: keyboard, disabled state, RTL (2026-12-02)
+
+The three gates §13 left open. Two are now measured; the third is honestly not
+possible here.
+
+### The bug this found: disabled buttons were live in the pilot
+
+A keyboard walk — press Tab sixty times, record what takes focus — showed Queue with
+**68 focus stops in the pilot against 63 in classic**, and the extra five were all
+`Send the token on WhatsApp`: actions that are disabled for patients with no number.
+
+BoardUI's `Button` is a plain `<button>`, not a React Aria one. It reads `disabled`,
+and its disabled styling hangs off `aria-disabled`. The kit was passing `isDisabled`,
+which lands on the DOM as an unknown attribute — so the button stayed **enabled,
+clickable and focusable**, and only looked inert. No screenshot would have caught it,
+and axe would not either: the button was perfectly valid markup for an enabled button.
+
+Fixed in `src/components/uikit/BoardUiKit.jsx`: `disabled` is destructured out of
+`rest`, applied natively, and mirrored to `aria-disabled` for the vendor's styling.
+`loading` implies both. After the fix the two modes agree exactly:
+
+| | Classic | Pilot |
+| --- | --- | --- |
+| Disabled controls, 17 routes | 5 / 0 / 19 / 1 / 4 / 1 / 2 / 1 / 12 / 4 / 2 / 3 / 2 (by screen) | **identical on every screen** |
+
+This is the strongest argument yet for keeping the checks mechanical: a whole class of
+"looks disabled" defects is invisible to pixels and to axe, and obvious to a Tab key.
+
+### Keyboard order
+
+On Queue and Settings the tab sequences are now identical stop for stop. The one
+deliberate difference, present on every screen with a select:
+
+| | Classic | Pilot |
+| --- | --- | --- |
+| `<select>` | `select` — native picker, type-ahead, OS-level list | `button` — React Aria list box trigger |
+
+Same one stop, same accessible name (`Sort`, `Clinic type`), same position in the
+order. What changes is the interaction model: no OS picker, and type-ahead now lives
+inside the popup rather than on the closed control. That is a real trade — better
+keyboard semantics and screen-reader support for the option list, worse muscle memory
+for someone who types the first letter of an option and tab focuses the wrong place.
+It is the thing to look at hardest before committing to the migration.
+
+### RTL
+
+This app is **LTR-only** — `src/styles.css` uses physical properties (`margin-left`,
+`left`, `border-left`) throughout, and no logical properties. Setting `dir="rtl"` flips
+text alignment inside blocks and leaves the layout alone, in both modes.
+
+So the honest result is not "RTL works"; it is "the pilot does not make RTL worse":
+
+| | Classic | Pilot |
+| --- | --- | --- |
+| Horizontal overflow at 1440 px, RTL, 17 routes | 0 | 0 |
+| Horizontal overflow at 390 px, RTL | 0 | 0 |
+| New clipping introduced by RTL | none | none |
+
+BoardUI's own components are built for RTL (the vendor rules in `AGENTS.md` document
+`ms`/`me`/`ps`/`pe` and mirrored chevrons), but they sit inside an app that is not.
+A prerequisite for any RTL claim is converting the app's own CSS to logical properties
+— a separate project, not a UI-library decision.
+
+### Screen reader: not done, and not faked
+
+There is no NVDA or VoiceOver in this environment, so the reading-order pass remains
+unrun. What stands in for it today, and what that proxy is worth:
+
+- **axe `wcag2a`/`wcag2aa`: clean on 17 routes in both modes.** Catches missing names,
+  broken label association, invalid ARIA. Does not catch a wrong or confusing order.
+- **Every focusable has an accessible name** (checked by the earlier matrix; 107/107 on
+  Patients, 60/60 on Settings).
+- **Tab order matches** — the mechanical part of reading order.
+- **Not covered:** the screen reader's announced role and state for the list box
+  (`combobox` vs native `select`), the popup's own reading, table semantics when
+  navigating by cell, and anything that depends on speech.
+
+Until a person runs it, this document says *parity measured*, never *parity proven*.
+
+### The checker now covers all of it
+
+`scripts/qa/ui-pilot-parity.mjs` fails if, on any of 17 routes, the pilot gains: a
+crash, an axe violation, a clipped button, a change in the number of disabled controls,
+a change in the number of focusable controls, horizontal overflow in RTL, or console
+output. Last run: every column equal, both modes, all seventeen routes.
+
+One measurement note worth keeping: counting focusables by CSS selector over-reports
+the pilot by one per list box, because React Aria renders a hidden native `<select>`
+for form submission. Excluding `[aria-hidden="true"]` subtrees, `tabindex="-1"` and
+zero-rect elements makes the counts line up — and that is exactly the kind of
+near-miss that turns a check into a false alarm if it is not tightened.

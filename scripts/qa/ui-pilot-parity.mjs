@@ -51,10 +51,33 @@ const measure = async (page) => ({
   clipped: await page.evaluate(() => [...document.querySelectorAll('button')]
     .filter((b) => b.offsetParent && b.scrollWidth > b.clientWidth + 2)
     .map((b) => (b.textContent || '').trim().slice(0, 24))),
+  disabled: await page.evaluate(() => document.querySelectorAll('button:disabled, input:disabled, select:disabled, textarea:disabled').length),
+  // Controls that a keyboard can actually reach. React Aria renders a hidden native
+  // <select> beside each list box for form submission — it is aria-hidden and tabindex
+  // -1, so counting raw tags over-reports the pilot by one per select. Excluding
+  // aria-hidden subtrees and tabindex="-1" makes the two modes comparable.
+  focusStops: await page.evaluate(() => [...document.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )]
+    .filter((el) => !el.closest('[aria-hidden="true"]'))
+    .filter((el) => el.getAttribute('tabindex') !== '-1')
+    .filter((el) => el.getClientRects().length > 0)
+    .length),
   axe: await page.evaluate(async () => {
     const result = await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'] });
     return result.violations.map((v) => `${v.id}(${v.nodes.length})`);
   }),
+});
+
+// Right-to-left: this app is LTR-only (physical CSS properties throughout), so the
+// honest check is that the pilot does not make the horizontal overflow *worse*.
+const measureRtl = (page) => page.evaluate(() => {
+  document.documentElement.dir = 'rtl';
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const overflow = document.documentElement.scrollWidth - window.innerWidth;
+    document.documentElement.dir = 'ltr';
+    resolve(overflow);
+  })));
 });
 
 const browser = await chromium.launch();
@@ -71,7 +94,9 @@ try {
       await page.goto(`${url.origin}/#/app/${route}${suffix}`, { waitUntil: 'networkidle' });
       await page.waitForTimeout(1200);
       await page.addScriptTag({ content: AXE });
-      results.push({ mode, route, label, ...(await measure(page)), consoleErrors: consoleErrors.length });
+      const measured = await measure(page);
+      const rtlOverflow = await measureRtl(page);
+      results.push({ mode, route, label, ...measured, rtlOverflow, consoleErrors: consoleErrors.length });
     }
     await context.close();
   }
@@ -81,18 +106,25 @@ try {
 
 let failed = false;
 const line = (cells) => console.log(cells.join('  '));
-line(['screen'.padEnd(18), 'classic'.padEnd(30), 'pilot']);
+line(['screen'.padEnd(18), 'classic'.padEnd(38), 'pilot']);
 for (const [, label] of ROUTES) {
   const c = results.find((r) => r.mode === 'classic' && r.label === label);
   const b = results.find((r) => r.mode === 'boardui' && r.label === label);
   const describe = (r) => [
     r.crash ? 'CRASH' : 'ok',
     `axe:${r.axe.join(',') || 'clean'}`,
-    `clipped:${r.clipped.length}`,
-    `errors:${r.consoleErrors}`,
+    `clip:${r.clipped.length}`,
+    `dis:${r.disabled}`,
+    `focus:${r.focusStops}`,
+    `rtl:${r.rtlOverflow}`,
+    `err:${r.consoleErrors}`,
   ].join(' ');
-  line([label.padEnd(18), describe(c).padEnd(30), describe(b)]);
-  if (b.crash || b.axe.length > c.axe.length || b.clipped.length > c.clipped.length || b.consoleErrors > c.consoleErrors) {
+  line([label.padEnd(18), describe(c).padEnd(38), describe(b)]);
+  // A pilot may not crash, add an axe violation, clip a button, hide or resurrect a
+  // disabled control, add a focusable, or push the page wider in RTL.
+  if (b.crash || b.axe.length > c.axe.length || b.clipped.length > c.clipped.length
+    || b.disabled !== c.disabled || b.focusStops !== c.focusStops
+    || b.rtlOverflow > Math.max(0, c.rtlOverflow) || b.consoleErrors > c.consoleErrors) {
     failed = true;
   }
   // the marker must be exactly the pilot's own state
