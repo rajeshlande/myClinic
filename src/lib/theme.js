@@ -96,6 +96,9 @@ export function applyAccent(accentId, resolvedTheme) {
 export function applyTheme(pref, accentId = readAccent()) {
   const resolved = resolveTheme(pref);
   document.documentElement.dataset.theme = resolved;
+  // BoardUI reads a class, this app reads data-theme. Setting both keeps one
+  // switch for the user and one source of truth for the palette (spike branch).
+  document.documentElement.classList.toggle('dark', resolved === 'dark');
   applyAccent(accentId, resolved);
   const meta = document.querySelector('meta[name="theme-color"]');
   const accent = ACCENTS.find((a) => a.id === accentId) ?? ACCENTS[0];

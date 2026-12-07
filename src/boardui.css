@@ -1,20 +1,26 @@
 /* ---------------------------------------------------------------------------
- * BoardUI spike stylesheet.
+ * BoardUI spike stylesheet — single CSS entry.
  *
- * Deliberately NOT src/styles/globals.css: that file starts with
- * `@import "tailwindcss"`, which pulls Tailwind's Preflight reset. This app owns
- * 2,855 lines of hand-written CSS in src/styles.css, including 15 print blocks
- * that produce the invoice, prescription, chart and report output, so a global
- * reset is not an acceptable trade for a spike.
+ * Layer order is declared first, because everything below depends on it:
+ *   theme      BoardUI raw tokens and scales
+ *   base       Tailwind Preflight, BoardUI typography, then THIS APP's own CSS
+ *   utilities  Tailwind utilities, including the ones BoardUI components use
  *
- * Only the theme (tokens) and utilities layers are imported. Preflight is the
- * thing being tested for its absence.
+ * The app's 2,855 lines of CSS live in src/styles.css and are imported into the
+ * base layer, after Preflight. Unlayered CSS beats every layer, which is why the
+ * first attempt failed: the app's `button, input { color: inherit }` overrode
+ * BoardUI's utilities and both buttons came out the same dark-on-teal.
+ * Importing the app CSS into a layer keeps every rule it already has for its own
+ * markup (nothing in it uses utilities) while letting component utilities win.
  * ------------------------------------------------------------------------- */
 @layer theme, base, components, utilities;
 
 @import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
 @import "./styles/theme.css";
 @import "./styles/typography.css";
+@import "./styles.css" layer(base);
+
 /* Explicit sources: the automatic scan walked far more than this app's own
  * files and turned a 2 s build into 13 minutes (measured). */
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
@@ -23,3 +29,24 @@
 @source "./lib";
 
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------------------------------------------------------------------------
+ * Phase 1: bridge BoardUI's tokens to this app's own theme system.
+ *
+ * The app owns the palette in src/lib/theme.js. applyAccent() writes
+ * --brand-50..900 onto :root as inline styles, and applyTheme() sets
+ * :root[data-theme="dark"] plus the .dark class BoardUI reads.
+ * ------------------------------------------------------------------------- */
+:root {
+  --color-accent-50:  var(--brand-50);
+  --color-accent-100: var(--brand-100);
+  --color-accent-200: var(--brand-200);
+  --color-accent-300: var(--brand-300);
+  --color-accent-400: var(--brand-400);
+  --color-accent-500: var(--brand-500);
+  --color-accent-600: var(--brand-600);
+  --color-accent-700: var(--brand-700);
+  --color-accent-800: var(--brand-800);
+  --color-accent-900: var(--brand-900);
+  --color-accent-950: var(--brand-900);
+}

@@ -207,12 +207,18 @@ export function unsafeHtml(file, text) {
 /** Files that are deliberately not named after one component. */
 export const NAMING_EXEMPT = ['src/components/ui.jsx'];
 
+/** Vendored component source keeps its upstream file names and layout, so
+ * `boardui add` stays diffable against the published tree. App code in
+ * src/components and src/pages still has to follow the conventions. */
+export const VENDOR_DIRS = ['src/components/base/'];
+
 /** Component and page files are PascalCase; library modules are not. */
 export function namingProblems(files) {
   const problems = [];
   for (const file of files) {
     if (!/^src\/(components|pages)\//.test(file)) continue;
     if (NAMING_EXEMPT.includes(file)) continue;
+    if (VENDOR_DIRS.some((dir) => file.startsWith(dir))) continue;
     const base = file.split('/').pop();
     if (!/^[A-Z][A-Za-z0-9]*\.jsx$/.test(base)) problems.push({ file, rule: 'PascalCase.jsx in src/components and src/pages' });
   }

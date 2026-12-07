@@ -84,7 +84,6 @@ function PublicScreen() {
       <ScrollToTop />
       <Suspense fallback={<Loading label="Opening the booking page…" />}>
         <Routes>
-          <Route path="/boardui-spike" element={<BoardSpike />} />
           <Route path="/book" element={<PublicBooking />} />
           <Route path="/book/:slug" element={<PublicBooking />} />
           <Route path="/booking/:ref" element={<BookingManage />} />
@@ -120,6 +119,7 @@ function ClinicApp() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/setup" element={<Setup />} />
         <Route path="/onboarding" element={<Onboarding />} />
+        <Route path="/boardui-spike" element={<BoardSpike />} />
 
         <Route path="/app" element={<DataGate><AppLayout /></DataGate>}>
           <Route index element={<Navigate to="/app/dashboard" replace />} />

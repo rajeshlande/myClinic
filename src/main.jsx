@@ -4,8 +4,9 @@ import { createRoot } from 'react-dom/client';
 import { createHashRouter, RouterProvider } from 'react-router';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/manrope';
-import './styles.css';
-// Spike: BoardUI tokens and utilities only, no Preflight. See src/boardui.css.
+// Spike: src/boardui.css is the single CSS entry and imports src/styles.css
+// into the base layer. Importing styles.css directly as well would put an
+// unlayered copy on top of every utility.
 import './boardui.css';
 import App from './App.jsx';
 import { AuthProvider } from './lib/auth-context.jsx';

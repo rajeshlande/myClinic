@@ -10,8 +10,8 @@ export default function BoardSpike() {
       <h1>BoardUI spike</h1>
       <Input label="Patient name" placeholder="Fictional patient" hint="Label, hint and error come from React Aria" />
       <div style={{ display: 'flex', gap: 8 }}>
-        <Button color="primary">Save</Button>
-        <Button color="secondary">Cancel</Button>
+        <Button variant="primary">Save</Button>
+        <Button variant="secondary">Cancel</Button>
       </div>
     </div>
   );
