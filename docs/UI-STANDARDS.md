@@ -78,6 +78,9 @@ takes two values. It found 28 at the start of this pass and 0 now, in both modes
 `page.accessibility.snapshot()` does not exist in current Playwright; the accessibility
 comparison (`ui-pilot-ax.mjs`) goes through CDP instead.
 
+The print path was re-run after these changes, because card padding and heading sizes are
+shared with documents: 9 PDFs, page counts 1/1/1/3/2/3/2/1/3 — unchanged.
+
 ## 5. Web Interface Guidelines: what was applied, and what was not
 
 | Rule | Status |
