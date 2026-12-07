@@ -267,6 +267,18 @@ Estimated effort assumes no new features.
 | **4 · Secondary lists** | Dashboard ×2, Queue ×2, Patient detail ×3, Team invites, Settings assignments | 1 day | one panel header, one row anatomy, "View all" where it applies |
 | **5 · Retirement** | delete the old row CSS and per-screen list code; add a gate that fails on `.patient-row`-style bespoke rows | 0.5 day | `grep` for old classes returns nothing; gates green |
 
+### 9.1 Status
+
+| Phase | State |
+| --- | --- |
+| 0 · Foundations | **done** — `src/lib/list-view.mjs`, `src/lib/use-media-query.js`, `src/components/lists/RecordList.jsx`, `.record-*` tokens and CSS, gallery at `#/app/lists-preview`, `tests/record-list.test.mjs` (9 tests) |
+| 1 · Tables | next |
+| 2–5 | not started |
+
+The gallery is the review surface for this phase and stays until Phase 5 retires the old
+row CSS: open it at four widths and the same twelve rows appear as a full table, a
+three-column table, a two-column table and cards.
+
 Total **~7 working days**, in the same style as the BoardUI increments: one screen group
 per commit, verifiable at every step, and each phase independently revertible.
 
@@ -284,7 +296,7 @@ secondary lists are just a density mode.
 | existing `scripts/qa/ui-consistency.mjs` | extended with `.record-row/.record-cell/.record-label`: one measurement per class across 17 screens |
 | new `scripts/qa/ui-list.mjs` | at 1440 / 1180 / 880 / 768 / 390: no horizontal page scroll · every row exactly one primary link · numeric cells `text-align: end` + tabular · action targets ≥ 44px on coarse pointers · row-height variance 0 within a list · every visible value on a card has its label · axe clean |
 | existing `ui-pilot-parity.mjs` | classic vs `?ui=boardui` still identical on crash/axe/clipping/disabled/focus/RTL/console |
-| `npm run verify` | 871 tests, 31 checks — plus new unit tests for `usePaged`, sort vocabulary and column priority |
+| `npm run verify` | 880 tests, 31 checks — including `tests/record-list.test.mjs`: one page size, sort vocabulary and stability, footer arithmetic, one link per row, priority columns, labelled card values, empty and busy |
 | print QA (`document-redesign.mjs`) | the three print-only tables are untouched; 9 PDFs, same page counts |
 
 ---
@@ -312,5 +324,21 @@ secondary lists are just a density mode.
 5. **Sort:** four options — most recent (default), name, amount, due date — offered only
    where the list has that field.
 
-Say which of the five you want changed, otherwise Phase 0 starts on the tokens and the
-`RecordList` shell with a preview route, and no screen is touched until you have seen it.
+All five were taken as written and are now in the code; no screen was touched before the
+gallery existed (Phase 0).
+
+---
+
+## 13. What Phase 0 learned, so Phase 1 does not relearn it
+
+- **`.sr-only` escapes a scrolling wrapper.** An absolutely positioned 1px span inside
+  `.record-table-wrap` is not clipped by that wrapper's `overflow-x: auto`, so a visually
+  hidden "Actions" label widened the page by 230px at 390px. Fixed by putting `aria-label`
+  on the empty `<th>` instead. Any future hidden label inside a list must do the same.
+- **`tr { position: relative }` is a containing block in Chrome.** The stretched
+  `.record-link::after` really does cover the whole row (checked with `elementFromPoint`
+  in a middle cell and in the last cell), so a row stays one link rather than a grid of
+  five.
+- **Page size is state, not markup.** Server rendering cannot know a coarse pointer, so the
+  first paint uses 20 rows and a 10-row device trims after hydration. The footer label is
+  computed from what is actually shown, never from the page size.

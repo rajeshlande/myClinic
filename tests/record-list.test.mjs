@@ -1,0 +1,121 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
+import { createServer } from 'vite';
+
+// Load JSX the same way as the application, without adding a browser test dependency.
+const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
+after(async () => { await server.close(); });
+
+const { sortRows, pageWindow, pageSize, PAGE_SIZE, PAGE_SIZE_COARSE } =
+  await server.ssrLoadModule('/src/lib/list-view.mjs');
+const { RecordList } = await server.ssrLoadModule('/src/components/lists/RecordList.jsx');
+
+const el = React.createElement;
+const render = (props) => renderToStaticMarkup(el(MemoryRouter, null, el(RecordList, props)));
+
+/* ------------------------------------------------------------------ the rules */
+
+test('one page size for every list, smaller on coarse pointers', () => {
+  assert.equal(pageSize(false), PAGE_SIZE);
+  assert.equal(pageSize(true), PAGE_SIZE_COARSE);
+  assert.equal(PAGE_SIZE, 20);
+  assert.equal(PAGE_SIZE_COARSE, 10);
+});
+
+test('sortRows reads numbers largest first, strings in numeric collation', () => {
+  const rows = [
+    { id: 'a', name: 'PT-10', amount: 900 },
+    { id: 'b', name: 'PT-2', amount: 4500 },
+    { id: 'c', name: 'Priya', amount: 0 },
+  ];
+  assert.deepEqual(sortRows(rows, 'name', { name: (row) => row.name }).map((row) => row.id), ['c', 'b', 'a'],
+    'PT-2 sorts before PT-10, and a name sorts before a code');
+  assert.deepEqual(sortRows(rows, 'amount', { amount: (row) => row.amount }).map((row) => row.id), ['b', 'a', 'c']);
+});
+
+test('sortRows is stable, sinks missing values, and leaves an unknown sort alone', () => {
+  const rows = [
+    { id: 'a', due: null },
+    { id: 'b', due: '2026-11-08' },
+    { id: 'c', due: '2026-11-08' },
+  ];
+  assert.deepEqual(sortRows(rows, 'due', { due: (row) => row.due }).map((row) => row.id), ['b', 'c', 'a'],
+    'equal keys keep their order; a missing date goes last');
+  const untouched = sortRows(rows, 'nonsense', { due: (row) => row.due });
+  assert.equal(untouched, rows, 'an unknown sort must not silently reorder the list');
+});
+
+test('pageWindow clamps, counts and words the footer', () => {
+  assert.deepEqual(pageWindow(10, 12), { from: 1, to: 10, more: 2, hasMore: true, label: '1–10 of 12' });
+  assert.deepEqual(pageWindow(20, 12), { from: 1, to: 12, more: 0, hasMore: false, label: '12 of 12' });
+  assert.equal(pageWindow(0, 0).label, 'No results');
+  assert.equal(pageWindow(50, 12).to, 12, 'a shrinking list cannot claim to show 50 rows');
+});
+
+/* ------------------------------------------------------------------ the shells */
+
+const columns = [
+  { key: 'number', header: 'Invoice', priority: 1, card: 'title' },
+  { key: 'patient', header: 'Patient', priority: 1, card: 'sub' },
+  { key: 'issued', header: 'Issued', priority: 2 },
+  { key: 'method', header: 'Method', priority: 3 },
+  { key: 'total', header: 'Total', priority: 1, numeric: true, card: 'trailing' },
+];
+const rows = Array.from({ length: 12 }, (_, index) => ({
+  id: `i${index}`,
+  number: `INV-${String(index + 1).padStart(4, '0')}`,
+  patient: `Patient ${index + 1}`,
+  issued: '8 Nov 2026',
+  method: 'UPI',
+  total: '₹1,000',
+}));
+// A page size of 10 over 12 rows so the footer has something to say: the default is
+// 20, which would show every row and make the paging assertions meaningless.
+const base = {
+  label: 'Invoices', columns, rows, paging: { size: 10 },
+  href: (row) => `/invoice/${row.id}`, rowLabel: (row) => `Invoice ${row.number}`,
+};
+
+test('the table shell is a real table with one link per row', () => {
+  const html = render({ ...base, shell: 'table', maxPriority: 2 });
+  assert.match(html, /<table[^>]*aria-label="Invoices"/);
+  assert.equal((html.match(/<th /g) ?? []).length, 4, 'three columns at priority 2, plus the actions header');
+  assert.doesNotMatch(html, /<th[^>]*>Method</, 'a priority-3 column is not rendered at 880px');
+  assert.equal((html.match(/<a class="record-link"/g) ?? []).length, 10, 'one link per visible row — never one per cell');
+  assert.match(html, /aria-label="Invoice INV-0001"/);
+  assert.match(html, /<th[^>]*class="record-num"/, 'the numeric column is right-aligned by class');
+  assert.match(html, /1–10 of 12/);
+  assert.match(html, /Show 2 more/);
+});
+
+test('priority 3 returns when there is room', () => {
+  const html = render({ ...base, shell: 'table', maxPriority: 3 });
+  assert.match(html, /<th[^>]*>Method</);
+});
+
+test('the card shell labels every value it shows', () => {
+  const html = render({ ...base, shell: 'cards' });
+  assert.match(html, /<ul class="record-cards" aria-label="Invoices">/);
+  assert.equal((html.match(/<li class="record-card">/g) ?? []).length, 10);
+  assert.match(html, /<dt class="record-label">Issued<\/dt>/, 'a card value without its label is an unlabelled number');
+  assert.equal((html.match(/<a class="record-link"/g) ?? []).length, 10);
+  assert.equal((html.match(/<th /g) ?? []).length, 0, 'a card shell has no table headers');
+});
+
+test('actions sit beside the link, never inside it', () => {
+  const html = render({ ...base, shell: 'table', actions: () => [el('button', { key: 'c' }, 'Collect')] });
+  assert.match(html, /record-actions-inner/);
+  assert.doesNotMatch(html, /<a class="record-link"[^>]*>[^<]*<button/, 'a button inside the row link would be unreachable by keyboard');
+});
+
+test('empty and busy states render instead of a table', () => {
+  const empty = render({ ...base, rows: [], shell: 'table', empty: el('p', null, 'No invoices here') });
+  assert.match(empty, /No invoices here/);
+  assert.doesNotMatch(empty, /<table/);
+  const busy = render({ ...base, rows: [], busy: true });
+  assert.match(busy, /aria-busy="true"/);
+  assert.match(busy, /record-skeleton/);
+});

@@ -40,6 +40,7 @@ const PrescriptionView = lazy(() => import('./pages/PrescriptionView.jsx'));
 // unauthenticated visitor can reach, and staff never need them in the app bundle.
 const PublicBooking = lazy(() => import('./pages/PublicBooking.jsx'));
 const BoardSpike = lazy(() => import('./pages/BoardSpike.jsx')); // spike branch only
+const ListsPreview = lazy(() => import('./pages/ListsPreview.jsx')); // list redesign review route
 const BookingManage = lazy(() => import('./pages/BookingManage.jsx'));
 
 function ScrollToTop() {
@@ -146,6 +147,7 @@ function ClinicApp() {
           <Route path="reports" element={<RequireCapability capability="clinic:reports"><Reports /></RequireCapability>} />
           <Route path="subscription" element={<RequireCapability capability="clinic:settings"><Subscription /></RequireCapability>} />
           <Route path="settings" element={<Settings />} />
+          <Route path="lists-preview" element={<ListsPreview />} />
         </Route>
 
         {/* The booking screens live in <PublicScreen>, outside this shell. */}
