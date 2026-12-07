@@ -8,6 +8,34 @@ Sources: `https://www.boardui.com/getting-started` and
 `https://www.boardui.com/installation`, both fetched 2026-12-02; npm registry
 metadata for `boardui` version 0.5.12 (MIT).
 
+## 0. Where this stands today (2026-12-02)
+
+The one section to read first. Sections 9 to 14 are the dated record; this is the state.
+
+| | |
+| --- | --- |
+| Branch | `spike/boardui-tokens`, never `feature/redesign-preclinic` |
+| Phase 0 (spike) | done — `9b76e4b` |
+| Phase 1 (tokens, layered CSS) | done — `f74a58a` |
+| Phase 2 (one pilot tab) | done — `be2cfa7`, superseded by the kit in Phase 3 |
+| Phase 3 (every screen) | done — `b281968` … `e224e1e`; 14 pages + 6 forms behind `?ui=boardui` |
+| Phase 4 (charts, Pro) | **closed, not deferred** — Pro never purchased |
+| Print path | untouched, re-verified: 9 documents, and identical output with the flag on |
+| Checks | `npm run verify` 867/867 tests, 29/29 contributing; parity checker green on 17 routes |
+| Not verified | screen reader reading order (no NVDA/VoiceOver here). RTL is not supported by this app at all, in either mode. |
+
+How to see it: run a build and preview, then open `#/app/queue` and
+`#/app/queue?ui=boardui` side by side. `?ui=classic` turns the pilot off and is
+remembered in `localStorage`.
+
+How to check an increment:
+`MYCLINIC_PLAYWRIGHT=./shim.mjs MYCLINIC_QA_URL=http://localhost:5199 node scripts/qa/ui-pilot-parity.mjs`
+
+What would have to be true before this is called ready for real clinics: a screen-reader
+pass, a decision on TypeScript (section 8), a look at the native-`select` to list-box
+trade recorded in section 14, and the same behaviour checks run against a real server
+rather than the demo store. Nothing here is deployed.
+
 ## 1. What BoardUI is
 
 A React design system with 106 components, distributed as **source files copied
@@ -131,17 +159,22 @@ framework.
 - **Exit criteria per page:** parity checklist signed off, tests pass, no print
   path touched.
 
-### Phase 4, optional charts and templates
+### Phase 4, optional charts and templates — **closed, not deferred**
 
-Only if Pro is purchased and the licence permits. Otherwise keep
-`src/components/Charts.jsx`, which already prints correctly and does not depend
-on a paid asset.
+Cancelled by decision (Pro is never purchased). `src/components/Charts.jsx` stays as it
+is: it prints correctly and depends on no paid asset. Nothing in this document may be
+read as planning for Pro components or templates.
 
 ### Rollback
 
-Components live under `src/boardui/` (or `src/components/ui/`). Reverting is
-deleting a directory, the flag and the Tailwind import. Keep the spike branch
-until the pilot is accepted.
+Corrected 2026-12-02, after Phase 3: the components do **not** live under
+`src/boardui/`. Reverting a screen is one import line per page (back to `ui.jsx`
+controls); reverting the whole pilot is deleting `src/components/uikit/`, the
+`src/components/{base,select,textarea,foundations}/` vendor directories, the
+`KitProvider` line in `App.jsx`, `src/lib/use-ui-pilot.js`, `src/lib/ui-flag.mjs`,
+`src/boardui.css` and its import in `main.jsx`. Nothing in the app's own CSS or in any
+print view changes either way, so a rollback cannot touch the print path. Keep the
+spike branch until the pilot is accepted.
 
 ## 6. Risks
 
@@ -166,12 +199,19 @@ correctly.
 
 ## 8. Open questions
 
-1. Scope: whole app, screen UI only after a pilot, or just evaluate the free tier?
-2. Are you willing to introduce Tailwind CSS v4 into this repository at all? If
-   not, BoardUI is not usable and the plan stops here.
-3. TypeScript: keep JavaScript and let Vite transpile the `.tsx` files, or begin a
-   gradual TypeScript migration? The second is a much larger commitment.
-4. Pro: purchase now, later, or never?
+Answered 2026-12-02; kept here as a record rather than deleted, because each answer
+closed off a path the plan had left open.
+
+1. Scope — **answered: all screen UI, staged behind a flag**, piloted on one screen
+   first. Phase 3 has since carried it across every screen in the order.
+2. Tailwind v4 in this repository — **answered: yes**, approved for this work. It
+   arrives as a pinned layer beneath the app's CSS (see §10), not as the source of truth.
+3. TypeScript — **still open.** Nothing decides it: vendored components are `.tsx` and
+   Vite transpiles them, app code is `.js/.jsx`, and no plan exists for either direction.
+   The cost of continuing as-is is that every vendored file is typed and no app file is,
+   so the types protect the vendor boundary and nothing behind it.
+4. Pro — **answered: never.** The free MIT tier only; `src/components/Charts.jsx` stays.
+   Phase 4 is therefore closed (§5).
 
 ## 9. Phase 0 spike results (2026-12-02)
 
