@@ -16,6 +16,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 // Every page migrated so far. Adding a page here is the last step of migrating it.
 const MIGRATED = [
   'Billing', 'Patients', 'Team', 'Queue', 'Appointments', 'FollowUps', 'Reports',
+  'Dashboard', 'PatientDetail', 'PatientHistory', 'Consultations', 'DayClose', 'Subscription',
 ];
 
 test('every migrated page takes its controls from the kit', () => {

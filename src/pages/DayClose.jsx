@@ -6,9 +6,8 @@ import {
   TrendingUp, Users, Wallet,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import {
-  useToast, Badge, Button, Card, CardHead, EmptyState, Field, Input, Kpi, StatRow, Textarea,
-} from '../components/ui.jsx';
+import { useToast, Badge, Card, CardHead, EmptyState, Kpi, StatRow } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import {
   closeFor, closeSnapshot, closeSummary, closeVariance, collectionsFor, dayTotals,
   isClosed, missedCharges, savedCloseView,
@@ -21,6 +20,7 @@ import { can } from '../lib/permissions.js';
 const amount = (paise) => formatMoney(paise);
 
 export default function DayClose() {
+  const { Button, Field, Input, Textarea } = useKit();
   const store = useStore();
   const toast = useToast();
   const navigate = useNavigate();

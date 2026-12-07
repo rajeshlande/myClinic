@@ -4,7 +4,8 @@ import { Activity, Plus, Stethoscope, MoreHorizontal, Printer, FileText, Clock a
 import { canAutoPriceConsultation, consultationDateRange, linkedConsultationInvoices } from '../lib/consultation-screen.mjs';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
-import { useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, SearchInput, Select, Segmented, Kpi } from '../components/ui.jsx';
+import { useToast, Avatar, Badge, Card, CardHead, EmptyState, SearchInput, Segmented, Kpi } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import {
@@ -16,6 +17,7 @@ const PAGE_SIZE = 20;
 const VISIT_COUNT_LABEL = (n) => n === 1 ? '1 visit' : `${n} visits`;
 
 export default function Consultations() {
+  const { Button, Select } = useKit();
   const store = useStore();
   const toast = useToast();
   const billingRef = useRef(false);

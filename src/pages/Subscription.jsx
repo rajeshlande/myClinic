@@ -4,7 +4,8 @@ import {
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useAuth } from '../lib/auth-context.jsx';
-import { Badge, Button, Card, CardHead, Modal, useToast } from '../components/ui.jsx';
+import { Badge, Card, CardHead, Modal, useToast } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import { PLANS, downloadFile, formatMoney, toCSV, today } from '../lib/logic.mjs';
 import { PLAN_BLURB, planLabel } from '../lib/plans.mjs';
 import { centralPlanLabel, currentInterval, currentPlan, isCentralManaged } from '../lib/current-plan.mjs';
@@ -18,6 +19,7 @@ import { CENTRAL_GRACE_NOTE, centralMatchLabel, centralStatusPresentation } from
 function money(paise) { return formatMoney(paise ?? 0); }
 
 export default function Subscription() {
+  const { Button } = useKit();
   const store = useStore();
   const { user } = useAuth();
   const toast = useToast();

@@ -2,10 +2,12 @@ import { useLocation, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, History, FileText } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { workspaceReturnTo } from '../lib/workspace-navigation.js';
-import { Button, Card, EmptyState, Badge } from '../components/ui.jsx';
+import { Card, EmptyState, Badge } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import { formatDate, patientVisits } from '../lib/logic.mjs';
 
 export default function PatientHistory() {
+  const { Button } = useKit();
   const { id } = useParams();
   const store = useStore();
   const navigate = useNavigate();

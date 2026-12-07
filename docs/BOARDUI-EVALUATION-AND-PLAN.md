@@ -607,3 +607,37 @@ marker grows a box.
   mounted inside the app shell and the print views are outside it, which
   `tests/uikit.test.mjs` now enforces — but the nine-document run has not been repeated
   since Phase 1.
+
+### Phase 3, second batch — the read-mostly screens
+
+Six more screens: `Dashboard`, `PatientDetail`, `PatientHistory`, `Consultations`,
+`DayClose`, `Subscription`. Same import change; no page markup edited.
+
+| Screen | axe (classic / pilot) | Console errors | Text identical | Pixels changed |
+| --- | --- | --- | --- | --- |
+| Dashboard | clean / clean | none | yes | 0.97 % |
+| PatientDetail | clean / clean | none | yes | 0.10 % |
+| PatientHistory | clean / clean | none | yes | 0.03 % |
+| Consultations | clean / clean | none | yes | 1.93 % |
+| Day close | clean / clean | none | yes | 5.75 % |
+| Subscription | clean / clean | none | yes | 3.31 % |
+
+### The one real defect these screens exposed
+
+Day close clipped a button mid-word: **"Same as expected"** rendered as
+*"ame as expecte"*, hanging out of its card. Two vendor facts combine to cause it —
+BoardUI's button base is `whitespace-nowrap overflow-hidden`, and its label span is
+`shrink-0`, so inside a tight flex row the label overflows its own button instead of
+wrapping. The app's own `.btn` wraps.
+
+Fixed in the kit, not in the page: kit buttons carry `kit-btn`, and `.ui-pilot` rules
+restore wrapping and allow the label to shrink. Verified mechanically rather than by
+eye — a script walks twelve routes in both modes and reports any button whose
+`scrollWidth` exceeds its `clientWidth`:
+
+| | Classic | Pilot |
+| --- | --- | --- |
+| Buttons with clipped content, 12 routes | 0 | **0** (was 3 before the fix: Day close ×1, Settings ×2) |
+
+That check is worth keeping: it is the cheapest way to catch a vendor component whose
+intrinsic sizing disagrees with a layout that was built for a different one.

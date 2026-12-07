@@ -103,7 +103,7 @@ export function Button({ variant = 'default', size, icon: Icon, loading = false,
       variant={variants[variant] ?? 'secondary'}
       size={size === 'sm' ? 'small' : 'medium'}
       leadingIcon={Icon}
-      className={[block ? 'w-full' : '', className].filter(Boolean).join(' ')}
+      className={['kit-btn', block ? 'w-full' : '', className].filter(Boolean).join(' ')}
       isDisabled={rest.disabled || loading}
       {...rest}
       disabled={undefined}

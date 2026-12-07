@@ -7,9 +7,8 @@ import { useStore } from '../lib/store.jsx';
 import { DocumentFooter, PrintIdentity, WorkspacePrintHeader } from '../components/DocumentChrome.jsx';
 import { safeColor } from '../lib/token-slip.mjs';
 import { can } from '../lib/permissions.js';
-import {
-  useToast, Avatar, Badge, Button, Card, CardHead, EmptyState, Modal, Tabs, Progress,
-} from '../components/ui.jsx';
+import { useToast, Avatar, Badge, Card, CardHead, EmptyState, Modal, Tabs, Progress } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
@@ -20,6 +19,7 @@ import {
 } from '../lib/logic.mjs';
 
 export default function PatientDetail() {
+  const { Button } = useKit();
   const { id } = useParams();
   const store = useStore();
   const toast = useToast();

@@ -73,3 +73,22 @@
   font-size: 0.75rem;
   color: var(--faint);
 }
+
+/* Table and card rows in this app are tight flex rows, and the app's own buttons wrap
+ * their label when the space runs out. BoardUI's button base is `whitespace-nowrap
+ * overflow-hidden`, so the same label clips mid-word instead of wrapping — visible on
+ * Day close, where "Same as expected" sits beside a field. Kit buttons opt back into
+ * wrapping; vendor markup is untouched. */
+.ui-pilot .kit-btn,
+.ui-pilot .kit-btn > span {
+  white-space: normal;
+  min-width: 0;
+}
+/* The vendor's label span is `shrink-0`; inside a tight flex row that makes it
+ * overflow its own button rather than take the width it is given. */
+.ui-pilot .kit-btn > span {
+  flex-shrink: 1;
+}
+.ui-pilot .kit-btn {
+  overflow: visible;
+}

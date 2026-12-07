@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
-import { useToast, Badge, Button, Card, CardHead, Kpi, EmptyState, Avatar } from '../components/ui.jsx';
+import { useToast, Badge, Card, CardHead, Kpi, EmptyState, Avatar } from '../components/ui.jsx';
+import { useKit } from '../components/uikit/KitContext.jsx';
 import { TrendChart, BarList, Donut, WeekStrip, Columns } from '../components/Charts.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
@@ -16,6 +17,7 @@ import {
 } from '../lib/logic.mjs';
 
 export default function Dashboard() {
+  const { Button } = useKit();
   const store = useStore();
   const toast = useToast();
   const navigate = useNavigate();
