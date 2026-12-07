@@ -6,10 +6,12 @@
 
 import { ACCENTS } from '../../lib/theme.js';
 import { PWAStatus } from '../PWAWidgets.jsx';
-import { Button, Card, CardHead, Field, Input, Segmented, Select } from '../ui.jsx';
+import { Card, CardHead, Segmented } from '../ui.jsx';
+import { classicKit } from './Kit.jsx';
 import { BellRing, Check, Palette, Save, Smartphone, Sun, WifiOff } from 'lucide-react';
 
-export default function AppearanceTab({ theme, setTheme, changeTheme, accent, setAccent, changeAccent, prefs, setPrefs, saveProfile, saving }) {
+export default function AppearanceTab({ theme, setTheme, changeTheme, accent, setAccent, changeAccent, prefs, setPrefs, saveProfile, saving, kit }) {
+  const { Button, Field, Input, Select } = kit ?? classicKit;
   return (
     <>
         <div className="stack" style={{ gap: 16 }}>

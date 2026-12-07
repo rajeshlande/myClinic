@@ -9,13 +9,14 @@ import { CLINIC_TYPES } from '../../lib/logic.mjs';
 import { can } from '../../lib/permissions.js';
 import { BOOKING_HORIZON_DAYS, bookingUrl, clinicSlug } from '../../lib/public-booking.mjs';
 import { DayOffEditor, SessionEditor } from '../HoursEditor.jsx';
-import { Badge, Button, Card, CardHead, Field, Input, Select } from '../ui.jsx';
+import { Badge, Card, CardHead, useToast } from '../ui.jsx';
+import { classicKit } from './Kit.jsx';
 import { Building2, CalendarDays, CalendarOff, Clock, Copy, ExternalLink, Save } from 'lucide-react';
 import { useStore } from '../../lib/store.jsx';
 import { useNavigate } from 'react-router';
-import { useToast } from '../ui.jsx';
 
-export default function ClinicTab({ clinic, setClinic, saveClinic, saving, followUpError, nextClosedLine, profile, savedSlug, publicLink, slugPending }) {
+export default function ClinicTab({ clinic, setClinic, saveClinic, saving, followUpError, nextClosedLine, profile, savedSlug, publicLink, slugPending, kit }) {
+  const { Button, Field, Input, Select } = kit ?? classicKit;
   const store = useStore();
   const role = store.role ?? null;
   const canEdit = Boolean(store.currentStaff) && store.currentStaff.active !== false && can(role, 'clinic:settings');

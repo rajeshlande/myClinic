@@ -8,11 +8,13 @@ import { formatMoney } from '../../lib/logic.mjs';
 import { can } from '../../lib/permissions.js';
 import { UPI_APPS, buildUpiUri, isValidUpiId, normaliseVpa, upiPayeeName } from '../../lib/upi.mjs';
 import UpiQr from '../UpiQr.jsx';
-import { Button, Card, CardHead, Field, Input, Select } from '../ui.jsx';
+import { Card, CardHead } from '../ui.jsx';
+import { classicKit } from './Kit.jsx';
 import { CreditCard, QrCode, Save, ShieldCheck } from 'lucide-react';
 import { useStore } from '../../lib/store.jsx';
 
-export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
+export default function BillingTab({ clinic, setClinic, saveClinic, saving, kit }) {
+  const { Button, Field, Input, Select } = kit ?? classicKit;
   const store = useStore();
   return (
     <>

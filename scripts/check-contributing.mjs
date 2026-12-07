@@ -210,7 +210,40 @@ export const NAMING_EXEMPT = ['src/components/ui.jsx'];
 /** Vendored component source keeps its upstream file names and layout, so
  * `boardui add` stays diffable against the published tree. App code in
  * src/components and src/pages still has to follow the conventions. */
-export const VENDOR_DIRS = ['src/components/base/'];
+export const VENDOR_DIRS = [
+  'src/components/base/',
+  // vendored with `boardui add`: BoardUI ships its own file naming, and renaming
+  // these would make every future `boardui add` diff a rename instead of an add
+  'src/components/foundations/',
+  'src/components/select/',
+  'src/components/textarea/',
+];
+
+/**
+ * One visible icon set.
+ *
+ * lucide-react draws every icon in the app's own screens. BoardUI's components
+ * carry @remixicon glyphs internally (the info mark on a label, directional
+ * chevrons); those are allowed to stay inside the vendored files, and app code is
+ * not allowed to import them — otherwise a migrated screen quietly grows a second
+ * icon family, which is the drift the BoardUI plan (docs/BOARDUI-EVALUATION-AND-PLAN.md
+ * §6) asked to settle before Phase 3.
+ */
+export const ICON_OWNER = 'lucide-react';
+export const REMIXICON_ALLOWED = ['src/components/base/', 'src/components/foundations/', 'src/utils/'];
+
+export function iconSetProblems(files, read) {
+  const problems = [];
+  for (const file of files) {
+    if (!/\.(mjs|js|jsx|ts|tsx)$/.test(file)) continue;
+    if (!/^src\//.test(file)) continue;
+    if (REMIXICON_ALLOWED.some((dir) => file.startsWith(dir))) continue;
+    if (/from\s+['"]@remixicon\/react['"]/.test(read(file))) {
+      problems.push({ file, rule: `app icons come from ${ICON_OWNER}` });
+    }
+  }
+  return problems;
+}
 
 /** Component and page files are PascalCase; library modules are not. */
 export function namingProblems(files) {
@@ -388,6 +421,11 @@ export function runChecks({ cwd = process.cwd(), online = false, only = null } =
     add('naming', naming.length ? FAIL : PASS,
       'file naming follows the conventions',
       naming.length ? naming.map((n) => `${n.file} (${n.rule})`).join(', ') : 'PascalCase for components and pages, lower-case for lib');
+
+    const icons = iconSetProblems(files, read);
+    add('icons', icons.length ? FAIL : PASS,
+      'one visible icon set: lucide-react in app code',
+      icons.length ? icons.map((n) => `${n.file} (${n.rule})`).join(', ') : 'remixicon stays inside the vendored components');
 
     const stray = files.filter((f) => /^src\//.test(f)).filter((f) => /console\.log\(/.test(read(f)));
     add('console', stray.length ? WARN : PASS,

@@ -21,7 +21,7 @@ import { resolveUiPilot } from '../lib/ui-flag.mjs';
 
 // Loaded only when the pilot is on: the BoardUI layer must not be able to affect
 // the classic screen's module graph, and a lazy import keeps it out of the boot path.
-const AccountTabBoardUI = lazy(() => import('../components/settings/AccountTabBoardUI.jsx'));
+const BoardUiFrame = lazy(() => import('../components/settings/BoardUiFrame.jsx'));
 import AppearanceTab from '../components/settings/AppearanceTab.jsx';
 import SyncTab from '../components/settings/SyncTab.jsx';
 import AboutTab from '../components/settings/AboutTab.jsx';
@@ -234,13 +234,6 @@ export default function Settings() {
     branches: <BranchesTab />,
  };
 
-  // Phase 2 pilot. A tab keeps its classic panel above; this map is a second
-  // rendering of the same props through BoardUI components, used only when the
-  // `?ui=boardui` flag is on. Built after the state above so nothing is in its
-  // temporal dead zone, and lazily loaded so the classic screen never pays for it.
-  const pilotPanels = {
-    account: <Suspense fallback={null}><AccountTabBoardUI profile={profile} setProfile={setProfile} pw={pw} setPw={setPw} saveProfile={saveProfile} saving={saving} /></Suspense>,
-  };
 
   return (
     <div className="page narrow stack" style={{ gap: 16 }}>
@@ -257,7 +250,9 @@ export default function Settings() {
         value={activeTab} onChange={setTab}
         tabs={visibleTabs}
       />
-      {(uiPilot && pilotPanels[activeTab]) || panels[activeTab] || null}
+      {uiPilot && panels[activeTab]
+        ? <Suspense fallback={null}><BoardUiFrame panel={panels[activeTab]} /></Suspense>
+        : panels[activeTab] ?? null}
     </div>
   );
 }

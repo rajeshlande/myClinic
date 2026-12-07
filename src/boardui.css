@@ -50,3 +50,26 @@
   --color-accent-900: var(--brand-900);
   --color-accent-950: var(--brand-900);
 }
+
+/* ---------------------------------------------------------------------------
+ * Phase 3: typography parity inside the pilot.
+ *
+ * BoardUI's field label is 14px/500 and its hint is 13px; this app's are 0.8rem/600
+ * and 0.75rem. While a screen is only half migrated both scales appear on one page,
+ * and two label sizes read as a bug rather than as a design system. The pilot frame
+ * (`src/components/settings/BoardUiFrame.jsx`) carries `.ui-pilot`, and these rules
+ * bring the vendor label, hint and control height onto the app's scale.
+ *
+ * Unlayered on purpose: utilities beat layered rules, and this has to beat the
+ * utilities the vendor components ship. It is deleted with the frame once a screen
+ * is fully BoardUI — at which point the vendor scale becomes the single scale.
+ * ------------------------------------------------------------------------- */
+.ui-pilot .field label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.ui-pilot .field [slot="description"] {
+  font-size: 0.75rem;
+  color: var(--faint);
+}

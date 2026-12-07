@@ -4,13 +4,15 @@
  * markup and copy unchanged.
  */
 
-import { Button, Card, CardHead, Field, Input } from '../ui.jsx';
+import { Card, CardHead } from '../ui.jsx';
+import { classicKit } from './Kit.jsx';
 import { ExternalLink, LogOut, Save, ShieldCheck, UserRound } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useToast } from '../ui.jsx';
 import { useAuth } from '../../lib/auth-context.jsx';
 
-export default function AccountTab({ profile, setProfile, pw, setPw, saveProfile, saving }) {
+export default function AccountTab({ profile, setProfile, pw, setPw, saveProfile, saving, kit }) {
+  const { Button, Field, Input } = kit ?? classicKit;
   const navigate = useNavigate();
   const toast = useToast();
   const { user, configured, updatePassword, signOut } = useAuth();

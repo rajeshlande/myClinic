@@ -410,3 +410,112 @@ initialization" over a blank tab bar. Two lessons worth keeping:
   on a hairline), so 1 % is the target, not 0 %.
 - The vendor rules in `AGENTS.md` / `.cursor/rules/boardui.mdc`, the two icon sets
   and BoardUI telemetry are still open, exactly as recorded in §10.
+
+## 12. Phase 3 — the whole Settings page (2026-12-02)
+
+Phase 2 proved one tab could be rendered through BoardUI. Phase 3 finishes the page,
+and the two decisions the plan made conditional on it: **one icon set** and **one
+source of markup per panel**.
+
+### Decision 1: lucide-react stays the only visible icon set
+
+The §6 risk table asked for this before Phase 3 could start, and the inventory made
+it cheap: 65 files and 225 icons use `lucide-react`, while `@remixicon/react` appears
+in exactly two places — the vendored `src/components/base/input/label.tsx` (an info
+glyph inside a tooltip) and `src/utils/directional-icon.ts`. Neither renders on its
+own.
+
+The rule now enforced by `scripts/check-contributing.mjs` (`iconSetProblems`): app
+code may not import `@remixicon/react`; the vendored directories
+(`src/components/base/`, `src/components/foundations/`) and `src/utils/` may.
+Contributing checks went from 28 to **29**, all passing.
+
+### Decision 2: a kit, not eight more copies
+
+Phase 2 rebuilt the account tab as `AccountTabBoardUI.jsx`, a second copy of the
+markup. Repeating that eight times would have duplicated roughly 1 000 lines —
+including the validation and the props that drive saves — which is exactly what the
+project's own guards forbid ("no panel was given a copy of the save logic"). Instead:
+
+- `src/components/settings/Kit.jsx` exports `classicKit` (the app's own
+  `Field`/`Input`/`Select`/`Textarea`/`Button` from `ui.jsx`) and `boardUiKit` (the
+  same five controls on the vendored BoardUI primitives). Every panel reads its
+  controls from a `kit` prop and defaults to `classicKit`.
+- `src/components/settings/BoardUiFrame.jsx` is the whole pilot: it clones the panel
+  the page already built with `kit={boardUiKit}`. It is loaded with `React.lazy`, so
+  the classic screen never downloads the vendor components.
+- `AccountTabBoardUI.jsx` was deleted; the account tab uses the same mechanism as the
+  other eight.
+
+The kit is the only place the two APIs meet: app `onChange(e)` ↔ BoardUI
+`onChange(value)`; app `<option>` children ↔ `SelectItem`; `default`/`subtle` ↔
+`secondary`/`secondary`; `size="sm"` ↔ `size="small"`; BoardUI has no loading state,
+so the app's spinner is rendered inside the button and the button is disabled while
+it turns.
+
+Two details worth keeping. An unmatched `Select` value falls back to the first option
+**without** firing `onChange`, which is what a native `<select>` shows and does — a
+form must never rewrite itself on render. And a BoardUI control owns its own label,
+hint and error (that is what its React Aria wiring is for), so the kit's `Field` hands
+the label over when the only child is a BoardUI control and keeps the app's plain
+label for anything else — a segmented control, an editor, a file input.
+
+### The one visual compromise, and how it is scoped
+
+BoardUI's field label is 14 px/500; this app's is 12.8 px/600. On a half-migrated
+screen both appear, and two label sizes read as a bug rather than as a design system.
+`boardui.css` therefore carries `.ui-pilot` rules that put the vendor label, hint and
+control scale onto the app's type scale. They are unlayered, because utilities beat
+layered rules and these have to beat the utilities, and they are deleted with the
+frame once a screen is fully BoardUI — at which point the vendor scale becomes the
+only scale. Control surfaces are left alone: BoardUI's inputs are a filled 36 px
+shell, the app's a 39 px hairline box, and that difference is the redesign being
+evaluated rather than a defect.
+
+### Measured result
+
+All nine tabs, Chromium 1440 × 1100, demo workspace, fictional data, `?ui=boardui`
+against the same tabs classic:
+
+| Tab | Controls / with accessible name | axe wcag2a+2aa | Text identical | Pixels changed > 24 |
+| --- | --- | --- | --- | --- |
+| Clinic | 22 / 22 (both) | clean | yes | 3.91 % |
+| Logos & branding | 6 / 6 | clean | yes | 0.04 % |
+| Billing & invoices | 8 / 8 | clean | yes | 3.67 % |
+| My account | 6 / 6 | clean | yes | 0.76 % |
+| Appearance & colours | 5 / 5 | clean | yes | 2.27 % |
+| Offline & sync | 2 / 2 | clean | yes | 1.49 % |
+| About & version | 2 / 2 | clean | yes | 0.00 % |
+| Plan & data | 2 / 2 | clean | yes | 1.23 % |
+| Branches | 3 / 3 | clean | yes | 1.33 % |
+
+Behaviour, checked side by side rather than assumed:
+
+- Changing Clinic type through BoardUI's list box persisted `clinic_type:
+  "Dermatology"` to the demo store, the same value the native `<select>` wrote.
+- Saving the clinic name persisted through the kit's Save button.
+- The member-assignment modal opens inside the pilot frame, so its labels are on the
+  app's scale too; its controls come from the kit.
+- BoardUI `Select` opens its popover without the modal scroll lock that would yank the
+  sticky sidebar (the vendored component already handles that).
+- Dark mode, 1440 px and 390 px: no console errors, no horizontal overflow
+  (`scrollWidth` 390 = viewport 390).
+
+Build: **2.01–2.36 s**, CSS 194.71 → **206.11 kB** raw (38.16 → 39.89 kB gzip, the
+select and textarea utilities), JS 503.45 → **514.10 kB** (135.85 → 139.84 kB gzip,
+the vendored select, textarea, chevrons and scroll-fade). Print CSS unchanged: 9
+`@media print` blocks in the built stylesheet, and no print-path file
+(`InvoiceView`, `PrescriptionView`, patient chart, `Reports`, token slip,
+`DocumentChrome`, `styles.css`) is touched by this phase.
+
+`npm run verify`: **862/862 tests, 29/29 contributing checks, 0 fail, 0 warn.**
+
+### What Phase 3 did not prove
+
+- Accessibility is axe plus accessible-name counting, not a screen-reader pass.
+  NVDA and VoiceOver reading order are unverified, and so is RTL.
+- One screen. Patients, Appointments, FollowUps, Reports, Billing and Queue are
+  still classic; the plan's order stands.
+- Charts and Pro templates were not touched, in line with never buying Pro.
+- Keyboard traversal is only spot-checked (focus, Enter on a list box item); a
+  systematic tab-order comparison per tab is still to do.

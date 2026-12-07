@@ -9,7 +9,8 @@
 import { PLANS, downloadFile, formatMoney, toCSV, today } from '../../lib/logic.mjs';
 import { planLimits, planRow, planPrice } from '../../lib/plans.mjs';
 import { currentInterval, currentPlan, isCentralManaged } from '../../lib/current-plan.mjs';
-import { Badge, Button, Card, CardHead, Modal } from '../ui.jsx';
+import { Badge, Card, CardHead, Modal } from '../ui.jsx';
+import { classicKit } from './Kit.jsx';
 import { Download, RefreshCw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import { useStore } from '../../lib/store.jsx';
 import { clearDemoSnapshot } from '../../lib/offline-cache.js';
@@ -18,7 +19,8 @@ import { useToast } from '../ui.jsx';
 /** A null cap is unlimited — printed as ∞, the way the seat meters show it. */
 const cap = (n) => (n === null ? '∞' : n);
 
-export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setResetOpen, exportAll, clinic }) {
+export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setResetOpen, exportAll, clinic, kit }) {
+  const { Button } = kit ?? classicKit;
   const store = useStore();
   const toast = useToast();
   // v1.35.6: the licence / Central verdict is the plan; `clinics.plan` is only
