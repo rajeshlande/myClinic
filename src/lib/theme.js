@@ -107,12 +107,12 @@ export function applyTheme(pref, accentId = readAccent()) {
 }
 
 export function saveTheme(pref) {
-  try { localStorage.setItem(THEME_KEY, pref); } catch { /* private mode */ }
+  try { localStorage.setItem(THEME_KEY, pref); } catch { /* private mode: the choice still applies until this tab closes */ }
   return applyTheme(pref);
 }
 
 export function saveAccent(accentId) {
-  try { localStorage.setItem(ACCENT_KEY, accentId); } catch { /* private mode */ }
+  try { localStorage.setItem(ACCENT_KEY, accentId); } catch { /* private mode: the choice still applies until this tab closes */ }
   return applyTheme(readTheme(), accentId);
 }
 

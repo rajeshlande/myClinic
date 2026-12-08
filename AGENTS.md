@@ -139,8 +139,8 @@ CI adds a build from a repository sub-path (`VITE_BASE=/myClinic/`) followed by 
 
 ## Versioning & Documentation
 
-- Track **App Version** (`APP_VERSION` in `src/lib/version.js`, mirrored in `package.json`) separately from **Schema Version** (`SCHEMA_VERSION`, currently 21). The build id and timestamp are injected by Vite.
-- A change in behaviour updates, in the same commit: the code comment that explains *why*, the `CHANGELOG.md` entry, `APP_VERSION` (and `SCHEMA_VERSION` if the database changed), and the relevant file in `docs/`. A schema change also updates `supabase/schema-tests.sql`.
+- Track **App Version** (`APP_VERSION` in `src/lib/version.js`, mirrored in `package.json`) separately from **Schema Version** (`SCHEMA_VERSION`, currently 28). The build id and timestamp are injected by Vite.
+- A change in behaviour updates, in the same commit: the code comment that explains *why*, the `CHANGELOG.md` entry, `APP_VERSION` (and `SCHEMA_VERSION` if the database changed), and the relevant file in `docs/`. A schema change also updates the executed harness `scripts/qa/schema-pglite.mjs` (CI runs it; `supabase/schema-tests.sql` needs a real project and is the manual pass). A change to a function's signature means grepping `schema-tests.sql` for that name — a stale call there is invisible to CI.
 - The checker verifies that `package.json`, `APP_VERSION` and the newest `CHANGELOG.md` entry agree, and that the schema header, the migration list and the setup guide all reach `SCHEMA_VERSION`.
 - A vendored Cloudflare `security-audit` skill lives at `.claude/skills/security-audit/`. Ask for it in plain language when performing a security review, or when a change touches RLS, auth, sharing or the sync engine. Two of its rules matter most: the agent that verifies a finding is never the agent that found it, and the audit stays source-first — it never probes the deployed site, the live Supabase project or real patient data.
 

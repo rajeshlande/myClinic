@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
+import { ROLES, can } from '../src/lib/permissions.js';
+import { APP_VERSION } from '../src/lib/version.js';
+
 /**
  * Guards on `supabase/schema.sql`.
  *
@@ -11,6 +14,15 @@ import { readFileSync } from 'node:fs';
  * properties the file depends on, in the second it takes `npm test` to run.
  */
 const sql = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
+
+/**
+ * The `app_version` a `schema_migrations` row records is the release that first shipped the level —
+ * so it is `APP_VERSION`, not a literal. Hard-coding it here meant the bump that ships a level broke
+ * the test that guards the level, and the tempting fix is to edit the number in two places and hope.
+ * The version is escaped because it is a semver string, not a regex.
+ */
+const versionPattern = APP_VERSION.replace(/\./g, '\\.');
+const registryRow = (n, name) => new RegExp(`\\(${n}, '${name}', '${versionPattern}'`);
 
 /** SQL with `--` comments removed, so prose about a bug is not read as the bug. */
 const code = sql.replace(/--[^\n]*/g, '');
@@ -212,4 +224,186 @@ test('schema 21 scopes day close and carries a branch on invitations', () => {
   assert.doesNotMatch(block, /\bdelete\s+from\b/i, 'schema 21 stays additive');
   assert.doesNotMatch(block, /\bdrop\s+column\b/i, 'no column is dropped');
   assert.doesNotMatch(block, /\bdrop\s+table\b/i, 'no table is dropped');
+});
+
+/* ---------------------------------------------------------------- SEC-01 */
+
+test('schema 23 makes the booking reference a credential, not a guessable code', () => {
+  const from = sql.indexOf('§23 · THE BOOKING REFERENCE IS A CREDENTIAL');
+  const block = sql.slice(from, sql.indexOf('§24 · THE ANON SURFACE HAS A SPEED LIMIT', from));
+  assert.ok(block.length > 2000, 'schema 23 is in the file');
+
+  // 1. unique across every clinic — the old index was (clinic_id, booking_ref), which
+  //    is what let two clinics issue the same reference.
+  assert.match(block, /drop index if exists public\.appointments_booking_ref_key/);
+  assert.match(block, /create unique index if not exists appointments_booking_ref_global\s*\n\s*on public\.appointments \(booking_ref\)/);
+  assert.doesNotMatch(block, /appointments_booking_ref_global[\s\S]{0,120}clinic_id/,
+    'the new index must not be scoped to a clinic again');
+
+  // 2. drawn from a CSPRNG, not from random()'s LCG. Comments are stripped first:
+  //    the explanation of the old bug must not read as the bug.
+  const strip = (text) => text.replace(/--[^\n]*/g, '');
+  const genStart = block.indexOf('function public.new_booking_ref(');
+  const generator = strip(block.slice(genStart, block.indexOf('end $fn$;', genStart)));
+  assert.match(generator, /get_byte\(gen_random_bytes\(1\), 0\)/);
+  assert.doesNotMatch(generator, /\brandom\(\)/, 'random() is not a credential generator');
+  //    …and the public_book this section installs uses it too, rather than quietly
+  //    keeping the six-character generator from schema 8.
+  const bookStart = block.indexOf('function public.public_book(');
+  const book = strip(block.slice(bookStart, block.indexOf('end $fn$;', bookStart)));
+  assert.match(book, /public\.new_booking_ref\(v_prefix\)/);
+  assert.doesNotMatch(book, /\brandom\(\)/, 'the installed public_book must not draw its own reference');
+  // 3. unbiased: the rejection cut-off is derived from the alphabet, not hardcoded
+  assert.match(generator, /ceiling integer := 256 - \(256 % char_length\(alphabet\)\)/);
+
+  // 4. spending the reference costs the phone's last four digits
+  for (const fn of ['public_booking_lookup', 'public_cancel_booking']) {
+    const body = block.slice(block.indexOf(`function public.${fn}(p_ref text, p_last4 text)`));
+    assert.ok(body.length > 100, `${fn} takes a second argument`);
+    assert.match(body.slice(0, 2200), /right\(regexp_replace\(coalesce\(p2\.phone/,
+      `${fn} compares the last four digits of the booking phone`);
+    assert.match(body.slice(0, 2200), /not found then[\s\S]{0,120}found', false|not found then[\s\S]{0,160}'missing'/,
+      `${fn} answers a wrong number the same way it answers a wrong reference`);
+  }
+
+  // 5. the one-argument versions are dropped, so an old caller fails loudly rather
+  //    than quietly going on working without the phone check.
+  assert.match(block, /drop function if exists public\.public_booking_lookup\(text\)/);
+  assert.match(block, /drop function if exists public\.public_cancel_booking\(text\)/);
+
+  // 6. additive, like every other migration here
+  assert.doesNotMatch(block, /\bdelete\s+from\b/i, 'schema 23 deletes nothing');
+  assert.doesNotMatch(block, /\bdrop\s+column\b/i, 'no column is dropped');
+  assert.doesNotMatch(block, /\bdrop\s+table\b/i, 'no table is dropped');
+  assert.match(block, registryRow(23, 'booking-ref-credential'));
+  assert.match(block, /set schema_version = 23/);
+});
+
+test('the client sends the second factor on every booking lookup and cancel', () => {
+  const src = readFileSync(new URL('../src/lib/public-booking.mjs', import.meta.url), 'utf8');
+  // Both RPCs carry p_last4. A call that forgets it would still type-check and would
+  // simply return found:false for every patient — silent breakage, not an error.
+  assert.match(src, /rpc\('public_booking_lookup', \{\s*p_ref: cleanRef\(ref\),\s*p_last4: last4Digits\(last4\),/);
+  assert.match(src, /rpc\('public_cancel_booking', \{\s*p_ref: cleanRef\(ref\),\s*p_last4: last4Digits\(last4\),/);
+  // Schema 24: both calls carry the device key, so the counter has a caller dimension.
+  // A call that drops it still works — it just spends the shared, unmetered budget.
+  assert.equal((src.match(/p_client: anonDeviceId\(\) \|\| null,/g) ?? []).length, 2,
+    'lookup and cancel both send p_client');
+
+  // The demo path enforces the same rule, so the two do not disagree about who can
+  // open a booking while somebody is clicking through the demo.
+  assert.match(src, /function demoLookup\(ref, last4\)[\s\S]{0,400}last4Digits\(/);
+  assert.match(src, /function demoCancel\(ref, last4\)[\s\S]{0,400}last4Digits\(/);
+
+  // The page must not look anything up before four digits exist.
+  const page = readFileSync(new URL('../src/pages/BookingManage.jsx', import.meta.url), 'utf8');
+  assert.match(page, /bookingApi\.lookup\(ref, last4\)/);
+  assert.match(page, /bookingApi\.cancel\(ref, last4\)/);
+  assert.match(page, /if \(!ready \|\| asked\.current ===/, 'no lookup without four digits');
+});
+
+test('schema 24 puts a counter in front of every anon booking RPC', () => {
+  const from = sql.indexOf('§24 · THE ANON SURFACE HAS A SPEED LIMIT');
+  const block = sql.slice(from);
+  assert.ok(block.length > 3000, 'schema 24 is in the file');
+
+  // the counter table is bounded by construction: a fixed ring, no prune, no delete
+  assert.match(block, /create table if not exists public\.anon_rate_counters/);
+  assert.match(block, /slot integer not null check \(slot >= 0 and slot < 4096\)/);
+  assert.match(block, /alter table public\.anon_rate_counters enable row level security/);
+  assert.match(block, /revoke all on public\.anon_rate_counters from anon, authenticated/);
+  assert.doesNotMatch(block, /\bdelete\s+from\b/i, 'a counter that needs pruning is a counter that can be flooded');
+
+  // hashed keys: the caller is never stored in the clear
+  assert.match(block, /encode\(digest\(coalesce\(p_key, ''\), 'sha256'\)/);
+  assert.match(block, /current_setting\('request\.headers', true\)::jsonb/);
+
+  // every one of the three anon RPCs spends budget before doing anything else
+  for (const [fn, token] of [
+    ['public_book', "anon_rate_hit('book:caller'"],
+    ['public_booking_lookup', "anon_rate_hit('lookup:ref'"],
+    ['public_cancel_booking', "anon_rate_hit('cancel:ref'"],
+  ]) {
+    const at = block.indexOf(`function public.${fn}(`);
+    assert.ok(at > 0, `${fn} is redefined in schema 24`);
+    const body = block.slice(at, block.indexOf('end $fn$;', at));
+    assert.ok(body.includes(token), `${fn} counts attempts (${token})`);
+    assert.ok(body.includes("raise exception 'booking:slow'"), `${fn} refuses with a message the page can show`);
+    // the guard must come before the lookup/cancel work, not after it
+    assert.ok(body.indexOf(token) < body.indexOf('select '), `${fn} counts before it queries`);
+  }
+
+  // the reference is always a dimension, because it is the one key a caller cannot fake
+  assert.match(block, /anon_rate_hit\('lookup:ref', v_ref, 12, 3600\)/);
+  assert.match(block, /anon_rate_hit\('lookup:pair', v_ref \|\| '\|' \|\| v_caller, 6, 3600\)/);
+  assert.match(block, /anon_rate_hit\('cancel:ref', v_ref, 6, 3600\)/);
+  assert.match(block, /anon_rate_hit\('cancel:pair', v_ref \|\| '\|' \|\| v_caller, 3, 3600\)/);
+
+  // the helpers are internal only
+  assert.match(block, /revoke all on function public\.anon_rate_hit\(text, text, integer, integer, integer\) from public, anon, authenticated/);
+  assert.doesNotMatch(block, /grant execute on function public\.anon_rate_hit/);
+
+  // additive, and the version lists move together
+  assert.doesNotMatch(block, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(block, /\bdrop\s+column\b/i);
+  assert.match(block, registryRow(24, 'anon-rate-limits'));
+  assert.match(block, /set schema_version = 24/);
+});
+
+test('the numbers in the code are the numbers in the security page', () => {
+  const doc = readFileSync(new URL('../docs/SECURITY.md', import.meta.url), 'utf8');
+  const section = doc.slice(doc.indexOf('## Booking surface rate limits (schema 24)'));
+  assert.ok(section.length > 500, 'the limits are written down, as SEC-09 asked');
+  // every limit in the SQL appears in the table a reviewer reads
+  for (const limit of ['6 / hour', '3 / day', '40 / hour', '12 / hour', '30 / hour', '20 / hour']) {
+    assert.ok(section.includes(limit), `docs/SECURITY.md documents ${limit}`);
+  }
+  assert.match(section, /x-forwarded-for/, 'the doc says where the caller key comes from');
+  assert.match(section, /Cloudflare rate-limiting rule/, 'and what is still missing at the edge');
+});
+
+test('schema 25 refuses an archive from anyone but a doctor or owner', () => {
+  const from = sql.indexOf('§25 · ARCHIVING A PATIENT IS NOT A FRONT-DESK DECISION');
+  assert.ok(from > 0, 'schema 25 is in the file');
+  const block = sql.slice(from);
+  const guard = block.slice(block.indexOf('function public.patients_guard('), block.indexOf('end $fn$;', block.indexOf('function public.patients_guard(')));
+  assert.ok(guard.length > 500, 'the guard exists');
+
+  // the trigger covers the row arriving as well as the row changing: an insert that is
+  // already archived hides a patient just as effectively as archiving one
+  assert.match(guard, /if tg_op = 'INSERT' then/);
+  assert.match(guard, /new\.archived and not public\.has_role\(new\.clinic_id, array\['owner','doctor'\]\)/);
+  assert.match(guard, /new\.archived is distinct from old\.archived/);
+  assert.match(block, /create trigger patients_guard_trg before insert or update on public\.patients/);
+  // service role and migrations (no JWT) keep working
+  assert.match(guard, /if auth\.uid\(\) is null then/);
+  // re-pointing a patient at another clinic is refused, like every other guard here
+  assert.match(guard, /a patient cannot be moved between clinics/);
+  // the refusals are 42501, which the offline queue already treats as a conflict
+  assert.match(guard, /errcode = '42501'/);
+  // and none of it deletes anything
+  assert.doesNotMatch(block, /\bdelete\s+from\b/i);
+  assert.match(block, registryRow(25, 'patient-archive-guard'));
+  assert.match(block, /set schema_version = 25/);
+});
+
+test('the archive rule in the database is the rule the app publishes', () => {
+  const guard = sql.slice(sql.indexOf('function public.patients_guard('));
+  const roles = (guard.slice(0, guard.indexOf('end $fn$;')).match(/array\['owner','doctor'(?:,'frontdesk')?\]/g) ?? []);
+  assert.ok(roles.length > 0, 'the guard names roles');
+  assert.ok(roles.every((r) => r === "array['owner','doctor']"),
+    `the guard must name exactly the seats the capability does, found ${roles.join(', ')}`);
+  const expected = ROLES.filter((role) => can(role, 'patient:archive')).sort();
+  assert.deepEqual(expected, ['doctor', 'owner'], 'patient:archive is a doctor/owner capability');
+});
+
+test('a refused archive is explained, not printed as a database error', async () => {
+  const { explainError } = await import('../src/lib/errors.mjs');
+  const out = explainError({ code: '42501', message: 'only a doctor or owner can change archive status' }, { context: 'Archive patient' });
+  assert.match(out.title, /only a doctor or owner can archive or restore a patient/i);
+  assert.equal(out.fix, 'role');
+  assert.doesNotMatch(out.message, /42501|plpgsql|errcode/i);
+  // and a different 42501 still gets the generic seat message
+  const generic = explainError({ code: '42501', message: 'permission denied for table invoices' }, { context: 'Invoice' });
+  assert.match(generic.title, /this seat is not allowed to change that/i);
 });

@@ -107,7 +107,8 @@ test('every workflow that type-checks the function retries the fetch', () => {
 
 test('every workflow caches the Deno module cache', () => {
   for (const { rel, text } of WORKFLOWS) {
-    assert.match(text, /uses: actions\/cache@v4/, `${rel} should cache ~/.cache/deno`);
+    // Pinned to a commit since SEC-14: the action, then any 40-hex ref.
+    assert.match(text, /uses: actions\/cache@[0-9a-f]{40}\b/, `${rel} should cache ~/.cache/deno`);
     assert.match(text, /path: ~\/\.cache\/deno/, `${rel} caches the wrong directory`);
   }
 });

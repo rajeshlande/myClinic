@@ -140,7 +140,7 @@ export function rememberInviteToken(token) {
   try {
     if (!token) sessionStorage.removeItem(INVITE_TOKEN_KEY);
     else sessionStorage.setItem(INVITE_TOKEN_KEY, token);
-  } catch { /* private mode */ }
+  } catch { /* private mode: the invite works, it just is not remembered */ }
 }
 
 export function recallInviteToken() {
@@ -157,7 +157,7 @@ export function rememberInviteError(message) {
   try {
     if (!message) sessionStorage.removeItem(INVITE_ERROR_KEY);
     else sessionStorage.setItem(INVITE_ERROR_KEY, String(message).slice(0, 300));
-  } catch { /* private mode */ }
+  } catch { /* private mode: the message is still shown on the screen that raised it */ }
 }
 
 export function recallInviteError() {

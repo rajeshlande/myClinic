@@ -1,6 +1,13 @@
 # Supabase go-live checklist
 
-> **Feature-branch safety notice:** schema 22 and its SQL policy tests have not been run on a scratch database. Do not apply this branch to a real clinic or deploy it as a safety control; see DURABILITY-REMEDIATION-STATUS.md.
+> **Feature-branch safety notice:** schemas 23–27 have been executed end-to-end on a real
+> PostgreSQL 19 engine (PGlite/WASM) — the whole file, twice, from a blank database — and
+> schemas 25–28 have had their row-level security exercised by signing in as each seat,
+> but not yet on a Supabase project, and their row-level-security policy tests have not
+> been run against a live project's `auth` schema. §26’s audit triggers write as the table
+> owner, which is also untested against Supabase’s own roles, and §27 reads `auth.users`
+> from a `security definer` function — the same shape Supabase uses, not the same project. Do not apply this branch to a real
+> clinic or deploy it as a safety control; see DURABILITY-REMEDIATION-STATUS.md.
 
 myClinic runs in **demo mode** until two public values are present at build time.
 This page is the shortest path from an empty Supabase project to a live clinic,
@@ -13,7 +20,7 @@ Target deployment for this repository:
 | Pages URL | `https://rajeshlande.github.io/myClinic/` |
 | Login redirect | `https://rajeshlande.github.io/myClinic/#/login` |
 | Reset redirect | `https://rajeshlande.github.io/myClinic/#/reset-password` |
-| Schema version required | **v22** (`supabase/schema.sql`) |
+| Schema version required | **v28** (`supabase/schema.sql`) |
 | App version | 1.44.1 |
 
 ---
@@ -101,6 +108,12 @@ For this branch, the expected installed version is `22`, with a migration ledger
 | 20 | §20 | branches: child `branches` table, `staff_branches` assignments, `branch_id` on visits/invoices, a default **Main branch** for every clinic, owner-only `create_branch()` / `set_staff_branches()` / `set_active_branch()` RPCs, and branch-scoped RLS |
 | 21 | §21 | branch views: `profiles.branch_scope`, `day_closes.branch_id` and `invites.branch_id`, one day sheet per branch per day, `set_branch_scope()`, a five-argument `invite_staff()`, branch-aware `accept_invite()` and branch-scoped day-close RLS |
 | 22 | §22 | reminder role privacy: restrict balance and invoice reminder bodies to owner/front desk |
+| 23 | §23 | the booking reference is a credential: `appointments (booking_ref)` is unique **across every clinic** instead of per clinic, references are `PREFIX-XXXXXXXX` (eight characters from `gen_random_bytes`, four-letter clinic prefix), `public_booking_lookup` and `public_cancel_booking` take a second argument (`p_last4`, the last four digits of the booking phone) and the one-argument versions are dropped |
+| 24 | §24 | the anon surface has a speed limit: `anon_rate_counters` (a bounded 4096-slot ring per bucket, no pruning, no deletes), `anon_caller_ip()` reading the platform's `x-forwarded-for` and `anon_rate_hit()`, checked inside `public_book`, `public_booking_lookup` and `public_cancel_booking`; the last two gain a `p_client` argument and the two-argument versions are dropped |
+| 25 | §25 | archiving is not a front-desk decision: a `patients_guard` trigger makes `archived` (and an insert that arrives already archived) owner/doctor only, and a patient cannot be moved between clinics |
+| 26 | §26 | every record now says who wrote it (`created_by`/`updated_by`, set by a trigger, not by the client) and every create/change/delete plus every chart open lands in the append-only `audit_events` table; only the clinic owner can read it, through `audit_trail()` |
+| 27 | §27 | an invitation can only be claimed by an address that has been **confirmed**: `accept_invite()` checks `auth.users.email_confirmed_at`, so the guarantee no longer depends on the dashboard's *Confirm email* switch |
+| 28 | §28 | `app_meta` and `schema_migrations` are no longer readable by any seat — the app reads the version through `app_schema_version()`, which is now a definer function; `patients` gains `guardian_name` / `guardian_phone` / `guardian_relation` for consent on behalf of a minor |
 
 Confirm the licensing and branding objects exist:
 
@@ -138,10 +151,32 @@ clinic in **Settings → Clinic → Public booking**.
   - `http://localhost:5173/#/reset-password`
 
 **Authentication → Providers → Email**: keep *Confirm email* on. The client uses the
-PKCE flow, which requires the redirect allow-list above.
+PKCE flow, which requires the redirect allow-list above. Since schema 27 an invitation
+cannot be claimed by an unconfirmed address even if that switch is off — but leaving it on
+is still what makes the *sign-up* itself verified, and an invitee with no mail cannot
+confirm.
 
 For a real clinic, add **custom SMTP** — the built-in sender is rate-limited to a
 handful of mails per hour and is not suitable for onboarding staff.
+
+### Two-step verification (required for an owner)
+
+An owner seat can read and export every record in the clinic, so a password alone is not
+enough. The client ships TOTP enrolment (Settings → My account → **Two-step verification**)
+and a gate in the app shell: once a factor is verified, every sign-in asks for a six-digit
+code before a single record is readable.
+
+To turn it on for a project:
+
+1. **Authentication → Providers → Multi-factor**: enable **TOTP**. Leave *Require MFA for
+   …* off; the app decides who needs it, and a doctor's clinical work is not interrupted.
+2. Sign in as the owner, go to **Settings → My account → Two-step verification**, choose
+   *Add an authenticator app*, scan or type the key, then prove it with the current code.
+3. Tell every owner to do the same before the clinic's first real patient. Until they do,
+   the card carries a warning — the app does not silently pretend the account is protected.
+4. **Losing a phone** is a support call: an owner who still has access can remove the factor
+   from their own account; a clinic whose only owner has lost both the phone and the
+   password needs Supabase support, so keep two owners on a paid plan.
 
 ## 5. Add the GitHub repository secrets
 

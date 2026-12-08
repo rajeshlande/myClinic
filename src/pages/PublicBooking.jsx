@@ -7,9 +7,7 @@ import {
 import { useToast, Button, Field, Input, Spinner, Textarea } from '../components/ui.jsx';
 import { formatMoney } from '../lib/logic.mjs';
 import {
-  BOOKING_HORIZON_DAYS, BOOKING_SLUG_FALLBACK, availabilityByDay, bookingApi, bookingDays,
-  cleanRef, dayLabel, groupedSlots, isBookingRef, slotLabel, slotsForDay, validateBooking,
-  whatsappShare,
+  availabilityByDay, BOOKING_HORIZON_DAYS, BOOKING_SLUG_FALLBACK, bookingApi, bookingDays, cleanRef, dayLabel, groupedSlots, isBookingRef, rememberBookingPhone, slotLabel, slotsForDay, validateBooking, whatsappShare,
 } from '../lib/public-booking.mjs';
 
 /**
@@ -138,6 +136,9 @@ export default function PublicBooking() {
         slug, doctorId: doctor.id, iso: dayIso, time, name, phone, reason, clientId: attemptRef.current,
       });
       setConfirmed({ ...result, doctorName: result.doctor ?? doctor.full_name, time });
+      // Schema 23: opening the booking later costs the phone's last four digits. The
+      // patient just typed the number, so hand them to the manage page for this tab.
+      rememberBookingPhone(result.ref, phone);
       setTime(null);
       setBusy(await bookingApi.busy(slug, doctor.id));
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -240,8 +241,9 @@ export default function PublicBooking() {
           </div>
 
           <p className="small muted" style={{ margin: 0 }}>
-            Show this reference at the desk, or use it to cancel. Keep it — anyone with the
-            reference can change this appointment.
+            Show this reference at the desk. To open or cancel it later you also need the
+            last four digits of {phone || 'your mobile number'} — the reference by itself
+            cannot change anything.
           </p>
 
           <div className="row wrap" style={{ gap: 8 }}>
@@ -405,8 +407,9 @@ export default function PublicBooking() {
               Confirm appointment
             </Button>
             <p className="tiny faint" style={{ margin: 0 }}>
-              By confirming you agree to be contacted about this appointment. No payment is taken here —
-              you settle at the clinic.
+              By confirming you agree to be contacted about this appointment. Your name, number and
+              the reason you typed are kept with your record — <Link to="/privacy">what is collected and why</Link>.
+              No payment is taken here; you settle at the clinic.
             </p>
           </form>
         </section>
@@ -426,20 +429,21 @@ export default function PublicBooking() {
           <strong className="small">Already booked?</strong>
         </div>
         <p className="tiny muted" style={{ margin: 0 }}>
-          Enter the reference from your confirmation to see or cancel it.
+          Enter the reference from your confirmation, then the last four digits of the
+          mobile number you booked with — the reference alone will not open it.
         </p>
         <div className="row" style={{ gap: 8 }}>
           <Input
             value={refLookup}
             onChange={(e) => setRefLookup(e.target.value.toUpperCase())}
-            placeholder="BK-4K7P2Q"
+            placeholder="SUNR-4K7P2QXF"
             aria-label="Booking reference"
           />
           <Button
             variant="subtle" icon={ArrowRight}
             onClick={() => {
               const value = cleanRef(refLookup);
-              if (!isBookingRef(value)) { toast.error('That does not look like a reference (BK-XXXXXX).'); return; }
+              if (!isBookingRef(value)) { toast.error('That does not look like a reference (SUNR-XXXXXXXX).'); return; }
               navigate(`/booking/${value}`);
             }}
           >

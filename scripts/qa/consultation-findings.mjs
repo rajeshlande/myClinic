@@ -118,4 +118,49 @@ async function pick(p,rowLoc,label){await openMenu(p,rowLoc);await p.getByRole('
   assert.deepEqual(errors,[]);await context.close();
   console.log('Nested vitals rejected, valid vitals saved and unsaved-note warning PASS');
 }
+// The prescription line: four questions on one row, and no control cut off. The
+// frequency select was the reason this check exists — "Three times a day (TDS)" does
+// not fit the cell it sits in at three widths out of ten, and a truncated frequency
+// is a misread dose. The label is now the words only, with the abbreviation in the
+// field's own label, and the pad and the words are stacked so neither can be clipped.
+{
+  const {context,page,errors}=await open(fixture());
+  await page.getByRole('button',{name:'New consultation',exact:true}).first().click();
+  for (const [width,label] of [[1440,'1440px'],[1180,'1180px'],[820,'820px'],[390,'390px']]) {
+    await page.setViewportSize({width,height:1000});
+    await page.waitForTimeout(250);
+    const measured = await page.evaluate(() => {
+      const line = document.querySelector('.rx-line');
+      if (!line) return null;
+      const fields = [...line.querySelectorAll('.rx-line-grid > .field')];
+      const sel = line.querySelector('.rx-f-when select');
+      const cs = getComputedStyle(sel);
+      const span = document.createElement('span');
+      span.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${cs.font}`;
+      const need = [...sel.options].reduce((worst, opt) => {
+        span.textContent = opt.textContent.trim();
+        document.body.appendChild(span);
+        const w = span.getBoundingClientRect().width;
+        span.remove();
+        return Math.max(worst, w);
+      }, 0);
+      const inner = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 22;
+      return {
+        fields: fields.length,
+        tops: fields.map((f) => Math.round(f.getBoundingClientRect().top)),
+        clipped: need > inner + 1,
+        need: Math.round(need), inner: Math.round(inner),
+        cardH: Math.round(line.getBoundingClientRect().height),
+      };
+    });
+    assert.ok(measured, `no prescription line at ${label}`);
+    assert.equal(measured.fields, 4, `${label}: the line asks four questions`);
+    assert.equal(measured.clipped, false, `${label}: the frequency select is cut off (needs ${measured.need}px, has ${measured.inner}px)`);
+    // Above 900 the four questions share one row; below it the line folds to two
+    // columns and only dose and duration sit side by side.
+    if (width > 900) assert.equal(new Set(measured.tops).size, 1, `${label}: the four fields start on one line`);
+    console.log(`Prescription line at ${label}: four fields, frequency whole, ${measured.cardH}px tall PASS`);
+  }
+  assert.deepEqual(errors,[]);await context.close();
+}
 await browser.close();

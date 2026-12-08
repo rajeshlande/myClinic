@@ -26,6 +26,7 @@ const TABS = [
   ['about', 'AboutTab'],
   ['plan', 'PlanDataTab'],
   ['branches', 'BranchesTab'],
+  ['activity', 'ActivityTab'],
 ];
 
 const component = (name) => read(`../src/components/settings/${name}.jsx`);
@@ -55,12 +56,12 @@ test('the tab list, its order and the tab it opens on are unchanged', () => {
   // a bare /app/settings opens on.
   assert.match(page, /searchParams\.get\('tab'\) \|\| 'clinic'/, 'Settings must still open on the clinic tab');
   const order = [...page.matchAll(/value: '(\w+)'/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['clinic', 'branding', 'billing', 'account', 'appearance', 'sync', 'about', 'plan', 'branches']);
+  assert.deepEqual(order, ['clinic', 'branding', 'billing', 'account', 'appearance', 'sync', 'about', 'plan', 'branches', 'activity']);
   // a front-desk seat gets my account, appearance, sync and about — nothing else
   const ownerOnly = [...page.matchAll(/\.\.\.\(canEdit \? \[([\s\S]*?)\] : \[\]\)/g)]
     .flatMap((m) => [...m[1].matchAll(/value: '(\w+)'/g)].map((x) => x[1]));
-  assert.deepEqual(ownerOnly, ['clinic', 'branding', 'billing', 'plan', 'branches'],
-    'clinic, branding, billing, plan and branches must stay inside canEdit');
+  assert.deepEqual(ownerOnly, ['clinic', 'branding', 'billing', 'plan', 'branches', 'activity'],
+    'clinic, branding, billing, plan, branches and the activity log must stay inside canEdit');
 });
 
 test('every panel is a default-exported component that takes props, not the store', () => {

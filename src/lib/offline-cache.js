@@ -36,7 +36,7 @@ export function writeDemoSnapshot(state, storage = globalThis.localStorage) {
 
 /** Forget the demo snapshot (used when the demo is rebuilt from scratch). */
 export function clearDemoSnapshot(storage = globalThis.localStorage) {
-  try { storage.removeItem(DEMO_KEY); } catch { /* private mode */ }
+  try { storage.removeItem(DEMO_KEY); } catch { /* private mode: nothing was written, so nothing is left to remove */ }
 }
 
 /**

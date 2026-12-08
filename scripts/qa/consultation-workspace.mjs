@@ -69,13 +69,13 @@ for (const source of ['dashboard', 'queue', 'appointments', 'consultations', 'pa
     await page.getByRole('button', { name: 'New consultation', exact: true }).click();
   } else {
     await page.goto(`${base.origin}/#/app/${source}`, { waitUntil: 'networkidle' });
-    if (source === 'dashboard') await page.locator('.appt').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
+    if (source === 'dashboard') await page.locator('tbody tr').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
     if (source === 'queue') await page.getByRole('button', { name: 'Consult T-77' }).click();
     if (source === 'appointments') {
       await page.getByRole('tab', { name: 'List', exact: true }).click();
       await page.locator('[aria-label="Appointments"] tbody tr').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
     }
-    if (source === 'consultations') await page.locator('.waiting-queue .appt').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
+    if (source === 'consultations') await page.locator('.panel-list tbody tr').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
   }
   await assertWorkspace(page, { linked: source !== 'patient' });
   await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -210,7 +210,7 @@ for (const source of ['dashboard', 'queue', 'appointments', 'consultations', 'pa
 {
   const { context, page, errors } = await makePage(fixture());
   await page.goto(`${base.origin}/#/app/consultations`, { waitUntil: 'networkidle' });
-  await page.locator('.waiting-queue .appt').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
+  await page.locator('.panel-list tbody tr').filter({ hasText: 'Fictional Same Name' }).getByRole('button', { name: 'Write notes', exact: true }).click();
   await assertWorkspace(page);
   await page.getByLabel('Presenting complaint *').fill('Fictional saved and billed note');
   await page.getByRole('button', { name: /Save & bill/ }).click();
@@ -270,7 +270,8 @@ for (const width of [390, 1440]) {
   await page.goto(`${base.origin}/#/app/consultations/new`, { waitUntil: 'networkidle' });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   if (process.env.MYCLINIC_AXE_JS) {
-    await page.addScriptTag({ content: fs.readFileSync(process.env.MYCLINIC_AXE_JS, 'utf8') });
+    // Runtime.evaluate, not addScriptTag — see the CSP note in src/lib/csp.mjs.
+    await page.evaluate(fs.readFileSync(process.env.MYCLINIC_AXE_JS, 'utf8'));
     const violations = await page.evaluate(async () => (await window.axe.run('.consultation-workspace', { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target) })));
     assert.deepEqual(violations, [], `accessibility at ${width}px`);
   }

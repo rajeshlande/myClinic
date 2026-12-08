@@ -106,6 +106,31 @@ const collect = ({ groups, props, noHeight }) => {
   return out;
 };
 
+/*
+ * Runs inside the page: a `flex` shorthand's basis is a size on the parent's *main*
+ * axis. When the parent is a column, the main axis is height, so `flex: 1 1 420px` on
+ * a three-figure summary strip does not make it 420px *wide* — it makes the strip a
+ * 420px-tall band. That is not drift between screens, it is one element asking for the
+ * wrong axis, and no screenshot review of a single screen at one width catches it.
+ */
+const collectAxis = () => {
+  const out = [];
+  for (const el of document.querySelectorAll('.page *')) {
+    const style = getComputedStyle(el);
+    if (!style.flexBasis.endsWith('px') || parseFloat(style.flexBasis) === 0) continue;
+    const parent = el.parentElement;
+    if (!parent) continue;
+    const parentStyle = getComputedStyle(parent);
+    if (!parentStyle.display.includes('flex') || parentStyle.flexDirection !== 'column') continue;
+    out.push({
+      signature: `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`,
+      basis: style.flexBasis,
+      rendered: Math.round(el.getBoundingClientRect().height),
+    });
+  }
+  return out;
+};
+
 const browser = await chromium.launch(
   process.env.MYCLINIC_CHROME_PATH ? { executablePath: process.env.MYCLINIC_CHROME_PATH } : {},
 );
@@ -121,6 +146,7 @@ const browser = await chromium.launch(
  *    one-off control pretending to be the system's.
  */
 let screensSeen = 0;
+const wrongAxis = new Map(); // `signature basis` -> { signature, basis, rendered, routes }
 const bySignature = new Map(); // signature -> prop -> Map(value -> Set(route))
 const signatureProps = new Map(); // signature -> group
 
@@ -132,6 +158,11 @@ for (const [route, label] of ROUTES) {
     await page.waitForTimeout(800);
     const items = await page.evaluate(collect, { groups: GROUPS, props: PROPS, noHeight: NO_HEIGHT });
     screensSeen += 1;
+    for (const item of await page.evaluate(collectAxis)) {
+      const key = `${item.signature} ${item.basis}`;
+      if (!wrongAxis.has(key)) wrongAxis.set(key, { ...item, routes: new Set() });
+      wrongAxis.get(key).routes.add(label);
+    }
     for (const item of items) {
       signatureProps.set(item.signature, item.group);
       if (!bySignature.has(item.signature)) bySignature.set(item.signature, new Map());
@@ -225,6 +256,18 @@ else {
   for (const finding of pageLocal) console.log(`   ✗ ${finding.signature} — ${finding.extra.join(', ')}`);
   console.log('');
   problems += pageLocal.length;
+}
+
+console.log('C. Flex children sized on the axis their parent does not run along');
+if (!wrongAxis.size) console.log('   ✓ none\n');
+else {
+  for (const finding of wrongAxis.values()) {
+    console.log(`   ✗ ${finding.signature} — flex-basis ${finding.basis} inside a column, `
+      + `rendered ${finding.rendered}px tall (${[...finding.routes].join(', ')})`);
+  }
+  console.log('   A basis is a main-axis size: in a column parent it is a height. Drop the');
+  console.log('   flex shorthand and let the block size to its content.\n');
+  problems += wrongAxis.size;
 }
 
 if (problems) {

@@ -110,7 +110,20 @@ export const MANUAL_FIELDS = {
 /** Fields the server always owns once a row exists. */
 const SERVER_OWNED = ['id', 'created_at', 'updated_at', 'clinic_id'];
 
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000;   // cached clinical data expires daily
+import { cacheFailureReason, decryptEntry, encryptEntry, isCryptoAtRestAvailable } from './cache-crypto.mjs';
+import { ensureCacheKey, forgetCacheKey, listKeyOwners, readCacheKey } from './cache-key.js';
+import { noteFault } from './global-errors.mjs';
+
+/**
+ * How long a cached clinic may sit on a device.
+ *
+ * It was twenty-four hours, which is not a shift: a machine signed in on Monday morning
+ * still held Monday's patients at Tuesday breakfast. Twelve hours covers the longest
+ * clinic day including the evening catch-up, and anything older is not data anybody is
+ * about to need offline.
+ */
+export const SHIFT_TTL_MS = 12 * 60 * 60 * 1000;
+const CACHE_TTL_MS = SHIFT_TTL_MS;
 
 export function cacheKey(userId, clinicId) {
   return `myclinic.cache.v2.${userId ?? 'anon'}.${clinicId ?? 'none'}`;
@@ -119,6 +132,31 @@ const OUTBOX_KEY = (userId) => `myclinic.outbox.v2.${userId ?? 'anon'}`;
 const META_KEY = 'myclinic.sync.meta';
 const CONFLICT_KEY = (userId) => `myclinic.conflicts.v1.${userId ?? 'anon'}`;
 
+/**
+ * Where the same work lives while the machine is unattended (SEC-05b, second half).
+ *
+ * The queue is written **synchronously** on every save — that is the durability guarantee, and
+ * WebCrypto cannot do that. So the plaintext queue is what a crash-safe save produces, and the
+ * encryption happens at the one moment when waiting is free: **when the device locks**. While
+ * somebody is working, the queue is plaintext in `localStorage`, exactly as a save needs it to
+ * be; from the moment the idle lock covers the screen (10 minutes idle, 2 minutes hidden, or
+ * anyone pressing "Lock now"), what is on disk is ciphertext under the same non-extractable key
+ * as the clinic snapshot. Unlocking, booting a locked session, and signing out all unseal it
+ * first — and sign-out deletes the key, so a device that is signed out cannot open either form.
+ *
+ * The two prefixes are *inside* `myclinic.outbox.` / `myclinic.conflicts.` on purpose: every
+ * existing scan — `pendingWork`, `clearAllCache` — already treats that namespace as clinical
+ * data, so a sealed queue can never be mistaken for something safe to leave behind.
+ */
+const SEALED_OUTBOX_KEY = (userId) => `myclinic.outbox.sealed.v1.${userId ?? 'anon'}`;
+const SEALED_CONFLICT_KEY = (userId) => `myclinic.conflicts.sealed.v1.${userId ?? 'anon'}`;
+
+/** Which stores are sealed, and how to reach them. One table so the two stay in step. */
+const WORK_STORES = [
+  { name: 'outbox', plain: OUTBOX_KEY, sealed: SEALED_OUTBOX_KEY },
+  { name: 'conflicts', plain: CONFLICT_KEY, sealed: SEALED_CONFLICT_KEY },
+];
+
 /* ------------------------------------------------------------------ storage */
 
 function safeParse(raw) {
@@ -126,17 +164,107 @@ function safeParse(raw) {
   try { return JSON.parse(raw); } catch { return null; }
 }
 
-export function readCache(userId, clinicId, now = Date.now()) {
-  const entry = safeParse(localStorage.getItem(cacheKey(userId, clinicId)));
-  if (!entry || !entry.savedAt) return null;
+/**
+ * Read a snapshot back, decrypting it (SEC-05b).
+ *
+ * Asynchronous because the key is a `CryptoKey` in IndexedDB and WebCrypto is async. That is
+ * the price of the guarantee: a synchronous encryption either needs a key we can read the
+ * bytes of, or a cipher we wrote ourselves. Neither is worth having.
+ *
+ * A snapshot that cannot be read is **not** an error — it is re-derivable from the server, so
+ * every failure below returns null and the caller does a cold start. Only a genuinely
+ * unexpected failure reaches `noteFault`, because an unreadable cache is a fact about this
+ * device, not a bug in the clinic's data.
+ */
+export async function readCache(userId, clinicId, now = Date.now()) {
+  const stored = safeParse(localStorage.getItem(cacheKey(userId, clinicId)));
+  if (!stored) return null;
+
+  let entry = stored;
+  if (stored.v && stored.iv && stored.ct) {
+    const key = await readCacheKey(userId);
+    if (!key) return null;                 // the key was shredded: the bytes are noise now
+    try {
+      entry = await decryptEntry(stored, key, { userId, clinicId });
+    } catch (e) {
+      const why = cacheFailureReason(e);
+      if (why === 'unreadable') noteFault(e, 'Reading the encrypted offline copy');
+      return null;
+    }
+  }
+  // A pre-5b entry is plaintext `{ savedAt, state }`. It stays readable for exactly one more
+  // write, and the next `writeCache` replaces it with ciphertext — no migration pass, no
+  // window where a support call needs somebody to clear browser data.
+  if (!entry?.savedAt || !entry.state) return null;
   if (now - entry.savedAt > CACHE_TTL_MS) return null;   // expired, never reused
   return entry;
 }
 
+/**
+ * Queue a snapshot to be encrypted and stored.
+ *
+ * Deliberately synchronous and cheap: it is called from inside React state updaters, up to
+ * several times a second while somebody types. The plaintext it carries lives in memory and
+ * is written a moment later; if the tab dies in between, the snapshot is stale by one edit
+ * and the server is still the truth. Nothing here can lose a *change* — that is the outbox,
+ * which is a different store and is not touched by this.
+ */
+const pendingWrites = new Map();
+let writeChain = Promise.resolve();
+let flushQueued = false;
+
 export function writeCache(userId, clinicId, state, now = Date.now()) {
-  try {
-    localStorage.setItem(cacheKey(userId, clinicId), JSON.stringify({ savedAt: now, state }));
-  } catch { /* quota or private mode — the app still works online */ }
+  pendingWrites.set(cacheKey(userId, clinicId), { userId, clinicId, entry: { savedAt: now, state } });
+  if (flushQueued) return;
+  flushQueued = true;
+  writeChain = writeChain.then(async () => {
+    flushQueued = false;
+    const batch = [...pendingWrites.entries()];
+    pendingWrites.clear();
+    for (const [key, { userId: owner, clinicId: clinic, entry }] of batch) {
+      try {
+        if (!isCryptoAtRestAvailable()) {
+          // No secure context (an old browser, or a page served over plain http). Writing
+          // plaintext is worse than writing nothing for anybody who reads this, so the app
+          // still works — but the fact is recorded rather than hidden.
+          localStorage.setItem(key, JSON.stringify(entry));
+          noteFault(new Error('This browser cannot encrypt the offline copy — it was stored unencrypted.'), 'Saving the offline copy');
+          continue;
+        }
+        if (!localStorage.getItem(key) && !entry.state) continue;
+        const cryptoKey = await ensureCacheKey(owner);
+        const envelope = await encryptEntry(entry, cryptoKey, { userId: owner, clinicId: clinic });
+        localStorage.setItem(key, JSON.stringify({ savedAt: entry.savedAt, ...envelope }));
+      } catch (e) {
+        // Encryption failed for a reason that is not quota — most often the key store is
+        // blocked (private mode, site data denied). Keep the app usable offline by storing
+        // plaintext, but never quietly: the same note the no-WebCrypto path raises.
+        if (/quota|denied|storage/i.test(String(e?.message ?? ''))) continue;
+        try {
+          localStorage.setItem(key, JSON.stringify(entry));
+          noteFault(e, 'Saving the encrypted offline copy — stored unencrypted instead');
+        } catch (inner) {
+          noteFault(inner, 'Saving the offline copy');   // quota after all: nothing persisted
+        }
+      }
+    }
+  }).catch(() => { /* the chain must never reject: one bad write cannot stop the next */ });
+}
+
+/** Wait for every queued write to land. Used by sign-out and by the tests. */
+export function flushCacheWrites() { return writeChain; }
+
+/** Any cached clinic for this account, when the one we asked for is gone. */
+export async function readAnyCache(userId, now = Date.now()) {
+  const prefix = `myclinic.cache.v2.${userId}.`;
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith(prefix)) continue;
+    const clinicId = key.slice(prefix.length);
+    const entry = await readCache(userId, clinicId, now);
+    if (entry) return entry;
+  }
+  return null;
 }
 
 /**
@@ -159,20 +287,73 @@ export function purgeExpiredCache(now = Date.now()) {
   return doomed.length;
 }
 
-/** Fail closed if any account on this device has unsynced or unresolved work. */
-export function assertNoPendingWork(storage = globalThis.localStorage) {
+/**
+ * What is still waiting on this device, across every account that has signed in on it.
+ *
+ * The count is the point. A sign-out that is simply *refused* while work is queued
+ * (`assertNoPendingWork` below) turned a data-safety guard into a trap: on a shared
+ * front-desk machine the next person cannot sign the previous one out, so a full clinic
+ * stays readable on the counter. The number lets the screen ask a real question —
+ * "one change has not synced; discard it or send it first?" — instead of a wall.
+ */
+export function pendingWork(storage = globalThis.localStorage) {
+  const summary = { outbox: 0, conflicts: 0, sealed: 0, unreadable: false, accounts: 0, accountIds: [] };
+  const accounts = new Set();
   for (let i = 0; i < storage.length; i += 1) {
     const key = storage.key(i);
-    if (!key || (!key.startsWith('myclinic.outbox.') && !key.startsWith('myclinic.conflicts.'))) continue;
+    if (!key) continue;
+    // A queue that is sealed (the device locked before this pass) is work that certainly exists
+    // and certainly cannot be read right now. Counting it as zero would let a sign-out delete a
+    // doctor's unsynced notes without ever having shown them to anybody, so it is counted as
+    // pending *and* as unreadable — the two states that block a silent clear.
+    if (key.startsWith('myclinic.outbox.sealed.') || key.startsWith('myclinic.conflicts.sealed.')) {
+      summary.sealed += 1;
+      summary.unreadable = true;
+      accounts.add(key.replace(/^myclinic\.(?:outbox|conflicts)\.sealed\.v\d+\./, ''));
+      continue;
+    }
+    const isOutbox = key.startsWith('myclinic.outbox.');
+    const isConflicts = key.startsWith('myclinic.conflicts.');
+    if (!isOutbox && !isConflicts) continue;
     let value;
-    try { value = JSON.parse(storage.getItem(key)); } catch { throw new Error('A saved sync queue cannot be read. Resolve it before signing out.'); }
-    if (!Array.isArray(value) || value.length) throw new Error('This device has unsynced or unresolved changes. Open Offline & sync and resolve them before signing out.');
+    try { value = JSON.parse(storage.getItem(key)); } catch { summary.unreadable = true; continue; }
+    if (!Array.isArray(value)) { summary.unreadable = true; continue; }
+    if (isOutbox) summary.outbox += value.length;
+    else summary.conflicts += value.length;
+    // One account can own two keys (a queue and its conflicts); count the account once.
+    if (value.length) accounts.add(key.replace(/^myclinic\.(?:outbox|conflicts)\.v\d+\./, ''));
+  }
+  summary.accounts = accounts.size;
+  // Named, because work queued by a *different* sign-in on this machine cannot be sent
+  // or exported by this one — the screen has to say that instead of offering a button
+  // that would produce an empty file.
+  summary.accountIds = [...accounts];
+  return summary;
+}
+
+/** Fail closed if any account on this device has unsynced or unresolved work. */
+export function assertNoPendingWork(storage = globalThis.localStorage) {
+  const summary = pendingWork(storage);
+  if (summary.unreadable) throw new Error('A saved sync queue cannot be read. Resolve it before signing out.');
+  if (summary.outbox || summary.conflicts) {
+    throw new Error('This device has unsynced or unresolved changes. Open Offline & sync and resolve them before signing out.');
   }
 }
 
-/** Wipe clinical device data only after all accounts' pending work is resolved. */
-export function clearAllCache() {
-  assertNoPendingWork();
+/**
+ * Wipe clinical device data.
+ *
+ * `force` is what a deliberate "sign out and discard" passes: the person was shown the
+ * count and chose. Without it the guard stands, so nothing is deleted by a path that
+ * never asked.
+ */
+export async function clearAllCache({ force = false } = {}) {
+  if (!force) assertNoPendingWork();
+  // Let any write in flight land first, then drop the *keys* before the bytes: if the tab dies
+  // between the two, what is left on disk is ciphertext nobody can open (crypto-shredding).
+  await flushCacheWrites().catch((e) => noteFault(e, 'Flushing the cache before sign-out'));
+  pendingWrites.clear();
+  for (const owner of await listKeyOwners()) await forgetCacheKey(owner);
   const doomed = [];
   for (let i = 0; i < localStorage.length; i += 1) {
     const k = localStorage.key(i);
@@ -195,6 +376,107 @@ function writeWorkList(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); }
   catch { throw new Error('This device could not save the sync queue. The change was not saved; free storage or reconnect and try again.'); }
 }
+/* ------------------------------------------------- the queue while unattended */
+
+/**
+ * Encrypt the queued work, then remove the plaintext. Called when the device locks.
+ *
+ * Order matters and is the same rule as sign-out: the ciphertext is written **before** the
+ * plaintext is deleted, so a tab that dies halfway leaves two readable copies of work that was
+ * already safely on disk — never zero. If the key store is unavailable (a browser with
+ * WebCrypto but no IndexedDB, or a non-secure `http://` deployment) nothing is touched: the
+ * queue stays plaintext and the caller surfaces why, rather than encrypting into a form this
+ * device could not open again.
+ */
+export async function sealOfflineWork(userId) {
+  if (!isCryptoAtRestAvailable()) return { sealed: false, reason: 'no-crypto' };
+  let key;
+  try {
+    key = await ensureCacheKey(userId);
+  } catch (e) {
+    noteFault(e, 'Sealing unsynced work while the device is locked');
+    return { sealed: false, reason: 'no-key' };
+  }
+
+  let sealed = 0;
+  for (const store of WORK_STORES) {
+    let ops;
+    try {
+      ops = readWorkList(store.plain(userId));
+    } catch {
+      // An unreadable queue is not sealed and not deleted: turning garbage into nothing is the
+      // one outcome that loses a change. It stays exactly as it is, and the UI says so.
+      continue;
+    }
+    if (!ops.length) continue;
+    const envelope = await encryptEntry({ savedAt: Date.now(), state: ops }, key, { userId, clinicId: store.name });
+    localStorage.setItem(store.sealed(userId), JSON.stringify(envelope));
+    localStorage.removeItem(store.plain(userId));
+    sealed += 1;
+  }
+  return { sealed: sealed > 0, stores: sealed };
+}
+
+/**
+ * Decrypt the queued work back into its plaintext form. Called at unlock, at boot when the
+ * device was left locked, and before the sign-out dialog needs a count or a send.
+ *
+ * **Nothing is lost on failure.** A queue that cannot be decrypted — the key was shredded by a
+ * sign-out in another tab, or the bytes were tampered with — keeps its ciphertext where it is
+ * and is reported as unreadable, because unlike the clinic snapshot this data cannot be
+ * re-derived from the server. `merge` is not decoration either: if a write raced the unseal, the
+ * two lists are combined in order rather than one overwriting the other.
+ */
+export async function unsealOfflineWork(userId) {
+  let key = null;
+  const restored = { outbox: 0, conflicts: 0, unreadable: false, reason: '' };
+
+  for (const store of WORK_STORES) {
+    const raw = localStorage.getItem(store.sealed(userId));
+    if (!raw) continue;
+    let envelope;
+    try { envelope = JSON.parse(raw); } catch { envelope = null; }
+    if (!envelope) { restored.unreadable = true; restored.reason = restored.reason || 'unreadable'; continue; }
+
+    if (!key) {
+      try { key = await readCacheKey(userId); } catch { key = null; }
+      if (!key) {
+        restored.unreadable = true;
+        restored.reason = restored.reason || 'no-key';
+        continue;
+      }
+    }
+
+    let decrypted;
+    try {
+      decrypted = await decryptEntry(envelope, key, { userId, clinicId: store.name });
+    } catch (e) {
+      restored.unreadable = true;
+      restored.reason = restored.reason || cacheFailureReason(e);
+      continue;
+    }
+    const sealedOps = Array.isArray(decrypted?.state) ? decrypted.state : [];
+
+    // A plaintext list written after the seal (a save that landed between lock and seal) is
+    // appended, not discarded. Identity is `op_id` for work and `id` for conflicts.
+    let current = [];
+    try { current = readWorkList(store.plain(userId)); } catch { current = []; }
+    const seen = new Set(sealedOps.map((op) => op?.op_id ?? op?.id).filter(Boolean));
+    const merged = [...sealedOps, ...current.filter((op) => !seen.has(op?.op_id ?? op?.id))];
+
+    writeWorkList(store.plain(userId), merged);
+    localStorage.removeItem(store.sealed(userId));
+    restored[store.name] = merged.length;
+  }
+
+  return { ...restored, ok: !restored.unreadable };
+}
+
+/** Is there work on this device that is still sealed? Used by the boot path and by diagnostics. */
+export function hasSealedWork(userId) {
+  return WORK_STORES.some((store) => localStorage.getItem(store.sealed(userId)) != null);
+}
+
 export function readOutbox(userId) { return readWorkList(OUTBOX_KEY(userId)); }
 export function writeOutbox(userId, ops) { writeWorkList(OUTBOX_KEY(userId), ops); }
 export function readConflicts(userId) { return readWorkList(CONFLICT_KEY(userId)); }
@@ -345,7 +627,7 @@ export function backoffMs(attempts, rand = Math.random()) {
 
 export function readSyncMeta() { return safeParse(localStorage.getItem(META_KEY)) ?? {}; }
 export function writeSyncMeta(patch) {
-  try { localStorage.setItem(META_KEY, JSON.stringify({ ...readSyncMeta(), ...patch })); } catch { /* ignore */ }
+  try { localStorage.setItem(META_KEY, JSON.stringify({ ...readSyncMeta(), ...patch })); } catch { /* quota or private mode: the watermark is cosmetic and recomputed after the next flush */ }
 }
 
 /** Human label for a queued/pending operation, used in the sync UI. */

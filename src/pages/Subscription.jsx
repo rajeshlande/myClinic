@@ -14,7 +14,9 @@ import {
   planPrice, upgradeCost,
 } from '../lib/license.mjs';
 import { APP_VERSION } from '../lib/version.js';
-import { CENTRAL_GRACE_NOTE, centralMatchLabel, centralStatusPresentation } from '../lib/central-sync.mjs';
+import {
+  CENTRAL_GRACE_NOTE, centralIdentityLabel, centralMatchLabel, centralStatusPresentation,
+} from '../lib/central-sync.mjs';
 
 function money(paise) { return formatMoney(paise ?? 0); }
 
@@ -230,6 +232,12 @@ export default function Subscription() {
                     : 'Not synced on this device yet'}
                 </span>
               </div>
+              {/* SEC-16: which fact identified this clinic — the address Central asked for, or
+                  a digest of it. Stated because "we stopped sending your email" is a claim an
+                  owner should be able to check on screen, not only in a changelog. */}
+              {centralVerdict?.identity ? (
+                <span className="tiny faint">{centralIdentityLabel(centralVerdict.identity)}</span>
+              ) : null}
               <span className="tiny faint">{CENTRAL_GRACE_NOTE}</span>
 
               {central.error ? (

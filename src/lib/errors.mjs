@@ -26,6 +26,10 @@ const FIX = {
     label: 'Update the database',
     hint: (col, table) => `The database is behind this build${col ? ` — it has no “${col}” column on ${table}` : ''}. Paste supabase/schema.sql into the Supabase SQL editor again; it is additive and lands the project at schema ${SCHEMA_VERSION}.`,
   },
+  account: {
+    label: 'Confirm the address',
+    hint: () => 'Open the confirmation link sent to that inbox, then try again. An invitation waits for the address it was sent to.',
+  },
   role: {
     label: 'Ask the clinic owner',
     hint: () => 'This seat cannot make that change. The owner can, or can move you to the seat that owns the job.',
@@ -44,7 +48,12 @@ const FIX = {
   },
   retry: {
     label: 'Try again',
-    hint: () => 'If it keeps failing, open Settings → About & version and copy the diagnostics.',
+    // Was: "open Settings → About & version and copy the diagnostics" — that panel was
+    // removed by a product decision (AboutTab shows the version and nothing else), so
+    // the sentence sent people to a screen that could not do what it promised. The
+    // truth is that the detail is in the browser console; support can read it from the
+    // `myclinicFaults()` helper the fault recorder leaves there.
+    hint: () => 'If it keeps failing, tell your support contact what you were doing — the detail is in the browser console, and nothing you typed was lost.',
   },
 };
 
@@ -115,6 +124,30 @@ export function explainError(error, { context = 'That did not save' } = {}) {
     });
   }
 
+  // Schema 25's patient guard, named before the generic refusal so the sentence says
+  // which switch was refused rather than "this seat is not allowed to change that".
+  if (/only a doctor or owner can (change archive status|archive a patient)/i.test(raw)) {
+    return finish({
+      code: code || '42501',
+      title: `${context}: only a doctor or owner can archive or restore a patient.`,
+      fix: 'role',
+      raw,
+      hint: 'Archiving hides a patient from the register, so it sits with the seats that hold the clinical record. The front desk can still correct every other detail on the patient.',
+    });
+  }
+
+  // Schema 27: a seat is claimed by a confirmed address. The sentence has to say what to
+  // do, because the person reading it is an invitee who cannot fix it from inside the app.
+  if (/confirm your email address before joining a clinic|this account has no confirmed address/i.test(raw)) {
+    return finish({
+      code: code || '42501',
+      title: `${context}: confirm your email address first.`,
+      fix: 'account',
+      raw,
+      hint: 'The invitation is for an address that has not been proved yet. Open the confirmation link sent to that inbox — then accept the invitation. Nothing has been lost; the invitation stays open until it expires.',
+    });
+  }
+
   if (code === '42501' || /row-level security|permission denied|insufficient privilege/i.test(raw)) {
     return finish({ code: code || '42501', title: `${context}: this seat is not allowed to change that.`, fix: 'role', raw });
   }
@@ -147,6 +180,18 @@ export function explainError(error, { context = 'That did not save' } = {}) {
 
   if (status === 429 || /rate limit|too many requests/i.test(raw)) {
     return finish({ code: code || '429', title: `${context}: too many attempts just now.`, fix: 'retry', raw });
+  }
+
+  // Before the network branch on purpose: a deadline is reached *while online*, and
+  // "the server could not be reached" would send someone to check a working connection.
+  if (code === 'REQUEST_TIMEOUT' || /timed out|timeout/i.test(raw)) {
+    return finish({
+      code: code || 'timeout',
+      title: `${context}: the connection is too slow to answer.`,
+      fix: 'network',
+      raw,
+      hint: 'The server did not reply in time. Nothing you typed is lost — the change is queued and sends itself. The bar at the bottom of the screen says when the connection is moving again.',
+    });
   }
 
   if (/failed to fetch|networkerror|load failed|offline|ERR_NETWORK/i.test(raw)) {

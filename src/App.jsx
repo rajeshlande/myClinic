@@ -12,6 +12,7 @@ import ForgotPassword from './pages/ForgotPassword.jsx';
 import ResetPassword from './pages/ResetPassword.jsx';
 import Onboarding from './pages/Onboarding.jsx';
 import Setup from './pages/Setup.jsx';
+import Privacy from './pages/Privacy.jsx';
 import AppLayout from './components/AppLayout.jsx';
 import { KitProvider } from './components/uikit/KitContext.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -120,6 +121,8 @@ function ClinicApp() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/setup" element={<Setup />} />
+        {/* The notice at collection (SEC-12): public, store-free, no session needed. */}
+        <Route path="/privacy" element={<Privacy />} />
         <Route path="/onboarding" element={<Onboarding />} />
         <Route path="/boardui-spike" element={<BoardSpike />} />
 

@@ -1,0 +1,6582 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:880170bc-0e6c-5d1b-8fed-870a722d5962",
+  "version": 1,
+  "metadata": {
+    "tools": [
+      {
+        "vendor": "myClinic",
+        "name": "scripts/qa/sbom.mjs",
+        "version": "1.46.0"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "bom-ref": "myclinic@1.46.0",
+      "name": "myclinic",
+      "version": "1.46.0",
+      "description": "myClinic — OPD clinic management SaaS: appointments, public booking, token queue, patient records, consultations with a typo-tolerant Indian drug directory, offline-first sync, multi-language prescriptions, billing and follow-ups.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "myclinic:build",
+        "value": ""
+      },
+      {
+        "name": "myclinic:lockfileVersion",
+        "value": "3"
+      },
+      {
+        "name": "myclinic:components",
+        "value": "219"
+      },
+      {
+        "name": "myclinic:runtimeComponents",
+        "value": "33"
+      },
+      {
+        "name": "myclinic:directRuntime",
+        "value": "11"
+      },
+      {
+        "name": "myclinic:directDevelopment",
+        "value": "5"
+      },
+      {
+        "name": "myclinic:treeDigest",
+        "value": "ffc85e124bcfb9482ee108e8f2461fb5888c1e51b3a58e558a09ab7289706e01"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40emnapi%2Fcore@1.11.3",
+      "name": "@emnapi/core",
+      "version": "1.11.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@emnapi/core"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40emnapi%2Fruntime@1.11.3",
+      "name": "@emnapi/runtime",
+      "version": "1.11.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@emnapi/runtime"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40emnapi%2Fwasi-threads@1.2.3",
+      "name": "@emnapi/wasi-threads",
+      "version": "1.2.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@emnapi/wasi-threads"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40fontsource-variable%2Finter@5.3.0",
+      "name": "@fontsource-variable/inter",
+      "version": "5.3.0",
+      "purl": "pkg:npm/%40fontsource-variable%2Finter@5.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3aea4be3cbdae093687dbf7bc3a358785f52ed6fe41cd28cd04afc0de9b99ea8b88de38bad5243a04f2d644a673099ad92f35b0751083cfc0771d905e9bd6850"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@fontsource-variable/inter"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40fontsource-variable%2Fmanrope@5.3.0",
+      "name": "@fontsource-variable/manrope",
+      "version": "5.3.0",
+      "purl": "pkg:npm/%40fontsource-variable%2Fmanrope@5.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e83e5d828907b160c332d9971f39ca6b484adb6f4d37ed5ae012cf99408ba9c3b53f0e44121598e5116dd007179d54409631453df46d2e425e3d08fa2d2b15ea"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@fontsource-variable/manrope"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40internationalized%2Fdate@3.12.4",
+      "name": "@internationalized/date",
+      "version": "3.12.4",
+      "purl": "pkg:npm/%40internationalized%2Fdate@3.12.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3357449f87355351ec4a569547cba966d4aabd7ad39070dfbf5f07d35b82489ca354b0f19c1477f2ffdf33179c9a5c17291e22f4779972681000f13a03e68625"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@internationalized/date"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40internationalized%2Fnumber@3.6.10",
+      "name": "@internationalized/number",
+      "version": "3.6.10",
+      "purl": "pkg:npm/%40internationalized%2Fnumber@3.6.10",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "dcefcbc5bf86568b525a81e70dd000324d44646bce35aee100aafe60208cb128e97db0a0d19ed8c7542b42e79309f251fae9da20143ec89aab379dd634fc327c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@internationalized/number"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40internationalized%2Fstring@3.2.10",
+      "name": "@internationalized/string",
+      "version": "3.2.10",
+      "purl": "pkg:npm/%40internationalized%2Fstring@3.2.10",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3c3c7afffbc74a94671dfc6a32ab68d75cd0be1b1a53be0ede62afd85ff47a270665c97d34b8d098695b1f3fcbb09879b4b2a9e00e0bed9553ccdd7f326313bc"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@internationalized/string"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40inversifyjs%2Fcommon@1.3.3",
+      "name": "@inversifyjs/common",
+      "version": "1.3.3",
+      "purl": "pkg:npm/%40inversifyjs%2Fcommon@1.3.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "647d30ae0689c08a37b3d80c083336c19a31aab27a801f7b8d65e771139f61da9926ff1fdc492a4f9edf699a8de4e4de1d682dce243a17a8372fcac2bc671e0b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@inversifyjs/common"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40inversifyjs%2Fcore@1.3.4",
+      "name": "@inversifyjs/core",
+      "version": "1.3.4",
+      "purl": "pkg:npm/%40inversifyjs%2Fcore@1.3.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8020a603805d6c7105c2f559d9e956807b9765693a00ebbfd5faf1b12fb67d6863124d9cfc886dca92e8e72b525227b5042893ea2f6a9c4a386ebb81a2642c00"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@inversifyjs/core"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40inversifyjs%2Freflect-metadata-utils@0.2.3",
+      "name": "@inversifyjs/reflect-metadata-utils",
+      "version": "0.2.3",
+      "purl": "pkg:npm/%40inversifyjs%2Freflect-metadata-utils@0.2.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7770f4a3d4de4a5bda18cd88db8c1c370fc08f7adce0e62f1d738a0c2d3d604a61e5f30c88a77a7ead554d077db4e903356bd56f0f9c9ede395b2f4ffede4bbf"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@inversifyjs/reflect-metadata-utils"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40javascript-obfuscator%2Fescodegen@2.3.1",
+      "name": "@javascript-obfuscator/escodegen",
+      "version": "2.3.1",
+      "purl": "pkg:npm/%40javascript-obfuscator%2Fescodegen@2.3.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6741c4015c3069f3ae99efba2c55e2ac05597ae10c296b8fce915b42108453dfbe04ccf423011af5b99e749fab327fc8957441203f63de04345d801aea3335d2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@javascript-obfuscator/escodegen"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40javascript-obfuscator%2Festraverse@5.4.0",
+      "name": "@javascript-obfuscator/estraverse",
+      "version": "5.4.0",
+      "purl": "pkg:npm/%40javascript-obfuscator%2Festraverse@5.4.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "099157ed465537d568a466e34f1e145da5ec8bd7b0a0cd5bb8bd2463b8f57ed61d4acee9daca6ff68a711631e543f4064e087852ab9f62a249d1628b9a5edbeb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@javascript-obfuscator/estraverse"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell%2Fgen-mapping@0.3.13",
+      "name": "@jridgewell/gen-mapping",
+      "version": "0.3.13",
+      "purl": "pkg:npm/%40jridgewell%2Fgen-mapping@0.3.13",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "da492dffb9e227a32010fc45d1b61d43a7ad65a03e7d0bc370b29c921cb5c8840ecdaa0a8c10634a3eb7fda2d58d8137aa146de5dbccfae5327c283a50a0816c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@jridgewell/gen-mapping"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell%2Fremapping@2.3.5",
+      "name": "@jridgewell/remapping",
+      "version": "2.3.5",
+      "purl": "pkg:npm/%40jridgewell%2Fremapping@2.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2c8f6effe95a606e03b354c3292256d983eb22571560ec22d9f502eb1078de5b9e0a383157895f7ce0990ad605887e9334e5feb50297c7ded3e082876e1c8711"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@jridgewell/remapping"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell%2Fresolve-uri@3.1.3",
+      "name": "@jridgewell/resolve-uri",
+      "version": "3.1.3",
+      "purl": "pkg:npm/%40jridgewell%2Fresolve-uri@3.1.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9614ed8eda0402b5818e2b26b5f4bbeb54bd1e5ca7fa7219a8e6556286755e7f363cc34c56793e8e3fcd842e1f017193b3bc9d38d709891e6fc90053303bb6ee"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@jridgewell/resolve-uri"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell%2Fsourcemap-codec@1.6.0",
+      "name": "@jridgewell/sourcemap-codec",
+      "version": "1.6.0",
+      "purl": "pkg:npm/%40jridgewell%2Fsourcemap-codec@1.6.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4fb8dffb9ce0b191f0349e25bd0eff69ecdbca4d27357fb32555a998703b558b04c7b6bbaabe5183921bb4916a920cdee58dacaeeab545463c43cdfb39dee217"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@jridgewell/sourcemap-codec"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell%2Ftrace-mapping@0.3.31",
+      "name": "@jridgewell/trace-mapping",
+      "version": "0.3.31",
+      "purl": "pkg:npm/%40jridgewell%2Ftrace-mapping@0.3.31",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cf3351f9275048327373c8e869e3fc410a0242bf0db98c76748232b65d507811191c9f6e5ba85e6ecad881bcfc849c1441aa374d608cb667d5f0dbb5b7038b03"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@jridgewell/trace-mapping"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40napi-rs%2Fwasm-runtime@1.2.2",
+      "name": "@napi-rs/wasm-runtime",
+      "version": "1.2.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@napi-rs/wasm-runtime"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40oxc-project%2Ftypes@0.156.0",
+      "name": "@oxc-project/types",
+      "version": "0.156.0",
+      "purl": "pkg:npm/%40oxc-project%2Ftypes@0.156.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d43bb2838f1374935dca1101f179f52f7e9b4fd3efe8652d94a8c7c4ecacf3191a17fad0ab75c913e6c0bab48afc0808cf998616c6fbedc9fd3dbdb4f9609273"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@oxc-project/types"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40react-types%2Fshared@3.37.1",
+      "name": "@react-types/shared",
+      "version": "3.37.1",
+      "purl": "pkg:npm/%40react-types%2Fshared@3.37.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0cb366a51497c7df83f5cefacafc128862af421152a42fa32a90d6d446fa31207d8b234a61560c14f863578bd157ab3ce211f18f1fc23214957a0d19f2a97b34"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@react-types/shared"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remix-run%2Froute-pattern@0.22.1",
+      "name": "@remix-run/route-pattern",
+      "version": "0.22.1",
+      "purl": "pkg:npm/%40remix-run%2Froute-pattern@0.22.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "733746256874f4b6a9bdcaaded56f4f4a96b5363e1449f3141a23e008b53b83f5a0c9e4c020c674b7f259f2b3a2e5fba44912a3e2694a93c0842154bc05beffb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@remix-run/route-pattern"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40remixicon%2Freact@4.9.0",
+      "name": "@remixicon/react",
+      "version": "4.9.0",
+      "purl": "pkg:npm/%40remixicon%2Freact@4.9.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Remix Icon License 1.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e7f8cb0c3e03b4ac47d81e105574e86ef5750b6b8bf1a6fd0f9c8060db45b7ec3cd0ed18b35c453abb29a9138bddf8eb662fbb125154584dfb8417da025e94f9"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@remixicon/react"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-android-arm-eabi@1.2.16",
+      "name": "@rolldown/binding-android-arm-eabi",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-android-arm-eabi@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "89adc3c00b343ac3064bbf880a89e9b528b293da445e43b1fc06c9da7fe5006c47dd091642eb35b7c77b827013dfc142536b10bbc9546de47a022645bf827168"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-android-arm-eabi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-android-arm64@1.2.16",
+      "name": "@rolldown/binding-android-arm64",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-android-arm64@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "931e70062301e84ed312fa65d81f608cb534d38064bc49b60ebf78d41163c7f4a89ed3f04b336e41422854ac471e84a3a4521f1cc99c82ec8b3adca7d2139b46"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-android-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-darwin-arm64@1.2.16",
+      "name": "@rolldown/binding-darwin-arm64",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-darwin-arm64@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "aac959ad79ca254e1c5298e8026b40a3f29033d7b62113259a98a0e99a708fef0a5b15bcbfe9e401ff76d7a06c7a4f65382d63be0db20a3ca0085a367fcde6b1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-darwin-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-darwin-x64@1.2.16",
+      "name": "@rolldown/binding-darwin-x64",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-darwin-x64@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "15d17ecb8f0d0f5dde0323369909fef3992f02a365bd15913b2dab860038eb75ffd06bf8bc6b5acd9b5f685d664412ec718bed3a58784272e3396885cd7ebd39"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-darwin-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-freebsd-x64@1.2.16",
+      "name": "@rolldown/binding-freebsd-x64",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-freebsd-x64@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "75d8ea14ce5ef790202db50fb4a212ed5d4a4d5940d11520095af99a7fbf20486c772de9afe56e8ff1d9ee794c376172c48c1492d387d4b10f2105ced6ff72d5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-freebsd-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-linux-arm-gnueabihf@1.2.16",
+      "name": "@rolldown/binding-linux-arm-gnueabihf",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-linux-arm-gnueabihf@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b4774a59b16414123af3b8a29b72c8c88bf22fb8fae95bd06240cfb2ce52b67feac84dad5a4475603d1d5e65cf14a2aa4ffa39644255b1a46c592da6790c0638"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-linux-arm-gnueabihf"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-linux-arm64-gnu@1.2.16",
+      "name": "@rolldown/binding-linux-arm64-gnu",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-linux-arm64-gnu@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "14988b1806e53c132504475b3aac3a916e907170d601ffe826eee062cf59259c2683e2beff38c52f13d3218f62cc9533c73736e051ef9ac7b203422f252975ef"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-linux-arm64-gnu"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-linux-arm64-musl@1.2.16",
+      "name": "@rolldown/binding-linux-arm64-musl",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-linux-arm64-musl@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "86b2696e532cad0e7c53dbde5a96d7ce4855e734adba776ce8758ba6baaad6a6aebe006bd44e8ffb6e242e3ea548b23dbe3467fd16298e9ae190740f2865a936"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-linux-arm64-musl"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-linux-ppc64-gnu@1.2.16",
+      "name": "@rolldown/binding-linux-ppc64-gnu",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-linux-ppc64-gnu@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a8977f742ea3e82c0b1bdfecfd13f69dbd51674188823ec8a23ef1fd261add1ce356b973ae61f47e120ea5fbea403788b1d3f49688be90768c849cd8d4f04868"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-linux-ppc64-gnu"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-linux-s390x-gnu@1.2.16",
+      "name": "@rolldown/binding-linux-s390x-gnu",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-linux-s390x-gnu@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "571ed7839b9426e35cba326323bd0e202687d04623f3406d38b65348deee39883c40e2e5c8a9da1b4216ec59ff27422926c68ace60ca321390bf524133d9bdbe"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-linux-s390x-gnu"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-linux-x64-gnu@1.2.16",
+      "name": "@rolldown/binding-linux-x64-gnu",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-linux-x64-gnu@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4cd2a1804dee253b13cdab5449262dd0a828f8e6b6b929528f3e2bd5a10879aec75fa50b0729b87c09585211b58baa6335fda78df09401f2b0afa0b713d5e0d7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-linux-x64-gnu"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-linux-x64-musl@1.2.16",
+      "name": "@rolldown/binding-linux-x64-musl",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-linux-x64-musl@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "edc8577698d767ca86d3e988c4408dddc4fd92f859dffa1984c5fa3e9f3be8fec20eb232f2726cc2f6ba32adf9ec947b7985dfbac93067131e5754b3a19747ac"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-linux-x64-musl"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-openharmony-arm64@1.2.16",
+      "name": "@rolldown/binding-openharmony-arm64",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-openharmony-arm64@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2b08edfbbb8d4c92b9fcc0e41961953b62903e78fcc8057be5d3297f0c8766b2525d61eb9e2381d1a5045a55587f71f584ea852c84ad2dd339417aba6e72a639"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-openharmony-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-win32-arm64-msvc@1.2.16",
+      "name": "@rolldown/binding-win32-arm64-msvc",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-win32-arm64-msvc@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "fcb1fa59f8c34575c9cffa79c65e13994fa3a5c9f07316ca110056fc6644d091df3749462324edb14106690feafc68a4906276c8b29eea9c26ec09c458ef2977"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-win32-arm64-msvc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fbinding-win32-x64-msvc@1.2.16",
+      "name": "@rolldown/binding-win32-x64-msvc",
+      "version": "1.2.16",
+      "purl": "pkg:npm/%40rolldown%2Fbinding-win32-x64-msvc@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d65bf52af5f467cef5cdf93bbf0f9d9d730c9c73720f0333586f0abf71f10d730e873097e121dcec72b7d7d7c89cfd22fb4a7d0fc6eb91fccbee924e68697eb7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/binding-win32-x64-msvc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rolldown%2Fpluginutils@1.0.1",
+      "name": "@rolldown/pluginutils",
+      "version": "1.0.1",
+      "purl": "pkg:npm/%40rolldown%2Fpluginutils@1.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "da3f5b1ade4987c863faf3ed8333ed97bda3d324711c0cae9a8a3a4cd7c08ec2c1d3852da52bcf6cf703701331cfb9fef42601d1cd46c501716118368e29aa1b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@rolldown/pluginutils"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40supabase%2Fauth-js@2.118.0",
+      "name": "@supabase/auth-js",
+      "version": "2.118.0",
+      "purl": "pkg:npm/%40supabase%2Fauth-js@2.118.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c567cf5f2852d8a0d27c09de32d23aa7fb419db762cffe6f69129712a51fcdf0bd5829e22abd83b39a391bb4481a28346e89b8cfac1463dcda574ed60d54df9d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@supabase/auth-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40supabase%2Ffunctions-js@2.118.0",
+      "name": "@supabase/functions-js",
+      "version": "2.118.0",
+      "purl": "pkg:npm/%40supabase%2Ffunctions-js@2.118.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e287e57ad3dafe7a0a014e8a1deaac777173b46cd13d410945ecb530a634a3e3c81da55e3ea44f4a1217b65dfb81c57221668533eccd83aafdce1d2e51214e48"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@supabase/functions-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40supabase%2Fphoenix@0.4.5",
+      "name": "@supabase/phoenix",
+      "version": "0.4.5",
+      "purl": "pkg:npm/%40supabase%2Fphoenix@0.4.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6809fd1fda2f572780a4acb5d4e58eaeb386abc0d5ebcc96787e2e77694df5fce7e1a3bc65be462cbf66d69520f672ea21c4fe6437c072c65ed04fe7a9dbf697"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@supabase/phoenix"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40supabase%2Fpostgrest-js@2.118.0",
+      "name": "@supabase/postgrest-js",
+      "version": "2.118.0",
+      "purl": "pkg:npm/%40supabase%2Fpostgrest-js@2.118.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "257cbedfb28f0291ecca8b5a4000a8beffc9cbd136dab7e258b46e4fed948e810070021e943148aec17f158e3b0f2d7d98eee52344eafb30c25fca09d8ecdf8b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@supabase/postgrest-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40supabase%2Frealtime-js@2.118.0",
+      "name": "@supabase/realtime-js",
+      "version": "2.118.0",
+      "purl": "pkg:npm/%40supabase%2Frealtime-js@2.118.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a730881168ea0f9ff1a846507aba6dfaaf6bb2062472b92008981fd16d942ea0b87d851e07fa7d0856b7b7dbe7f88561e9d30df6be19084dbada566f502f817f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@supabase/realtime-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40supabase%2Fstorage-js@2.118.0",
+      "name": "@supabase/storage-js",
+      "version": "2.118.0",
+      "purl": "pkg:npm/%40supabase%2Fstorage-js@2.118.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e4c3642add8ca32ec9b9dfec3d7effdbc070743c593025471894f4d1bf28a772916bd2ca4a3380614e4871f19622cb5a6ac02a63c1a46c0ea82372110e007561"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@supabase/storage-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40supabase%2Fsupabase-js@2.118.0",
+      "name": "@supabase/supabase-js",
+      "version": "2.118.0",
+      "purl": "pkg:npm/%40supabase%2Fsupabase-js@2.118.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "17123c5173150b6506ec891e888f1fb9066aab6a08dc9792b8df0c3c80b644b55aa04031292d27a84ea48a2f44c29abc7fd80d3ccea08add58f1fd2f37f40b17"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@supabase/supabase-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40swc%2Fhelpers@0.5.24",
+      "name": "@swc/helpers",
+      "version": "0.5.24",
+      "purl": "pkg:npm/%40swc%2Fhelpers@0.5.24",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ead717a38900f078063bb01599ac01e7b4588bfa6204f6151d570ee9d5e35fe499c3c1a81e68b6eb6b29e2fd876b690d3fd0b1f38a9e8b6ef24fe7e34b597182"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@swc/helpers"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Fnode@4.3.5",
+      "name": "@tailwindcss/node",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Fnode@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c93e7717357891ed1caff060b83c6158ca66e4c26ed4eda6bb393eb4ac3a94a1e338302c600ac16d6c056c989a92c7f316fd6da643bd4071b399fb358494faea"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/node"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide@4.3.5",
+      "name": "@tailwindcss/oxide",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3f29ea18b66c66fc0cf6da83fc253190e21fc9de8ae5e959d8ca286aecc9af23ff52a5d8822df261bb6ddcdd177be30757f78528f1500847c8280aa5012d4206"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-android-arm64@4.3.5",
+      "name": "@tailwindcss/oxide-android-arm64",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-android-arm64@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "49ed33e7132a71241a9c90f521898ed1c1a92b78afd1fa7766c213ef14496750dae4f821bcda1ce3acf3e232109fe69a9f7755f53f007ab98534df503e6b21d1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-android-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-darwin-arm64@4.3.5",
+      "name": "@tailwindcss/oxide-darwin-arm64",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-darwin-arm64@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "50fae04c3b946ef9aa18c66e0a7988dc529e7bfb582b329da74d3f92e078a12181db5dd5620f104dd17b9558673e8057abf9887c9f882e8045a8d39ba1670cc1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-darwin-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-darwin-x64@4.3.5",
+      "name": "@tailwindcss/oxide-darwin-x64",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-darwin-x64@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "13ea7b1c4b632346fc0fb91b6d6c47d3aedc1ae8ba77873bf42386928f5f00f544debc1cd44ee57761c509b686f3a00e1964b954a418a9939a7f7f326b8bb14d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-darwin-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-freebsd-x64@4.3.5",
+      "name": "@tailwindcss/oxide-freebsd-x64",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-freebsd-x64@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c96116716c801bbad639c4e92538dd850de971a158da1fb46ea4d17e05371b67f3f3b654dc029dbdd64a86c943fa4c879e305458abcd7516302180b9748d6d22"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-freebsd-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-linux-arm-gnueabihf@4.3.5",
+      "name": "@tailwindcss/oxide-linux-arm-gnueabihf",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-linux-arm-gnueabihf@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5a67958ed261665afeb26a6a71d4769109249fa6ab1c82675080714ced8425c4cb198d5e7155cda3685b4a7f31734207d9a12dcacf77ea2316286ca3d0668a9c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-linux-arm-gnueabihf"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-linux-arm64-gnu@4.3.5",
+      "name": "@tailwindcss/oxide-linux-arm64-gnu",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-linux-arm64-gnu@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0d3092cae71ce9284ca7540ca95e51f7867bc6580d814ce41a6145d6b2f91c7d908f2e1e4a612acbe60b1a4aaa62f59ae2c20bb60ac1b7526344a6e7790b6215"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-linux-arm64-gnu"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-linux-arm64-musl@4.3.5",
+      "name": "@tailwindcss/oxide-linux-arm64-musl",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-linux-arm64-musl@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1fd96cbcee31f44e271381e2f21ecd1c7c343bf91c552bbe88ec851cd19d6336b31a00e314765b13a4b7850f2431c6cd5d206531d362ebb2d5e4456ab69689b7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-linux-arm64-musl"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-linux-x64-gnu@4.3.5",
+      "name": "@tailwindcss/oxide-linux-x64-gnu",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-linux-x64-gnu@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e2ec50bed06f3ee21d975dd67d4063f713191c7d783ed1d9f0e65db4b99dc83b46ebab026b5b79f7d3594fe8da82453346d5a1bae975a91650d67009b1c5cde6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-linux-x64-gnu"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-linux-x64-musl@4.3.5",
+      "name": "@tailwindcss/oxide-linux-x64-musl",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-linux-x64-musl@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d09400cecee3c1b03b3bafb3fda754f89937017c2cbb79e9021b6be5eb1c5d2ed3a84a9671a0d5eea1ee23ed15cbf29046e5469cb41111c4895986aec95de8aa"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-linux-x64-musl"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-wasm32-wasi@4.3.5",
+      "name": "@tailwindcss/oxide-wasm32-wasi",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-wasm32-wasi@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3898459a511f77332bf9abc009d8b8d113ed9e45b407a857cb12fff2bfad9c41c15998e2dfa098463117aebbe0066698b03de810e06ac181512ac62fcc57bb07"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-win32-arm64-msvc@4.3.5",
+      "name": "@tailwindcss/oxide-win32-arm64-msvc",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-win32-arm64-msvc@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f68f2382d862f9013979a9dd9dba22253eb85507e7200adf6734937606e110ae5a69f762bb68d35bd1e89e2fe6c181f1059b87d6f002e7b205cab87ed222b91a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-win32-arm64-msvc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Foxide-win32-x64-msvc@4.3.5",
+      "name": "@tailwindcss/oxide-win32-x64-msvc",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Foxide-win32-x64-msvc@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5e22857c8cb54567bba8ae16a81cb1356ececf5fe790ecbca3f0568479a29f25753e6a5477c11e763e6fd80f21da4a6a795973eb1467c24f45aff65734b7197e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-win32-x64-msvc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tailwindcss%2Fvite@4.3.5",
+      "name": "@tailwindcss/vite",
+      "version": "4.3.5",
+      "purl": "pkg:npm/%40tailwindcss%2Fvite@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0423626346b566374e1d5ab0ee4c9bed4ef60707cc17775f52e37eb50b0b5a4cbf27924e23fafb69b89b8255dfca0ad98553bfdeedd5f84db992429378c91769"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/vite"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tybys%2Fwasm-util@0.10.3",
+      "name": "@tybys/wasm-util",
+      "version": "0.10.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@tybys/wasm-util"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types%2Fminimatch@3.0.5",
+      "name": "@types/minimatch",
+      "version": "3.0.5",
+      "purl": "pkg:npm/%40types%2Fminimatch@3.0.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2a5cfde3d874d86cf6b9908c1b00d44834b56019537430e06d61e2fbcd65dbdb5000b52dbf3e2b0188b9ba85611392da828aba0dea805256eb1ef5bf9970e075"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@types/minimatch"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types%2Fvalidator@13.15.10",
+      "name": "@types/validator",
+      "version": "13.15.10",
+      "purl": "pkg:npm/%40types%2Fvalidator@13.15.10",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4fc2fa8bbc02bb2a0af00fd978b62dd7eab4b72dd96fdfaa6d24afac8562b734f762366a913678d086d1b0f6a7941e21d500772552f549809d47a9e0b4561cb8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@types/validator"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40vitejs%2Fplugin-react@6.2.1",
+      "name": "@vitejs/plugin-react",
+      "version": "6.2.1",
+      "purl": "pkg:npm/%40vitejs%2Fplugin-react@6.2.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f4ac960a28f7af4faa2c6dd0eb6bc19afd15c9ebe66226c0b716822152bda3493a09781a6a365121ef2da5f72141c75902b2796ffeceac8cf85b76f6bb15510c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@vitejs/plugin-react"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/acorn@8.15.0",
+      "name": "acorn",
+      "version": "8.15.0",
+      "purl": "pkg:npm/acorn@8.15.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "359c896ab05f2fb9d6c08abe1432fa669ff21c485e3cc3679c9d32dea7e2782ae636f61cb7cbafb62578d54be549ee9aa407e4d1f63515b5b1f8dc1f9a9bed4e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/acorn"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ajv@8.20.0",
+      "name": "ajv",
+      "version": "8.20.0",
+      "purl": "pkg:npm/ajv@8.20.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4e16e58be3a53a3fa230f60505505f2773a60809da4b2367e0cd6fcfd4fa1a46b926df5b6bf1c8479ea3a32eb9b58ea4c7f142179557341f35f58eff194ac118"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/ajv"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ajv-formats@3.0.1",
+      "name": "ajv-formats",
+      "version": "3.0.1",
+      "purl": "pkg:npm/ajv-formats@3.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f2252a979d04511fae51c7514371c3a9ae84572a3776870bf20e5627714d7169aeeb621b90652e7bfa44c8b056f1518a2ae7133e0a9e92ce1f214d43038ca8c1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/ajv-formats"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ansi-styles@4.3.0",
+      "name": "ansi-styles",
+      "version": "4.3.0",
+      "purl": "pkg:npm/ansi-styles@4.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cdb07dac22404f5adb8e25436f686a2851cd60bc60b64f0d511c59dc86700f717a36dc5b5d94029e74a2d4b931f880e885d3e5169db6db05402c885e64941212"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/ansi-styles"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/aria-hidden@1.2.6",
+      "name": "aria-hidden",
+      "version": "1.2.6",
+      "purl": "pkg:npm/aria-hidden@1.2.6",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8a4dd9802f5d63f95855533ef8e212b1a6037a0d6d6f456d3f9b8bde8ba1d64a0639a50c0cfa5b1487a2e099058a659414f9fdd2c6cc34c5d000854e96760a24"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/aria-hidden"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/array-differ@3.0.0",
+      "name": "array-differ",
+      "version": "3.0.0",
+      "purl": "pkg:npm/array-differ@3.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4c7b5f612e8ab4c13fc880212a3676ba5ed723dea54061d1a6eb494073bcd0b016427b863f888220df2f74c45ba066c8118070537deaf13721d68b36f97d2432"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/array-differ"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/array-union@2.1.0",
+      "name": "array-union",
+      "version": "2.1.0",
+      "purl": "pkg:npm/array-union@2.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1c6cb1a0e4d853208ceacb547ba1098277781287b0008ef331d7ea3be9068e79599810f3fdc479a5ff2bfdc4785aaeb4b0bfe9d0891c8d41043f04b7185ac8cb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/array-union"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/arrify@2.0.1",
+      "name": "arrify",
+      "version": "2.0.1",
+      "purl": "pkg:npm/arrify@2.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "dddb84c2d8bcf34c6a8b878030df00c91e1ad01c93f74ce861d2e57af7ebbd4e37bdbd186706557f13a0c56acb5d75e9cae80bd2135973d1ba0620790779d4ba"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/arrify"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/assert@2.1.0",
+      "name": "assert",
+      "version": "2.1.0",
+      "purl": "pkg:npm/assert@2.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "78b1e948afd8e2784c274ee00da033a17fd700a4bc3d26a88e69773340cce09a55d4b022e49389fe9e87fd75ab97c2fe0f3544bd5096d73def580681f684ec43"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/assert"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/atomically@2.1.1",
+      "name": "atomically",
+      "version": "2.1.1",
+      "purl": "pkg:npm/atomically@2.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3f8c3da3676a0118e2e8fecc1e9ae495b7e202b6405afa34ef25bbaacde97658dbdc15abd7614807b5bea74cc98ae895b14a513b48999f590515ca4f7a0834b5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/atomically"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/available-typed-arrays@1.0.7",
+      "name": "available-typed-arrays",
+      "version": "1.0.7",
+      "purl": "pkg:npm/available-typed-arrays@1.0.7",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c2f52306d48637bfbb4a3369abff4cd93837e745190f7abad881592db4404756d23250a8d5969e5be049f83d3dd1ee2120864b05c4c359ee0c8788ef5036a3cd"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/available-typed-arrays"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/balanced-match@1.0.2",
+      "name": "balanced-match",
+      "version": "1.0.2",
+      "purl": "pkg:npm/balanced-match@1.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "de849e50ed13315ebb84dd4099b5ec2b8c9aa94eed8e21e56f144364ea47d0a5bdf82797e1b440697d009f1b74b71d8cae94695b041a3f02252121098585393f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/balanced-match"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/brace-expansion@1.1.21",
+      "name": "brace-expansion",
+      "version": "1.1.21",
+      "purl": "pkg:npm/brace-expansion@1.1.21",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f73780f8a2d934dce0945d933ca450103cb1e986f2edd68092ecbc3223f3a573ec6035a2fc344cf239b0503c689108d8a81a6fe4380f8b00f88786594b2d548f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/brace-expansion"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/buffer-from@1.1.2",
+      "name": "buffer-from",
+      "version": "1.1.2",
+      "purl": "pkg:npm/buffer-from@1.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "13e5d0091c126da6a20a1b6fea4e83c2073e6f1f81b3abee2891c7979928c7f05a29b8625f3a903b02b870edb6c84946a763829a3c15853dc79b18323c69c97d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/buffer-from"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/call-bind@1.0.9",
+      "name": "call-bind",
+      "version": "1.0.9",
+      "purl": "pkg:npm/call-bind@1.0.9",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6bf872fa936c1544d1f88cfc4c226f5ee74a54b027cff0f2792528d74239caf143409045536b3dbaa429a12ac996ba0750aa0aab383e7a9c723fd96a15dcdf05"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/call-bind"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/call-bind-apply-helpers@1.0.2",
+      "name": "call-bind-apply-helpers",
+      "version": "1.0.2",
+      "purl": "pkg:npm/call-bind-apply-helpers@1.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4a9d5a6e52748af0e44b38dc68977112e9cde7f5ef92c149dac30115fabac74af285057fd9bfcac057b6d5c329987b4f3928a3f0af7dff049fa04b9339b9ae31"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/call-bind-apply-helpers"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/call-bound@1.0.4",
+      "name": "call-bound",
+      "version": "1.0.4",
+      "purl": "pkg:npm/call-bound@1.0.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "fb2b3df7b53dea9a382b1fc0069042aa103d12ec49690583420ef6f791f8841a61bf72198346e804abb0629b78617a7a319e4099942753fb72313951a5a49e8e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/call-bound"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/chalk@4.1.2",
+      "name": "chalk",
+      "version": "4.1.2",
+      "purl": "pkg:npm/chalk@4.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a0a9db845c91217a54b9ecfc881326c846b89db8f820e432ba173fc32f6463bfd654f73020ef5503aebc3eef1190eefed06efa48b44e7b2c3d0a9434eb58b898"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/chalk"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/chance@1.1.13",
+      "name": "chance",
+      "version": "1.1.13",
+      "purl": "pkg:npm/chance@1.1.13",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "57a9500a58dc2f39c4eed51850cf443809e72976dcb44ea3feb7509183872166df1906ebcd3b005cd5bd09d5395c2a3802b5d00a3feb6fa1e0c4f96618971a52"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/chance"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/char-regex@1.0.2",
+      "name": "char-regex",
+      "version": "1.0.2",
+      "purl": "pkg:npm/char-regex@1.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "916597cedbd9e5205057e79180a15e87cab9b0bb99636fbc5942339715954e0fa81b0635e2aca5c7529b2b31ddf0fe99624020d31c880d4f4930787224c6758f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/char-regex"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/charenc@0.0.2",
+      "name": "charenc",
+      "version": "0.0.2",
+      "purl": "pkg:npm/charenc@0.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cab2d0ff255415793383b10342c3e2784ff9dfed1195a593b3ec01aef5b7e9cca2949d9268359f978623eccb4b4d795e57db8429e7db00650fbf6fe2592a2844"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/charenc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/class-validator@0.14.3",
+      "name": "class-validator",
+      "version": "0.14.3",
+      "purl": "pkg:npm/class-validator@0.14.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ad75de91c8e87d53752d3392c3ebb8bbd59754452f3415633915b5e78abf21d9985b2d6731b394f5a36d641d2df26f85250f6af758e5af67fd0b0c1415d14c44"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/class-validator"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/client-only@0.0.1",
+      "name": "client-only",
+      "version": "0.0.1",
+      "purl": "pkg:npm/client-only@0.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "215dcebb48d233366b777a59e3c9cb913f4303b020d699cfcda8908695bb73745b72aab3bf3cd5bbe2fc81fa8ca7ff08336310b528aa682c6badc7eef08f2b30"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/client-only"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/clsx@2.1.1",
+      "name": "clsx",
+      "version": "2.1.1",
+      "purl": "pkg:npm/clsx@2.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7989b441606d52b0566561b4777f3a386030d7a67df793e2395a3607b6e35926c779d1a5e5ed1959aabae6438681448d7ac1080e407d2126d383f24af5d84264"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/clsx"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/color-convert@2.0.1",
+      "name": "color-convert",
+      "version": "2.0.1",
+      "purl": "pkg:npm/color-convert@2.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4511023ec8fb8aeff16f9a0a61cb051d2a6914d9ec8ffe763954d129be333f9a275f0545df3566993a0d70e7c60be0910e97cafd4e7ce1f320dfc64709a12529"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/color-convert"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/color-name@1.1.4",
+      "name": "color-name",
+      "version": "1.1.4",
+      "purl": "pkg:npm/color-name@1.1.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "74ecbedc0b96ddadb035b64722e319a537208c6b8b53fb812ffb9b71917d3976c3a3c7dfe0ef32569e417f479f4bcb84a18a39ab8171edd63d3a04065e002c40"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/color-name"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/commander@12.1.0",
+      "name": "commander",
+      "version": "12.1.0",
+      "purl": "pkg:npm/commander@12.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "570f2a1caddb64cf72fcfd74bb75626fca3f0dd92f0363ad3ed66f0fcef540a8f2ef85a3d5648a1482cc3d13d27544b1e5114ad5aae527312d0383e41609dbb8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/commander"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/concat-map@0.0.1",
+      "name": "concat-map",
+      "version": "0.0.1",
+      "purl": "pkg:npm/concat-map@0.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "fd2aefe1db30c903417e8846a73f68e986f71b3dd2ad40ea047e6b4ee84647b6a1b656d82a7571c366c214c4658da03b1171da5d9f30b07768745bdb9212a6aa"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/concat-map"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/conf@15.0.2",
+      "name": "conf",
+      "version": "15.0.2",
+      "purl": "pkg:npm/conf@15.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2414abbad6a909a7d3add745f5d1f795cefe4f6b41c9c185e2e3e423826cfa0e2f2cb1211ba4597058b7689779ce7b5d7f9b50c407a326df1d8a192843f79227"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/conf"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/cookie-es@3.1.1",
+      "name": "cookie-es",
+      "version": "3.1.1",
+      "purl": "pkg:npm/cookie-es@3.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "51a5f1c0849824f4ebf61c10c4c15867b90d8525dba0c5cff99dd3457e9fd7f3726863dfb8d5193963f5a5411bef90761e37e494860b5517d6885649c82e8da6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/cookie-es"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/crypt@0.0.2",
+      "name": "crypt",
+      "version": "0.0.2",
+      "purl": "pkg:npm/crypt@0.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "982c4196c1c5621f42f8756988469c7a6f051019cc5e053d832e3398d0be497019341ff589d829fdaba5149e058028bb18f1156dfca7834f761aa2f6936ae6a3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/crypt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/debounce-fn@6.0.0",
+      "name": "debounce-fn",
+      "version": "6.0.0",
+      "purl": "pkg:npm/debounce-fn@6.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ac1316f85d935ebc81c01e7843477c76b34423e4dfa12f49a4d4c0a15a6e91b5848635d0ab8af248560b6aa5cc157c1dbfad596f6387b63e5bbe24a88a6ab145"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/debounce-fn"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/deep-is@0.1.4",
+      "name": "deep-is",
+      "version": "0.1.4",
+      "purl": "pkg:npm/deep-is@0.1.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a083f392c993838fccae289a6063bea245c34fbced9ffc37129b6fffe81221d31d2ac268d2ee027d834524fcbee1228cb82a86c36c319c0f9444c837b7c6bf6d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/deep-is"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/define-data-property@1.1.4",
+      "name": "define-data-property",
+      "version": "1.1.4",
+      "purl": "pkg:npm/define-data-property@1.1.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ac132f23396903cbfa13e489668a3ef87018aac2eb920ecc49f2229cc3c5866928af0ed7f9d39754942cf904faf731a4cccc9f0e720c3765a2775f8d6cbdd3f8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/define-data-property"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/define-properties@1.2.1",
+      "name": "define-properties",
+      "version": "1.2.1",
+      "purl": "pkg:npm/define-properties@1.2.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f109902aa10048b7799f1d14d41d6890b1256d4baeb6d27f0276264576db6c60d687ab92db4f048c3e17aaafc8f702bbbb4bfa3b4f178535a7b795ed11b47a0e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/define-properties"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/detect-libc@2.1.2",
+      "name": "detect-libc",
+      "version": "2.1.2",
+      "purl": "pkg:npm/detect-libc@2.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "06d8f604e38ef37a375b21f9f5ef0c817b3111055c6ab9143a9118aee6c1d2eaf09cdd74c90dfae2bb22072535d67665a966199b4e62fe87fb8a8e26ce2841b5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/detect-libc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/dot-prop@10.2.0",
+      "name": "dot-prop",
+      "version": "10.2.0",
+      "purl": "pkg:npm/dot-prop@10.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "05327d69960bdef09f66564e04bcbdbfc4d4a96190d29cc59f280ac0566de6e763eaf881a05201be228f52864b0c23e7d45a177dfbfa31c4050de9eb9b92ab7f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/dot-prop"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/dunder-proto@1.0.1",
+      "name": "dunder-proto",
+      "version": "1.0.1",
+      "purl": "pkg:npm/dunder-proto@1.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "28837f9c3241411717c3430b561644f62407986ebca80548060f42aa65188e64088608a3f54e4c16faea9142f915bb72cb366e39e3add3375e45ee1463b72df8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/dunder-proto"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/enhanced-resolve@5.27.2",
+      "name": "enhanced-resolve",
+      "version": "5.27.2",
+      "purl": "pkg:npm/enhanced-resolve@5.27.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0a9a779ee688ed976012cbd53facf3934f2ec6b7c64d25270f08a3bfa3d97def2a1e371462fe57f5b245ef5593b791f039e69e55a9dd7fdcc008ae23716ae837"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/enhanced-resolve"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/env-paths@3.0.0",
+      "name": "env-paths",
+      "version": "3.0.0",
+      "purl": "pkg:npm/env-paths@3.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "76d2544dea73316dcb9bf34fc517f7c0fe3ae365168632f6b10c5cfb29b660c8f59bf1f6cc33503a57b369fce41f09fab0cb2d8c74f01ba89042c72d0d6fdbd4"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/env-paths"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/es-define-property@1.0.1",
+      "name": "es-define-property",
+      "version": "1.0.1",
+      "purl": "pkg:npm/es-define-property@1.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7b79d17e07d4678acd18bdb7da05205f4e90372c9ecf4e0a76316b17e2d34683979ab3a014a0e0e0109db235bc1274faf5ea9d606991a49c223d560dac2696de"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/es-define-property"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/es-errors@1.3.0",
+      "name": "es-errors",
+      "version": "1.3.0",
+      "purl": "pkg:npm/es-errors@1.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "65fe47d8ac6ddb18d3bdb26f3f66562c4202c40ea3fa1026333225ca9cb8c5c060d6f2959f1f3d5b2d066d2fa47f9730095145cdd0858765d20853542d2e9cb3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/es-errors"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/es-object-atoms@1.1.2",
+      "name": "es-object-atoms",
+      "version": "1.1.2",
+      "purl": "pkg:npm/es-object-atoms@1.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1d6701a0de8d8a57aab52c9d2b616a1db4bf2e80ddda9aab9d01cbc89cc18f890ea7f932d8c58c37af78c4e7e42bcfd29d4b16d831fb11fc9597274a0ac9b567"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/es-object-atoms"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/eslint-scope@8.4.0",
+      "name": "eslint-scope",
+      "version": "8.4.0",
+      "purl": "pkg:npm/eslint-scope@8.4.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b0d5ce7ca0a7ef8aedf1120228cbc94bb5ca57f5e4f6403b0f226bf262629374bb0b0832dea964926c92dae401de388983a54d75977fa43049bb49ef1b63654e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/eslint-scope"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/eslint-visitor-keys@4.2.1",
+      "name": "eslint-visitor-keys",
+      "version": "4.2.1",
+      "purl": "pkg:npm/eslint-visitor-keys@4.2.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "521764e6c7ea71e7bff47feb08e262918cfaee8d1ad93c3684644f386d98d51d9d83b6eb45ed6e1b4c9a3500c7bbe4cefee40f17fe5e09aa6f612987523b7b25"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/eslint-visitor-keys"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/esprima@4.0.1",
+      "name": "esprima",
+      "version": "4.0.1",
+      "purl": "pkg:npm/esprima@4.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "786b85170ed4a5d6be838a7e407be75b44724d7fd255e2410ccfe00ad30044ed1c2ee4f61dc10a9d33ef86357a6867aaac207fb1b368a742acce6d23b1a594e0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/esprima"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/esrecurse@4.3.0",
+      "name": "esrecurse",
+      "version": "4.3.0",
+      "purl": "pkg:npm/esrecurse@4.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2a67ca2f76fa1be457bcff0dd6faf74ead642ffa021609f63585c4b6a3fcfcbde929aa540381bc70555aa05dd2537db7083e17ca947f7df8a81e692d8bafd36a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/esrecurse"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/estraverse@5.3.0",
+      "name": "estraverse",
+      "version": "5.3.0",
+      "purl": "pkg:npm/estraverse@5.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "30c74046e54443388d4de243f0380caa6870475d41450fdc04ffa92ed61d4939dfdcc20ef1f15e8883446d7dfa65d3657d4ffb03d7f7814c38f41de842cbf004"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/estraverse"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/esutils@2.0.3",
+      "name": "esutils",
+      "version": "2.0.3",
+      "purl": "pkg:npm/esutils@2.0.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "915b1ca97938382a7af126747648042958baffc8a3df4d0a0564c9ab7d8ffdd61e5934b02b8d56c93c5a94dd5e46603967d514fcb5fd0fb1564a657d480631ea"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/esutils"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/fast-deep-equal@3.1.3",
+      "name": "fast-deep-equal",
+      "version": "3.1.3",
+      "purl": "pkg:npm/fast-deep-equal@3.1.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7f7a90f68432f63d808417bf1fd542f75c0b98a042094fe00ce9ca340606e61b303bb04b2a3d3d1dce4760dcfd70623efb19690c22200da8ad56cd3701347ce1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/fast-deep-equal"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/fast-levenshtein@2.0.6",
+      "name": "fast-levenshtein",
+      "version": "2.0.6",
+      "purl": "pkg:npm/fast-levenshtein@2.0.6",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0c25eee887e1a9c92ced364a6371f1a77cbaaa9858e522599ab58c0eb29c11148e5d641d32153d220fcf62bcf2c3fba5f63388ca1d0de0cd2d6c2e61a1d83c77"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/fast-levenshtein"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/fast-uri@3.1.9",
+      "name": "fast-uri",
+      "version": "3.1.9",
+      "purl": "pkg:npm/fast-uri@3.1.9",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "852ff45addd86b4e37a0a5ecd2c231acca4a4084d784c2c8ad500a2978b8828cc60bdbfb6115959d7219ce334f4ced3633d05dc4b096a8ad7245780dce257225"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/fast-uri"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/fdir@6.5.0",
+      "name": "fdir",
+      "version": "6.5.0",
+      "purl": "pkg:npm/fdir@6.5.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b486d8b596ee70eb340511aa3c992c84951874bf920c7edd54cf208f2f84469dd60148cb105244fb4da46a7c87b708d63a7c2b298062c0098cd29e242c90275e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/fdir"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/for-each@0.3.5",
+      "name": "for-each",
+      "version": "0.3.5",
+      "purl": "pkg:npm/for-each@0.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "74ac75d9e442548cea0b1146a65c8528930fbcb11682636d52ba53889211e6ef7bcc48511bcc92aed6e83c7657c7b75a2f1415ae5eb8ddc4f36da6f6b64423c6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/for-each"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/fsevents@2.3.3",
+      "name": "fsevents",
+      "version": "2.3.3",
+      "purl": "pkg:npm/fsevents@2.3.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e71a037d7f9f2fb7da0139da82658fa5b16dc21fd1efb5a630caaa1c64bae42defbc1d181eb805f81d58999df8e35b4c8f99fade4d36d765cda09c339617df43"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/fsevents"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/function-bind@1.1.2",
+      "name": "function-bind",
+      "version": "1.1.2",
+      "purl": "pkg:npm/function-bind@1.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ed71cdc47eea5fdc46e66230c6486e993a31fcc21135c3a00ebc56b0cb76a40af6dd61e9e8cad194dec50521690a9afea153b417be38894811f369c931f1b648"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/function-bind"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/generator-function@2.0.1",
+      "name": "generator-function",
+      "version": "2.0.1",
+      "purl": "pkg:npm/generator-function@2.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "485745988262fb26c2d2f8e51cdd191951877379601340f13c04f47638d583e9233a74aa725aa68f4290ef291338b3fa631a2a3afb8038319d707267fb8deade"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/generator-function"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/get-intrinsic@1.3.0",
+      "name": "get-intrinsic",
+      "version": "1.3.0",
+      "purl": "pkg:npm/get-intrinsic@1.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f5f4a349aa2cfdf448548a7ec5226513a95fc21112ecb36d29a08121a987b23af69dad418800493e8d263a38f3f062435116ab9823c6a9a89583999f8dbf7c09"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/get-intrinsic"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/get-proto@1.0.1",
+      "name": "get-proto",
+      "version": "1.0.1",
+      "purl": "pkg:npm/get-proto@1.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b1349f063a17069f3d26f20a21e7eac3b53608279bb1cef892263a6b0886a202ada1219b823604fc6ffe97db05dcc5853cd73d21ca0e0b83837ca1dfc459a9d2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/get-proto"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/gopd@1.2.0",
+      "name": "gopd",
+      "version": "1.2.0",
+      "purl": "pkg:npm/gopd@1.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "65429187afe4505a0089302d4d83d9277870f70371c7e04804e8a39e51bd3e7ac9b027128ecd70cb20fabc9a5a62d827cc3aca6114aa7f738ee917daf77c6c46"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/gopd"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/graceful-fs@4.2.12",
+      "name": "graceful-fs",
+      "version": "4.2.12",
+      "purl": "pkg:npm/graceful-fs@4.2.12",
+      "licenses": [
+        {
+          "license": {
+            "id": "BlueOak-1.0.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8aec86176138a1a7d07cfb11ac6db0b58d882eea4c86fb5dae1cebc41fb455c8ec3e948fb6da5f61d8e71851ac4e2e4c6891632358ce2873d0e944db4e3f5303"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/graceful-fs"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/has-flag@4.0.0",
+      "name": "has-flag",
+      "version": "4.0.0",
+      "purl": "pkg:npm/has-flag@4.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1329094ff4352a34d672da698080207d23b4b4a56e6548e180caf5ee4a93ba6325e807efdc421295e53ba99533a170c54c01d30c2e0d3a81bf67153712f94c3d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/has-flag"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/has-property-descriptors@1.0.2",
+      "name": "has-property-descriptors",
+      "version": "1.0.2",
+      "purl": "pkg:npm/has-property-descriptors@1.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e7924d2ae216fafab829ed418ce4e333661cb5022f093ec61731f099f64f1a8e709eb82489dd1842d9c095e152aae9999b86b3de7d814be7ab6f2e62a49760ae"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/has-property-descriptors"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/has-symbols@1.1.0",
+      "name": "has-symbols",
+      "version": "1.1.0",
+      "purl": "pkg:npm/has-symbols@1.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d5c0cd77027625aa2199bdec8383a629a301c2e0b8f2c6278b91d4c360efb02f0b8c64cb2bd87e79bd57e91cae3877b8853d142c25baf22a26863528294aa53d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/has-symbols"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/has-tostringtag@1.0.2",
+      "name": "has-tostringtag",
+      "version": "1.0.2",
+      "purl": "pkg:npm/has-tostringtag@1.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "36a00307c5633c52ccd95d15bc751ec30c2cc3465605a21d828fa2787b4ade16ac2f3e2a78246361ca9f07a010ac182044aa69285f0be76fd5a9d56c3b8ec397"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/has-tostringtag"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/hasown@2.0.4",
+      "name": "hasown",
+      "version": "2.0.4",
+      "purl": "pkg:npm/hasown@2.0.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4f651b7db044177db089ea5722c3254d6f7e743602eb0321fedfef600e2db8e30aa96cff9f7bebd4d152c508b23fece4da65eca0c03f8bfeea57a2cabadd6dd4"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/hasown"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/iceberg-js@0.8.1",
+      "name": "iceberg-js",
+      "version": "0.8.1",
+      "purl": "pkg:npm/iceberg-js@0.8.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d5d8554195e17078deefbf7c21533ec68a3fd597557f338c21cf3fae05528a344adfc103a8e2681ae95af4dffc648e510fc413c4d42d2bf1a8ce9afea94a9144"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/iceberg-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/inherits@2.0.4",
+      "name": "inherits",
+      "version": "2.0.4",
+      "purl": "pkg:npm/inherits@2.0.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "93fbc6697e3f6256b75b3c8c0af4d039761e207bea38ab67a8176ecd31e9ce9419cc0b2428c859d8af849c189233dcc64a820578ca572b16b8758799210a9ec1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/inherits"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/inversify@6.1.4",
+      "name": "inversify",
+      "version": "6.1.4",
+      "purl": "pkg:npm/inversify@6.1.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3dbc6b647fe04dad5fa4f1041808c94332bcb4a308a7981183a105349942b7351cc9cb8d76686fdee9393fc22d9bf4488e01c93b5ea84112e8f481f340de756c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/inversify"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-arguments@1.2.0",
+      "name": "is-arguments",
+      "version": "1.2.0",
+      "purl": "pkg:npm/is-arguments@1.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "edb55b8b486e8ffc2b2003b36fc5356acce0f64762dca37f0b2535f424c8eed028658119a0bf720835e96d737eb8fb2e5a73f4d9ccae8358257aaabe4d4f9808"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/is-arguments"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-buffer@1.1.6",
+      "name": "is-buffer",
+      "version": "1.1.6",
+      "purl": "pkg:npm/is-buffer@1.1.6",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "35c7402f0a579139b966fbdb93ba303944af56f04a0e028fe7f7b07d71339e64057ece194666a739e2814e34558e46b7405a0de9727ef45dd44aa7c7a93694e7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/md5/node_modules/is-buffer"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-callable@1.2.7",
+      "name": "is-callable",
+      "version": "1.2.7",
+      "purl": "pkg:npm/is-callable@1.2.7",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d410b40551614bfa74aadc3a7a7a7c7bef0e0f452b2b4a052f3b528cdce170a037583b89c7100f5f33ee3ed2a48c463d514a045a55fff1f80a7aed92f22f494c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/is-callable"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-generator-function@1.1.2",
+      "name": "is-generator-function",
+      "version": "1.1.2",
+      "purl": "pkg:npm/is-generator-function@1.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ba9aadd5290690e0d6f6db06346e66b574d7b440a2cf0b52da4035eb533e8093dcd7175bfc0c7adbd69fe98ad3c1c39e4076dec2b3cd944e43c7b933bd74e2cc"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/is-generator-function"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-nan@1.3.2",
+      "name": "is-nan",
+      "version": "1.3.2",
+      "purl": "pkg:npm/is-nan@1.3.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "13ecc12a9436b7a304a3556ca2762696e93d3711ab6f3a5e78b0b6c48562b8ed848d4db1b17b013f04ebdd892ff65d3c51811511d59e459368b9a66a17a44dd3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/is-nan"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-regex@1.2.1",
+      "name": "is-regex",
+      "version": "1.2.1",
+      "purl": "pkg:npm/is-regex@1.2.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "32362c2873b93bb982b26446c5670b5a1785a8df4327fd939a782f8ca5e285ee9e7d588fa9cdbbe3e171ff87d88ffaf4dfe112bc17535cad15ead037ae07b3d6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/is-regex"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-typed-array@1.1.15",
+      "name": "is-typed-array",
+      "version": "1.1.15",
+      "purl": "pkg:npm/is-typed-array@1.1.15",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a7711cb227178e2b7b49ab245c7b35840f75431813c38e85bfa10528a192e434452c3f322a7a218c5de1c688eef786ff39c319a10ba4ce93e9044f6e2d52b381"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/is-typed-array"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/javascript-obfuscator@5.2.1",
+      "name": "javascript-obfuscator",
+      "version": "5.2.1",
+      "purl": "pkg:npm/javascript-obfuscator@5.2.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4077df0d3d401ad4876e98a3960d847ef06d39cdced6c6e6a911933339dd91491f68018db1f3e1a06d9e2674b59d2166b56bc36c4739142510ecca418902a378"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/javascript-obfuscator"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/jiti@2.7.0",
+      "name": "jiti",
+      "version": "2.7.0",
+      "purl": "pkg:npm/jiti@2.7.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "002ffb2687c9bd91abae779635a12725e38b531f89946b7bb4d6b4c198913d3e0c635c267ca8eddbee8eda9daecf6fac92597c39966624c36a7a47bb90a6cd81"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/jiti"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/js-string-escape@1.0.1",
+      "name": "js-string-escape",
+      "version": "1.0.1",
+      "purl": "pkg:npm/js-string-escape@1.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4a6c38c5c7c84392d58c03ae242bcdff322877303f0414ac96eba84b290ffa552f49c222e14e9124b7f01deb797311670acc148c8495f280176aa6890d8ddc86"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/js-string-escape"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/json-schema-traverse@1.0.0",
+      "name": "json-schema-traverse",
+      "version": "1.0.0",
+      "purl": "pkg:npm/json-schema-traverse@1.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "34cf3f3fd9f75e35e12199f594b86415a0024ce5114178d6855e0103f4673aff31be0aadaa9017f483b89914314b1d51968e2dab37aa6f4b0e96bb9a3b2dddba"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/json-schema-traverse"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/json-schema-typed@8.0.2",
+      "name": "json-schema-typed",
+      "version": "8.0.2",
+      "purl": "pkg:npm/json-schema-typed@8.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7d08685dd72f737576f31ec2ec132ce0fe7e90d96051445eda39944f54fffe8051303aeacb540f7a52629b0646a3b1e0f553d5dc4415e419eae216c5cb6bdeb4"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/json-schema-typed"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/levn@0.3.0",
+      "name": "levn",
+      "version": "0.3.0",
+      "purl": "pkg:npm/levn@0.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d0e3b8cb688e1e2c765baba32026ca21a1105ef1501ee7bae6f506de96f9114a26ccf23dd33f61b00d55b0efdd6c82290b9dc9f20c4cf50e0e868d23ac233fc8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/levn"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libphonenumber-js@1.13.15",
+      "name": "libphonenumber-js",
+      "version": "1.13.15",
+      "purl": "pkg:npm/libphonenumber-js@1.13.15",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "00776111078314427818a0c043d030c42872fafda45082d40774c6411a645cc91678f8d74d4fd6404cd6550a08c7f1b3f1f13bdd6af9484b990b2daf93c8eb31"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/libphonenumber-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss@1.33.0",
+      "name": "lightningcss",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5a4503ae88ee26cd3192019fdae756c5adf21814713edc54901efd8ba68264b46073b3ccf1f65ef53a2c7cf0dcbc4a5065bb850129c762644b04b51b98b38820"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-android-arm64@1.33.0",
+      "name": "lightningcss-android-arm64",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-android-arm64@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "804a514da94a768b29e016fca96b5cda23a013949e2079694b5ba9f5b16adb003262197551d4ce6d88877bdf3310cf5242f4a8a906752100f424da60dcc979a6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss-android-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-darwin-arm64@1.33.0",
+      "name": "lightningcss-darwin-arm64",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-darwin-arm64@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "49c89acfc79e9cd4ca9fd6f7b7bfb1af48a94e9f58c4a418e27a704379ab46e2f404054704bc99c687e168a04056dce6b5167fcd3ca8d3fb68e01d6e586fc38e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss-darwin-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-darwin-x64@1.33.0",
+      "name": "lightningcss-darwin-x64",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-darwin-x64@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "67950f031ceb8e558d3721b2ea2eb9709cf3be02790f74fac0cbecfa05a963d77ba9184036bc6a029e8b871220661584c35f117c94c6711c63b8b201afe9bc5d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss-darwin-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-freebsd-x64@1.33.0",
+      "name": "lightningcss-freebsd-x64",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-freebsd-x64@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "41033f4e2fe141a8c9c0263e4625ae099f6c76d23f5d093b9c32b9bc2f2491dc22c5ecce94382f0f1efe453f908cae857054f8329b2ea019c7228fcedd2b5146"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss-freebsd-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-linux-arm-gnueabihf@1.33.0",
+      "name": "lightningcss-linux-arm-gnueabihf",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-linux-arm-gnueabihf@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "37b15505eea24b6e0c94ce91ff84414f11a14217991aceed890f54df652d17be4dccfe50ef158f46a2c108ac65450464deb6358c220f2f3c7b5b33a1b942112d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss-linux-arm-gnueabihf"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-linux-arm64-gnu@1.33.0",
+      "name": "lightningcss-linux-arm64-gnu",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-linux-arm64-gnu@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8f6bff8ad9b2e0794dc6573abe829762006a362d0d8362d2860e33ec6b9fa4482cd393fedacb815728bd23a607ab9ba8545c7d1138a7dde08484b5725c64272a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss-linux-arm64-gnu"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-linux-arm64-musl@1.33.0",
+      "name": "lightningcss-linux-arm64-musl",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-linux-arm64-musl@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ca23b944e32e6108176c2eb4ca3654e4261215918a5cbd071404d7b7d987267d7ecd6e79a02b4c23d35f7158582cc1432fb815ee804fa27fc498c3068363afb5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss-linux-arm64-musl"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-linux-x64-gnu@1.33.0",
+      "name": "lightningcss-linux-x64-gnu",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-linux-x64-gnu@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6abf89bbb2e670dd09a381692f88691726f0346f7fdc0fc1af9296da7da3c8e0e0dcc1195da0d800375e9a8352f810cd7cc80abf29492e3e12e6dc9101cb6e02"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss-linux-x64-gnu"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-linux-x64-musl@1.33.0",
+      "name": "lightningcss-linux-x64-musl",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-linux-x64-musl@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4588986e4a24c34b6b7caaaacdf179e658229f010fac3dce2437d3b89cc5b3530aea21670de9dacf57ea2cbb57e084c6dce92d2505ce7936b0d5ac2b0409593f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss-linux-x64-musl"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-win32-arm64-msvc@1.33.0",
+      "name": "lightningcss-win32-arm64-msvc",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-win32-arm64-msvc@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d4af8c3df2d2155a69873a5d6df92195693ac01ad339b0734b64fa75bd743cd399811f46a15b005b3c0dcae8546186d3a76de3fb846b9dc7ee8d9e2e0335efc0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss-win32-arm64-msvc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lightningcss-win32-x64-msvc@1.33.0",
+      "name": "lightningcss-win32-x64-msvc",
+      "version": "1.33.0",
+      "purl": "pkg:npm/lightningcss-win32-x64-msvc@1.33.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3a5108083c7f5e5d05a92a786ebcbccc59c2bc6a628371a5e200aabaf6301eea892840b5fa7f4d8039e216fa871a632fd5992a0c9ac3a8a292ca44c35fe7a1b8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lightningcss-win32-x64-msvc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lucide-react@1.66.0",
+      "name": "lucide-react",
+      "version": "1.66.0",
+      "purl": "pkg:npm/lucide-react@1.66.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f338db8bf52cf844d7a9f07099717f147ad6188a8e744eb34f5c9475124b415a29b68992901d3374559520cebaeedf4af1d8d60da5dd90192a8b6a954ee0cd8b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/lucide-react"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/magic-string@1.4.5",
+      "name": "magic-string",
+      "version": "1.4.5",
+      "purl": "pkg:npm/magic-string@1.4.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a0b2c2dbe62f4147c06bebf1a2e7c4ff273589c6fceccf625c846a02847fd84844ffc71bdd217ff868b4736072d41fb9573d9edaf42d52f1e2bb5fbadd99e1fb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/magic-string"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/math-intrinsics@1.1.0",
+      "name": "math-intrinsics",
+      "version": "1.1.0",
+      "purl": "pkg:npm/math-intrinsics@1.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "fc85ed6f0124e474cfc84c32297ea11a4617c4cf676e3eb807e8a55499c2fd1e81d291f91b85776f4a556cbec3063e2d921040a696d05257fa17a5e5f4b1eed6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/math-intrinsics"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/md5@2.3.0",
+      "name": "md5",
+      "version": "2.3.0",
+      "purl": "pkg:npm/md5@2.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4f51884d898568ab8ef75bf1ca840c1444ecb7e3bbd5550f114df37b918dcc39b439674ff2fd7389368010f52bff790bb18dd27ed833db8d80d527ad4220cbee"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/md5"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/mimic-function@5.0.1",
+      "name": "mimic-function",
+      "version": "5.0.1",
+      "purl": "pkg:npm/mimic-function@5.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "54fefd5d43f15760a28183f78d6c005054a4bb668aa811fbb9301aa4558206abadb1b983a3de8a639a3cba1e94fbf612227e4ec499d7a7bddb795929a8c20684"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/mimic-function"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/minimatch@3.1.5",
+      "name": "minimatch",
+      "version": "3.1.5",
+      "purl": "pkg:npm/minimatch@3.1.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5608d652c9e74fa9fe35493a799abbef37857695b62d60f33facc51ab09b1d789836e9790f3aa4d871d0e6e147d83356e576e9f3e8d5cda78db7de2cb04125e3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/minimatch"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/mkdirp@3.0.1",
+      "name": "mkdirp",
+      "version": "3.0.1",
+      "purl": "pkg:npm/mkdirp@3.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f8db325140190e6a3a6151f32ffb2dc52bb7b7d612d62963962cb70520eb5c9fdd927d4a61d9ad64e0c61a32dc73d5cb8155691f82ac84707c5e66603216815e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/mkdirp"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/multimatch@5.0.0",
+      "name": "multimatch",
+      "version": "5.0.0",
+      "purl": "pkg:npm/multimatch@5.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ca930aba0954ad9503f7d4e4d9b510fb13508f8de53c47c0797da8f5c4ed780992857cb65470c9a6ec2ed68d31aa8282b7d8cb540bf0c8529d2d33d72807c9c8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/multimatch"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/nanoid@3.3.20",
+      "name": "nanoid",
+      "version": "3.3.20",
+      "purl": "pkg:npm/nanoid@3.3.20",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b8a760d86dc63422909fd6f260ea716c6aab4f67c63b9291b7927ff1bde9a24f2b4faab119617a871332262118b407fe155c98b83f6145a0ea5f9b8f15827865"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/nanoid"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/object-is@1.1.6",
+      "name": "object-is",
+      "version": "1.1.6",
+      "purl": "pkg:npm/object-is@1.1.6",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "17c719f8a7c69521a2d3d9494fbfcd77a28967dca0b6f602d3f51860b23d9e640a2cc9f276907dcaf6eff4ad6e4a412eec553dbd83e65702e0df6f2d5fea2ddd"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/object-is"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/object-keys@1.1.1",
+      "name": "object-keys",
+      "version": "1.1.1",
+      "purl": "pkg:npm/object-keys@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "36e00449439432b9485ce7c72b30fa6e93eeded62ddf1be335d44843e15e4f494d6f82bc591ef409a0f186e360b92d971be1a39323303b3b0de5992d2267e12c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/object-keys"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/object.assign@4.1.7",
+      "name": "object.assign",
+      "version": "4.1.7",
+      "purl": "pkg:npm/object.assign@4.1.7",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9cadbc58ea3e4088c190376e4c8344e09905fd42492b27f6109c6f24a7db943a7283443ea643873532f4430cba34fe85844fc49f357bdc1c71a9c25a5d8f5a9f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/object.assign"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/optionator@0.8.3",
+      "name": "optionator",
+      "version": "0.8.3",
+      "purl": "pkg:npm/optionator@0.8.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f885bda4009d9375d69a64d71bc9b7ba919426cb795d11b3c4c4635f302e2755e720536f7e18e322e6240efcac9cf43bab3a95ccbb7bf010abba7b6a4615906c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/optionator"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/picocolors@1.1.1",
+      "name": "picocolors",
+      "version": "1.1.1",
+      "purl": "pkg:npm/picocolors@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c5c787dac9e1b5be4cf658aa0ec984c39ea57b7efa993664117fe311bfd1c4d1727a036e97b78db250973fd1438ff2dcbb45fc284c8c71e3f69eda5a1eb0c454"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/picocolors"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/picomatch@4.0.7",
+      "name": "picomatch",
+      "version": "4.0.7",
+      "purl": "pkg:npm/picomatch@4.0.7",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a9c26ef3c436216a89b030f9dbd24a31dc069bf76f2275b81ef427470887f49b62849bf318eb1c0ed1c4df1d6904a794393cac43c91598b9c9da426eef285c18"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/picomatch"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/possible-typed-array-names@1.1.0",
+      "name": "possible-typed-array-names",
+      "version": "1.1.0",
+      "purl": "pkg:npm/possible-typed-array-names@1.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ffee55153721243a158f76e1a2a8ba51eca6703d340c0c1bd672706a6ccfbc712ccc9e05a45e9234d6d46ce4bcc88e7aa87cdd57c78ad2a11f3928a87644ddc6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/possible-typed-array-names"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss@8.5.32",
+      "name": "postcss",
+      "version": "8.5.32",
+      "purl": "pkg:npm/postcss@8.5.32",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2c994a08201414a3ae6718a951d630d4dcc821312c3dc832386f4b92f449bee2a3fdb4736ee458d00457bcbd29586a6c66f9fc8e4bbe2cc7a9d9e534b1e1e9f2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/postcss"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/prelude-ls@1.1.2",
+      "name": "prelude-ls",
+      "version": "1.1.2",
+      "purl": "pkg:npm/prelude-ls@1.1.2",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "112176dd5e12286ea55521998183696ec89a02475a6fa6603b17b9da9efe2a27775b7bb76f147855f77fa36d5d98dee34add08c20678bf9314776e8512d5c4f7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/prelude-ls"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/process@0.11.10",
+      "name": "process",
+      "version": "0.11.10",
+      "purl": "pkg:npm/process@0.11.10",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "71d19e7ff76b585a32743d49b0ccee15ff35d349d997e193fb269c7366c471e7797fd463938cfe5ad1544c1bbd3e13a2f63fe37e604fbb498c118e3021d005f0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/process"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/qrcode-generator@2.0.4",
+      "name": "qrcode-generator",
+      "version": "2.0.4",
+      "purl": "pkg:npm/qrcode-generator@2.0.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9994a23fa4676c7978c4bd80a791df9232e79b17ca70f5a959efdcfb95f10ae7ad11e9ea98d15fd451ff7ed5cf0ad146e7f4c3a1b8ec8f3eac48d2f44abf19f6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/qrcode-generator"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react@19.3.1",
+      "name": "react",
+      "version": "19.3.1",
+      "purl": "pkg:npm/react@19.3.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "40d85676dee7ae05565901b9f10b86b004778efdc76dee266f8bf3ef0d9cb271dabdc89926075ad423cd6a5745e9e571bfdd2e7778d45e92a51cbebd80edfccb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/react"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-aria@3.54.0",
+      "name": "react-aria",
+      "version": "3.54.0",
+      "purl": "pkg:npm/react-aria@3.54.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8bced418d25b9ada36673d993715aa9d4d5a8ee477dcae058b1c5a60697f05b925b81965963d31461cf84ba174f8de7ce3a3536ce36ab85d0ecad21a05e19024"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/react-aria"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-aria-components@1.23.0",
+      "name": "react-aria-components",
+      "version": "1.23.0",
+      "purl": "pkg:npm/react-aria-components@1.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "97f188d2965a96f41dd9ce82c224c753425e4e0fb72d600e5268fbe9c53e02cb97d2cbb5002b6cf4df090e130da0af498a0a394a12b6a6b69dc4dc284e74d656"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/react-aria-components"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-dom@19.3.1",
+      "name": "react-dom",
+      "version": "19.3.1",
+      "purl": "pkg:npm/react-dom@19.3.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6346c0473e77961102d4d302012b34fe3f9f681ff3aaddd1f21a6f8357bcfbad59549e142f451d0b87016d77d931c22e86b7e07882d32def9978109abd03ed29"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/react-dom"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-router@8.5.1",
+      "name": "react-router",
+      "version": "8.5.1",
+      "purl": "pkg:npm/react-router@8.5.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e6ed5e438e908ee5e335f1272f0ceb9e8bb5066e5daae3b7c635589243180ae76d922703d80407b71f9fbd7ccf013b4f271f135ba0d1d71d530d1aac7c7c9907"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/react-router"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-stately@3.52.0",
+      "name": "react-stately",
+      "version": "3.52.0",
+      "purl": "pkg:npm/react-stately@3.52.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "42e6e2df55c1fb4f1395fa476371fd53b49219339c0a2c6f5dc9b616c32127365d620243915a0400e18fad5aa0a7e3d7dce864da1dd659a4f2497ec7ca18d6e5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/react-stately"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/reflect-metadata@0.2.2",
+      "name": "reflect-metadata",
+      "version": "0.2.2",
+      "purl": "pkg:npm/reflect-metadata@0.2.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "bab07081faef54ffde0325f1e2196e262bc12b3b846d242cf6b2960ab0a46d2c4dbfc9b13dc51929eba8177532e26265dcbc29ae9eb2cb9ff7f555a2819e0ae9"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/reflect-metadata"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/require-from-string@2.0.2",
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "purl": "pkg:npm/require-from-string@2.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5dfd2759ee91b1ece214cbbe029f5b8a251b9a996ae92f7fa7eef0ed85cffc904786b5030d48706bebc0372b9bbaa7d9593bde53ffc36151ac0c6ed128bfef13"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/require-from-string"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/rolldown@1.2.16",
+      "name": "rolldown",
+      "version": "1.2.16",
+      "purl": "pkg:npm/rolldown@1.2.16",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6d6be532914a8937c329f9caec50b630f80f79609ffcaa70b2ae3d029756f8541a0596fa3ba759e0c00f6cf523a7b85842bc3f4686ea0b39fae0146b41e7061f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/rolldown"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/safe-regex-test@1.1.0",
+      "name": "safe-regex-test",
+      "version": "1.1.0",
+      "purl": "pkg:npm/safe-regex-test@1.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c7ff82cf862b8a643141c7097f998a11b21ad4dcde091348e44725fde92695869a9a974d2cf6a557221c09934d1f732f9aa06e815e53318657bf4963b255256b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/safe-regex-test"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/scheduler@0.28.0",
+      "name": "scheduler",
+      "version": "0.28.0",
+      "purl": "pkg:npm/scheduler@0.28.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8eea2b7c2988908c3cb53fa9e415d29ba3c98d017fc9c11898acb3511088b7f45a64884bf8fba56d0f58bb6cf51dd3890dda834e5c40d7ec4a0661d726c73303"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/scheduler"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/semver@7.8.6",
+      "name": "semver",
+      "version": "7.8.6",
+      "purl": "pkg:npm/semver@7.8.6",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f65a52494e0c972de6aedaeec0bb3578b2bafa0cdbcea78117044d8c88c4fbd2ee0e959d61cb6b4254377a3d489608bb8249e9b134673e82cff03a421ea1c827"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/semver"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/set-function-length@1.2.2",
+      "name": "set-function-length",
+      "version": "1.2.2",
+      "purl": "pkg:npm/set-function-length@1.2.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a6045ce21278fec363582492f409a74b8d31ddb34c0d39271e02f951a3014ccc899d4f741205a1d51cfe302f5e16ee01b8dfd4c198ca42e63fd6fdeb33b1cc7e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/set-function-length"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/source-map@0.6.1",
+      "name": "source-map",
+      "version": "0.6.1",
+      "purl": "pkg:npm/source-map@0.6.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "52381aa6e99695b3219018334fb624739617513e3a17488abbc4865ead1b7303f9773fe1d0f963e9e9c9aa3cf565bab697959aa989eb55bc16396332177178ee"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/source-map"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/source-map-js@1.2.2",
+      "name": "source-map-js",
+      "version": "1.2.2",
+      "purl": "pkg:npm/source-map-js@1.2.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2868fff18e37c77e5a6550edb7e27898ad61a0b18750b3187d290e0c93508cd0c2de85b53ea3e8c4cc28d292d4b1633f5041b338dfcdc5e1f2c047cd5cd3f757"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/source-map-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/source-map-support@0.5.21",
+      "name": "source-map-support",
+      "version": "0.5.21",
+      "purl": "pkg:npm/source-map-support@0.5.21",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b811d4dcbddccec232617297f3c7ddac6a2fc5d482a13183459e92617b524712d95331e0e4fffae87b7aba85251eef4466877e8a75e12a8dea420c17513ff2d7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/source-map-support"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/string-template@1.0.0",
+      "name": "string-template",
+      "version": "1.0.0",
+      "purl": "pkg:npm/string-template@1.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "48ba91dc60545eea0f3f932662d0fba26a6f5e21bced08d3ea5cceb33c978d333ce94bbb02deef367b76c60c932eae68f53e08c53605c86c5c50baa9b26b1f76"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/string-template"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/stringz@2.1.0",
+      "name": "stringz",
+      "version": "2.1.0",
+      "purl": "pkg:npm/stringz@2.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2a5cb02d3f8c67ebf42117a97ccc51b674af0c231cde7475aaa0acde6fea21b48e5a4359613f171d0037d6b4b74e72a9d1ce718d9bb7338198ff66912928bfe8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/stringz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/stubborn-fs@2.0.0",
+      "name": "stubborn-fs",
+      "version": "2.0.0",
+      "purl": "pkg:npm/stubborn-fs@2.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "63402f4b00f0f32fa79523455cc9b683a2f9d6b046740413db42776123aac42e772e8ddb8d646daf604a71f62801fdf9d96629b19493511ac0d2daa17e0b9d3c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/stubborn-fs"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/stubborn-utils@1.0.2",
+      "name": "stubborn-utils",
+      "version": "1.0.2",
+      "purl": "pkg:npm/stubborn-utils@1.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cce87d8cf608fb1acd3b28ac49e960ca6e2da2529324241de460612b4fb4c49bdc60373094ea3117fae714a4362916649d7486f63580a7ae9fc0fe80c4df524e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/stubborn-utils"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/supports-color@7.2.0",
+      "name": "supports-color",
+      "version": "7.2.0",
+      "purl": "pkg:npm/supports-color@7.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "aa9080bd197db2db8e1ef78ab27ec79dc251befe74d6a21a70acd094effe2f0c5cf7ed2adb02f2bf80dfbedf34fc33e7da9a8e06c25d0e2a205c647df8ebf047"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/supports-color"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tagged-tag@1.0.0",
+      "name": "tagged-tag",
+      "version": "1.0.0",
+      "purl": "pkg:npm/tagged-tag@1.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c84158ad586877e85d372c7b8390679246f41bab22f0726eacea0e1200bc07f3b4b972c795a7b2ffae4a46fe9cb9604d84180728044e56973b43262a1398059e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/tagged-tag"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tailwind-merge@3.7.3",
+      "name": "tailwind-merge",
+      "version": "3.7.3",
+      "purl": "pkg:npm/tailwind-merge@3.7.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9aca359c919e8698bee81f2f8f2db52aa4814621f4eceda04e885269fed38db353611b53f021ea289fba2329031217c4f1ed54a4a5fb0b1e568cbdd023b8dbad"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/tailwind-merge"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tailwindcss@4.3.5",
+      "name": "tailwindcss",
+      "version": "4.3.5",
+      "purl": "pkg:npm/tailwindcss@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "15c424f41b9f7e610724fd86d17981d92a6553568b4c8ee3d3b2ae9e4f94ef8372f978963adcd7cfd6ae8c567f6af9edc357b670ebffdcf920cdf950ee05f6bd"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/tailwindcss"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tapable@2.3.5",
+      "name": "tapable",
+      "version": "2.3.5",
+      "purl": "pkg:npm/tapable@2.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "777bfc5e829c07a7f6133da9847608f32c24ce44a80299e6ae09c491df49592640696a5423dc566091697b5428af0fa25029cf1805d26730905f19ac3226fc20"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/tapable"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tinyglobby@0.2.17",
+      "name": "tinyglobby",
+      "version": "0.2.17",
+      "purl": "pkg:npm/tinyglobby@0.2.17",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c1747f758a5ca8a99f5a911d66388a24ec023459dd0f40cc9eb5bf7188d51adb449017d581c2c51e836b963e3b9a339589cf72c8dbbae5a96c805e0d4324dada"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/tinyglobby"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tslib@2.8.1",
+      "name": "tslib",
+      "version": "2.8.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "0BSD"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/tslib"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tslib@2.8.1",
+      "name": "tslib",
+      "version": "2.8.1",
+      "purl": "pkg:npm/tslib@2.8.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "0BSD"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a0916ef781d06fe29576e49440bef09e99aa9df98bb0e03f9c087a6fa107d30084a0ad3f98f79753a737c0a0d5f373243ae1cf447b525ca294f7d2016b34bfdb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/tslib"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/type-check@0.3.2",
+      "name": "type-check",
+      "version": "0.3.2",
+      "purl": "pkg:npm/type-check@0.3.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "64298e25dbce583058265cc0a05902f90d3e6d4c84392d65b60a75306534ddfa871be75b8bdb41154d9177d40a883645018ae13e1d8951feeb65122e1d12ad3a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/type-check"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/type-fest@5.10.0",
+      "name": "type-fest",
+      "version": "5.10.0",
+      "purl": "pkg:npm/type-fest@5.10.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "(MIT OR CC0-1.0)"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "36849da6afd6122020e6c8e6064995fe17f1bfa1c91f836a3cdaea8ed48ee42c119a9b037da7f86de8315b7e0a749ca41ff975c87b700564240917685cef263c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/type-fest"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/uint8array-extras@1.6.0",
+      "name": "uint8array-extras",
+      "version": "1.6.0",
+      "purl": "pkg:npm/uint8array-extras@1.6.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f2201ab154b8c14c7480f2e31fc5edcf63de0f34d28b2f1088b1aed834f75f9194f9e8051108699dbb647a16c0c23bc3731204466098732b2238316613751dd1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/uint8array-extras"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/use-sync-external-store@1.7.0",
+      "name": "use-sync-external-store",
+      "version": "1.7.0",
+      "purl": "pkg:npm/use-sync-external-store@1.7.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e8bf847a280731085d6883cd20550ac1f5894b058543c8096c9d832ceb39b0321e813c11f5f471be7337b9c8872a3219845cfe280bf67a6856311bc398c718f0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/use-sync-external-store"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/util@0.12.5",
+      "name": "util",
+      "version": "0.12.5",
+      "purl": "pkg:npm/util@0.12.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9197ff2ba84422b58723a5ea38552288c6beefdc04fc3f10f8d08d0167259328376f877693bb344067a936388005cf9a4773753c0c872fba7a51c2d8e8b9ab9c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/util"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/validator@13.15.35",
+      "name": "validator",
+      "version": "13.15.35",
+      "purl": "pkg:npm/validator@13.15.35",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4d0e6900685de70852b66a96bd81783a34113a59aff5230556ddfbaa808176a45f7eeba495661094236712cd99688043d646513678a4899392d5eaa091aaf48b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/validator"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/vite@8.3.5",
+      "name": "vite",
+      "version": "8.3.5",
+      "purl": "pkg:npm/vite@8.3.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cf56298e2789f60d1e6d3990a4b06ffe8abd13717d10894e7beecb6a15bc4ab1372d3886dee7414545d03a56173fd6fe202daada9847795c63f711a5c37e0e11"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/vite"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/when-exit@2.1.5",
+      "name": "when-exit",
+      "version": "2.1.5",
+      "purl": "pkg:npm/when-exit@2.1.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "54690a279eb8933b7a32cd5d6e03cfff2b88a100abb0502745ba6da42e70384b0368db1b081d9b9df9da03c8bfbd1b39b6351210eb48baf97dfccc95b2f4190a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/when-exit"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/which-typed-array@1.1.24",
+      "name": "which-typed-array",
+      "version": "1.1.24",
+      "purl": "pkg:npm/which-typed-array@1.1.24",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c24e0c7f8a51e6644fede62eb93042210f5dd2e77616fda344b4297e09d18db3b10051e68ca1556a5813a62b552b32494bc6a39d8415d83bb5499f23e9bfc451"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/which-typed-array"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/word-wrap@1.2.5",
+      "name": "word-wrap",
+      "version": "1.2.5",
+      "purl": "pkg:npm/word-wrap@1.2.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "04ddb607979a30c23d50cb63ac677983978260fa423c3532d052576d8b1a4f9cd8c6314e7244b9dd2403137a56915a16a475d56f706b61c10de13c1ae7907970"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "development"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/word-wrap"
+        }
+      ]
+    }
+  ]
+}

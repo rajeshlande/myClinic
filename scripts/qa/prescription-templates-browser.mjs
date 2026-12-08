@@ -110,7 +110,9 @@ for (const [name, engine] of Object.entries(engines).filter(([id]) => !requested
       );
       assert.equal(await page.locator('.rx-table tbody tr').count(), 9);
       if (axeSource) {
-        await page.addScriptTag({ content: axeSource });
+        // Runtime.evaluate, not addScriptTag — `script-src 'self'` refuses an inline
+        // <script>, which is what addScriptTag creates.
+        await page.evaluate(axeSource);
         const violations = await page.evaluate(async () =>
           (
             await window.axe.run('.rx-template-card', {

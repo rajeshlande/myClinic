@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { noteFault } from './global-errors.mjs';
 
 const PWAContext = createContext(null);
 
@@ -69,8 +70,12 @@ export function PWAProvider({ children, register = true }) {
       reg.addEventListener('updatefound', onUpdateFound);
       teardown.push(() => reg.removeEventListener('updatefound', onUpdateFound));
 
-      // Check for a new build when the app regains focus.
-      const check = () => reg.update().catch(() => {});
+      // Check for a new build when the app regains focus. A rejection here is the
+      // normal answer when the network is down — `reg.update()` cannot reach the
+      // server — so only an unexpected (online) failure is worth recording.
+      const check = () => reg.update().catch((e) => {
+        if (globalThis.navigator?.onLine !== false) noteFault(e, 'Checking for an app update');
+      });
       const onVisible = () => { if (document.visibilityState === 'visible') check(); };
       document.addEventListener('visibilitychange', onVisible);
       teardown.push(() => document.removeEventListener('visibilitychange', onVisible));

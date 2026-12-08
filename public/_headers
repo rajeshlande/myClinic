@@ -16,8 +16,18 @@
 /manifest.webmanifest
   Cache-Control: no-cache
 
+# Security headers. The CSP line is completed at build time from src/lib/csp.mjs —
+# one policy, two carriers, no second copy to drift. A host that reads this file
+# (Cloudflare Pages, Netlify) gets the whole policy including `frame-ancestors`,
+# which a meta tag is not allowed to carry. GitHub Pages ignores this file
+# entirely: there the meta tag in index.html is the only CSP, and framing
+# protection needs a header-aware host.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Content-Security-Policy: __CSP__

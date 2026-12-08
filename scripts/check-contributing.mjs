@@ -16,7 +16,11 @@
  */
 import { execFileSync } from 'node:child_process';
 import { shellOptions } from './lib/platform.mjs';
-import { readFileSync, existsSync, statSync } from 'node:fs';
+// No top-level `await` is allowed in this file (see the note in tests/), so the notices
+// generator is imported statically rather than dynamically inside the check.
+import { currentNotices, NOTICES_PATH } from './qa/notices.mjs';
+import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
 
 /* ------------------------------------------------------------------ vocabulary */
@@ -97,11 +101,32 @@ export const TEXT_EXTENSIONS = new Set([
 
 /* --------------------------------------------------------------------- scanning */
 
-/** Every file git tracks, minus the ones a scan should not read. */
-export function trackedFiles({ cwd = process.cwd() } = {}) {
-  const out = execFileSync('git', ['ls-files', '-z'], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+/**
+ * Every file git would commit: tracked, plus untracked-but-not-ignored.
+ *
+ * Untracked is included on purpose. `git ls-files` alone sees only committed work, so a
+ * credential sitting in a file that has not been `git add`ed yet — which is exactly the
+ * window a security review happens in — would scan as zero hits. Ignored paths stay out,
+ * so `node_modules/`, `dist/` and a local `.env` are still never read.
+ *
+ * Throws when the directory is not a git work tree, rather than returning nothing: an
+ * empty file list makes every scan below pass by scanning zero files, which is a green
+ * tick for having looked at nothing. A tarball export must `git init && git add -A` first.
+ */
+export function scannedFiles({ cwd = process.cwd() } = {}) {
+  let out;
+  try {
+    out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+      { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch {
+    throw new Error('not a git work tree — run `git init && git add -A` before the scan '
+      + '(scanning nothing must not read as scanning everything)');
+  }
   return out.split('\0').filter(Boolean);
 }
+
+/** @deprecated kept for importers of the old name; same behaviour as `scannedFiles`. */
+export const trackedFiles = scannedFiles;
 
 export function isScannable(file) {
   if (SECRET_SCAN_SKIP.some((skip) => file === skip || file.startsWith(skip))) return false;
@@ -148,6 +173,30 @@ export const DESTRUCTIVE_SQL = [
   { id: 'truncate', re: /\btruncate\b/i, label: 'TRUNCATE' },
   { id: 'drop-object', re: /\bdrop\s+(?:table|schema|database|type|column)\b/i, label: 'DROP of a table, schema, type or column' },
 ];
+
+
+/**
+ * SEC-14: a workflow may only run an action pinned to a commit SHA.
+ *
+ * A tag is mutable — `actions/checkout@v4` is whatever `v4` points at today — and
+ * `denoland/setup-deno@v2` is not even a tag: `v2` is a *branch* in that repository, so it
+ * was tracking whatever was pushed to a branch. A commit SHA cannot move under the build.
+ * The trailing `# vX` comment is required, because a bare SHA is unauditable.
+ */
+export function unpinnedActions(workflowText = '') {
+  const problems = [];
+  const lines = String(workflowText).split('\n');
+  lines.forEach((line, i) => {
+    const match = /^\s*(?:-\s*)?uses:\s*(\S+)/.exec(line);
+    if (!match) return;
+    const ref = match[1];
+    if (ref.startsWith('./') || ref.startsWith('docker://')) return;   // local action
+    const spec = ref.split('@')[1] ?? '';
+    if (!/^[0-9a-f]{40}$/.test(spec)) problems.push({ line: i + 1, ref, why: 'not a 40-character commit SHA' });
+    else if (!/#\s*v?\d/.test(line)) problems.push({ line: i + 1, ref, why: 'pinned but no `# vX` version comment' });
+  });
+  return problems;
+}
 
 /** Statements that would destroy data, and `update`s that touch every row unasked. */
 export function destructiveSqlProblems(text = '') {
@@ -201,7 +250,15 @@ export function unbalancedListeners(file, text) {
 export function unsafeHtml(file, text) {
   if (!/\.(jsx?|tsx?|mjs)$/.test(file)) return null;
   const pattern = /dangerouslySetInnerHTML|\.innerHTML\s*=|outerHTML\s*=|insertAdjacentHTML/;
-  return pattern.test(text) ? file : null;
+  // Comment-only lines are dropped before matching. A comment cannot execute, so
+  // `// we never use dangerouslySetInnerHTML` is documentation of the rule, not a
+  // violation of it — flagging the prose taught nothing and hid the real reason a
+  // file was failing. Code on the same physical line is still matched.
+  const code = text
+    .split('\n')
+    .filter((line) => !/^\s*(?:\/\/|\/?\*|<!--)/.test(line))
+    .join('\n');
+  return pattern.test(code) ? file : null;
 }
 
 /** Files that are deliberately not named after one component. */
@@ -357,14 +414,22 @@ export function runChecks({ cwd = process.cwd(), online = false, only = null } =
   const results = [];
   const add = (id, status, title, detail) => results.push({ id, status, title, detail });
 
-  const files = (() => {
-    try { return trackedFiles({ cwd }); } catch { return []; }
+  const inventory = (() => {
+    try { return { files: scannedFiles({ cwd }), error: null }; }
+    catch (err) { return { files: [], error: err.message }; }
   })();
+  const files = inventory.files;
 
   const at = (path) => readFile(`${cwd}/${path}`);
   const read = (file) => { try { return readFileSync(`${cwd}/${file}`, 'utf8'); } catch { return ''; } };
 
   /* --- §1 security ------------------------------------------------------- */
+
+  if (inventory.error) {
+    // No inventory means no scan. Fail loudly instead of letting every file-based check
+    // below report "0 files scanned, 0 hits" as a pass.
+    add('file-inventory', FAIL, 'the tree can be enumerated for scanning', inventory.error);
+  }
 
   if (want('secrets')) {
     const leaks = [];
@@ -375,7 +440,7 @@ export function runChecks({ cwd = process.cwd(), online = false, only = null } =
       } catch { /* deleted between ls-files and read */ }
     }
     add('secrets', leaks.length ? FAIL : PASS,
-      'no hardcoded credentials in tracked files',
+      'no hardcoded credentials in the tree (tracked and untracked)',
       leaks.length
         ? leaks.slice(0, 8).map((h) => `${h.file}:${h.line} ${h.label}`).join('; ') + (leaks.length > 8 ? ` (+${leaks.length - 8} more)` : '')
         : `${files.filter(isScannable).length} files scanned, 0 hits`);
@@ -405,6 +470,81 @@ export function runChecks({ cwd = process.cwd(), online = false, only = null } =
     add('service-role', serviceRole.length ? FAIL : PASS,
       'no service-role key in the client (the word, as a guard, is fine)',
       serviceRole.length ? serviceRole.join(', ') : 'guards only, no credential');
+  }
+
+  if (want('deps-report')) {
+    // SEC-15: the inventory said 59 packages while the tree held 219. It is generated now,
+    // so the only question a gate has to ask is whether the committed copy is the one this
+    // tree would produce.
+    const pkg = JSON.parse(at('package.json') || '{}');
+    const lock = JSON.parse(at('package-lock.json') || '{}');
+    const doc = read('docs/DEPENDENCIES.md');
+    const installed = Object.entries(lock.packages ?? {}).filter(([path]) => path && !lock.packages[path]?.link).length;
+    const direct = Object.keys(pkg.dependencies ?? {}).length + Object.keys(pkg.devDependencies ?? {}).length;
+    const claim = /Installed tree:\*\* (\d+) packages \((\d+) direct/.exec(doc);
+    const listed = (doc.match(/^\| `[^`]+` \| (?:runtime|dev) \|/gm) ?? []).length;
+    const problems = [];
+    if (!claim) problems.push('no "Installed tree" line');
+    else {
+      if (Number(claim[1]) !== installed) problems.push(`says ${claim[1]} packages, tree has ${installed}`);
+      if (Number(claim[2]) !== direct) problems.push(`says ${claim[2]} direct, package.json has ${direct}`);
+    }
+    if (listed !== direct) problems.push(`lists ${listed} direct dependencies, package.json has ${direct}`);
+    add('deps-report', problems.length ? FAIL : PASS,
+      'docs/DEPENDENCIES.md matches the locked tree',
+      problems.length ? `${problems.join('; ')} — run \`npm run deps:report\`` : `${installed} packages, ${direct} direct, listed in full`);
+
+    const sbomPath = `${cwd}/sbom.cdx.json`;
+    if (!existsSync(sbomPath)) {
+      add('sbom', WARN, 'an SBOM is committed beside package.json', 'missing — run `npm run sbom`');
+    } else {
+      const bom = JSON.parse(read('sbom.cdx.json'));
+      const components = Array.isArray(bom.components) ? bom.components.length : 0;
+      // The digest of the component list is what a reviewer compares; it is derived from the
+      // tree, so a stale SBOM is a wrong digest even when the count still matches.
+      const digest = createHash('sha256')
+        .update((bom.components ?? []).map((c) => `${c.name}@${c.version}`).join('\n'))
+        .digest('hex');
+      const claimed = (bom.metadata?.properties ?? []).find((p) => p.name === 'myclinic:treeDigest')?.value ?? '';
+      const ok = bom.bomFormat === 'CycloneDX' && components === installed && digest === claimed;
+      add('sbom', ok ? PASS : FAIL,
+        'the committed SBOM is the one this tree produces',
+        ok
+          ? `CycloneDX ${bom.specVersion}, ${components} components, digest matches`
+          : `CycloneDX ${bom.specVersion ?? '?'}, ${components} components vs ${installed} installed${digest === claimed ? '' : ', digest does not match its own list'} — run \`npm run sbom\``);
+    }
+  }
+
+  if (want('deps')) {
+    // SEC-17: the notices that travel with the built app. `public/` is copied into `dist/` by
+    // Vite, so this one check covers both "the file exists" and "the file is the one this
+    // lockfile produces" — the second is the part a human cannot keep true by hand.
+    try {
+      let drift = null;
+      const expected = currentNotices();
+      const onDisk = existsSync(`${cwd}/${NOTICES_PATH}`) ? read(`${NOTICES_PATH}`) : null;
+      if (onDisk === null) drift = `${NOTICES_PATH} is missing — run \`npm run notices\``;
+      else if (onDisk !== expected) drift = `${NOTICES_PATH} has drifted from package-lock.json — run \`npm run notices\``;
+      add('notices-shipped', drift ? FAIL : PASS,
+        'the shipped third-party notices match the lockfile',
+        drift ?? `${expected.split('\n').length} lines served from ${NOTICES_PATH}`);
+    } catch (e) {
+      // A tree that is not installed cannot generate texts. Say so rather than passing quietly.
+      add('notices-shipped', WARN, 'the shipped third-party notices match the lockfile',
+        `could not generate: ${String(e.message).split('\n')[0]}`);
+    }
+  }
+
+  if (want('workflows')) {
+    const dir = `${cwd}/.github/workflows`;
+    let workflows = [];
+    try { workflows = readdirSync(dir).filter((f) => f.endsWith('.yml') || f.endsWith('.yaml')); } catch { workflows = []; }
+    const problems = workflows.flatMap((file) => unpinnedActions(read(`.github/workflows/${file}`)).map((p) => ({ file, ...p })));
+    add('workflows', problems.length ? FAIL : PASS,
+      'every CI action is pinned to a commit SHA, with its version in a comment',
+      problems.length
+        ? problems.slice(0, 6).map((p) => `${p.file}:${p.line} ${p.ref} — ${p.why}`).join('; ')
+        : `${workflows.length} workflow${workflows.length === 1 ? '' : 's'} fully pinned`);
   }
 
   if (want('deps')) {
@@ -581,7 +721,9 @@ export function runChecks({ cwd = process.cwd(), online = false, only = null } =
         ? `${drift.join(' · ')} — SCHEMA_VERSION is ${schemaNum}`
         : `header, migration and setup guide all at ${schemaNum}`);
 
-    const missing = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md']
+    // SEC-12: the paperwork is a document, so a missing document is the finding.
+    const missing = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md',
+      'docs/DPDP.md', 'docs/DEPENDENCIES.md', 'sbom.cdx.json']
       .filter((f) => !existsSync(`${cwd}/${f}`));
     add('doc-set', missing.length ? FAIL : PASS,
       'the project documents are present', missing.length ? `missing: ${missing.join(', ')}` : 'all present');

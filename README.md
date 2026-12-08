@@ -301,7 +301,8 @@ build expects.
 | [`PUSH.md`](PUSH.md) | How this repository hands over releases as git bundles. |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the code is held together, the SOLID scorecard with measured evidence, and the refactor plan ordered lowest risk first. |
 | [`docs/PRODUCT-GAP-ANALYSIS.md`](docs/PRODUCT-GAP-ANALYSIS.md) | What is deliberately **not** built yet, and why. |
-| [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Dependencies and licences. |
+| [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Dependencies and licences, and the generated notices that ship with the app. |
+| [`docs/LICENSING.md`](docs/LICENSING.md) | The licence question — what MIT permits here, what it costs, and the options. |
 
 ## Versioning
 
@@ -336,3 +337,13 @@ for a security review and it audits with independently verified findings.
 ## License
 
 MIT — see [`LICENSE`](LICENSE).
+
+That is a real choice, not a formality: MIT lets a clinic self-host this and stop paying, and
+lets a competitor rebrand it. [`docs/LICENSING.md`](docs/LICENSING.md) lays out what it costs,
+the three alternatives, and a recommendation — with the reasoning that the moat here is the
+service, not the source.
+
+Third-party obligations are met by an artefact rather than a promise: `npm run notices` generates
+`public/THIRD-PARTY-NOTICES.txt`, Vite ships it in `dist/` (served at `/THIRD-PARTY-NOTICES.txt`
+and linked from the privacy page), and `npm run check:contributing` fails if it drifts from the
+lockfile.

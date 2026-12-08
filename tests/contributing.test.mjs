@@ -1,8 +1,12 @@
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import {
   ALLOWED_DEPENDENCIES, SECRET_SCAN_SKIP, findSecrets, envFileTracked, isScannable,
+  scannedFiles,
   destructiveSqlProblems,
   unbalancedListeners, unsafeHtml, namingProblems, parseFrontmatter, versionAgreement,
   languageBoundaryProblems, reservedUtilityProblems,
@@ -64,6 +68,50 @@ test('tests are scanned like any other file, so fixtures cannot hide a shape', (
   assert.deepEqual(findSecrets('tests/x.test.mjs', fake('AIza', 'SyA1234567890abcdefghijklmnopqrstuv')), [
     { file: 'tests/x.test.mjs', line: 1, id: 'google-api', label: 'Google API key' },
   ]);
+});
+
+test('the scan sees uncommitted work, and refuses to scan nothing at all', () => {
+  // The gate used `git ls-files`, which lists committed files only — so on a branch whose
+  // work is all uncommitted (the state a security review happens in) it scanned a fraction
+  // of the tree and reported a pass. It also returned [] outside a git tree, which made
+  // every file-based check below pass while reading zero files.
+  const dir = mkdtempSync(join(tmpdir(), 'contrib-scan-'));
+  try {
+    execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
+    writeFileSync(join(dir, '.gitignore'), 'dist/\n');
+    writeFileSync(join(dir, 'committed.js'), 'const a = 1;\n');
+    execFileSync('git', ['add', 'committed.js'], { cwd: dir, stdio: 'ignore' });
+    writeFileSync(join(dir, 'untracked.js'), 'const b = 2;\n');
+    mkdirSync(join(dir, 'dist'));
+    writeFileSync(join(dir, 'dist', 'bundle.js'), 'const c = 3;\n');
+
+    const files = scannedFiles({ cwd: dir });
+    assert.ok(files.includes('committed.js'), 'tracked files are scanned');
+    assert.ok(files.includes('untracked.js'), 'a file that is not `git add`ed yet is scanned too');
+    assert.ok(!files.some((f) => f.startsWith('dist/')), 'ignored build output stays out');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const bare = mkdtempSync(join(tmpdir(), 'contrib-nogit-'));
+  try {
+    writeFileSync(join(bare, 'a.js'), 'const a = 1;\n');
+    assert.throws(() => scannedFiles({ cwd: bare }), /not a git work tree/,
+      'an unenumerable tree must fail the gate, not pass it by scanning nothing');
+  } finally {
+    rmSync(bare, { recursive: true, force: true });
+  }
+});
+
+test('prose about raw HTML is not raw HTML', () => {
+  // src/lib/csp.mjs documents "no dangerouslySetInnerHTML" in a header comment; the scan
+  // used to fail on the documentation rather than on the code.
+  assert.equal(unsafeHtml('src/lib/csp.mjs', ' * no eval, no dangerouslySetInnerHTML\n'), null);
+  assert.equal(unsafeHtml('src/a.js', '// never set .innerHTML = here\n'), null);
+  assert.equal(unsafeHtml('src/a.js', 'el.innerHTML = html;\n'), 'src/a.js');
+  assert.equal(unsafeHtml('src/a.jsx', 'return <div dangerouslySetInnerHTML={{ __html: x }} />;\n'), 'src/a.jsx');
+  assert.equal(unsafeHtml('src/a.js', 'el.innerHTML = html; // justified\n'), 'src/a.js',
+    'code with a trailing comment is still code');
 });
 
 test('a tracked .env is a failure; .env.example is not', () => {

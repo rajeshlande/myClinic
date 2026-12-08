@@ -19,7 +19,7 @@ export default function ResetPassword() {
     if (pw.length < 8) { setLocal('Use at least 8 characters.'); return; }
     if (pw !== confirm) { setLocal('Both passwords must match.'); return; }
     setBusy(true);
-    try { await updatePassword(pw); setDone(true); setTimeout(() => navigate('/app/dashboard'), 1400); } catch { /* surfaced */ } finally { setBusy(false); }
+    try { await updatePassword(pw); setDone(true); setTimeout(() => navigate('/app/dashboard'), 1400); } catch { /* surfaced by the auth context, which this form renders */ } finally { setBusy(false); }
   }
 
   return (

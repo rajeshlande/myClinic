@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import {
   CalendarDays, ClipboardList, CreditCard, LayoutDashboard, Menu, MoonStar,
   Plus, Search, Settings as SettingsIcon, Sparkles, Stethoscope, Sun, Users,
-  ArrowRightLeft, BarChart3, X, BellRing, LogOut, ShieldCheck, CircleUser, Ticket, Sunset,
+  ArrowRightLeft, BarChart3, X, BellRing, LogOut, ShieldCheck, CircleUser, Ticket, Sunset, Lock as LockIcon,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useAuth } from '../lib/auth-context.jsx';
@@ -11,6 +11,13 @@ import { readTheme, saveTheme } from '../lib/theme.js';
 import { appointmentMatchesQuery, formatMoney, patientSearch, relativeDay, today } from '../lib/logic.mjs';
 import { can } from '../lib/permissions.js';
 import { SyncBadge, SyncCenter } from './SyncCenter.jsx';
+import LockScreen from './LockScreen.jsx';
+import MfaGate from './MfaGate.jsx';
+import { mfaState } from '../lib/mfa-policy.mjs';
+import { useSignOutFlow } from './SignOutDialog.jsx';
+import { readLastActivity, shouldStartLocked, startIdleWatch } from '../lib/idle-lock.mjs';
+import { sealOfflineWork, unsealOfflineWork } from '../lib/offline.js';
+import { noteFault } from '../lib/global-errors.mjs';
 import { LicenseBanner } from './LicenseBanner.jsx';
 import { licenseHeadline, licenseTone } from '../lib/license.mjs';
 import { planSidebarLabel } from '../lib/plans.mjs';
@@ -70,8 +77,9 @@ function pageTitle(pathname) {
 export default function AppLayout() {
   const store = useStore();
   const toast = useToast();
-  const { user, signOut, configured } = useAuth();
+  const { user, configured } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
+  const signOutFlow = useSignOutFlow({ onDone: () => { setSigningOut(false); navigate('/'); }, clinic: store.clinic?.name });
   const navigate = useNavigate();
   const location = useLocation();
   const [theme, setTheme] = useState(readTheme());
@@ -84,6 +92,19 @@ export default function AppLayout() {
 
   const role = store.role ?? 'owner';
   const [syncOpen, setSyncOpen] = useState(false);
+  // '' when unlocked; otherwise why it locked ('idle' | 'hidden' | 'manual'). Kept in
+  // the layout because the lock has to cover the shell, the toasts and the sync pill —
+  // every one of them can carry a patient's name.
+  // A window that reopens from a persisted session is not a person who is present:
+  // if the last activity on this device is older than the clock, start locked.
+  const [locked, setLocked] = useState(() => (shouldStartLocked({
+    storedActivityAt: readLastActivity(),
+    now: Date.now(),
+  }) ? { reason: 'idle' } : null));
+  // A seat holding a verified factor must present it before any record is readable
+  // (SEC-07). In a demo workspace there are no factors, so this is always false.
+  const authState = useAuth();
+  const mfaRequired = mfaState({ ...authState.mfa, role }).needsStepUp;
   const counts = useMemo(() => {
     const t = today();
     return {
@@ -103,6 +124,46 @@ export default function AppLayout() {
 
   useEffect(() => { setMenuOpen(false); }, [location.pathname]);
 
+  /**
+   * The idle lock (SEC-06). Stopped while locked and restarted on unlock, which is what
+   * gives the new session a fresh clock without a `touch()` call in two places.
+   */
+  useEffect(() => {
+    if (locked) return undefined;
+    // The two clocks come from idle-lock.mjs. `VITE_IDLE_LOCK_MS` exists so a QA run can
+    // watch a ten-minute decision in ten seconds; unset, the constants apply.
+    const asked = Number(import.meta.env.VITE_IDLE_LOCK_MS);
+    const watch = startIdleWatch({
+      onLock: (reason, clocks) => setLocked({ reason, ...clocks }),
+      // A shortened clock needs a shorter tick too, or the test waits for the 5 s read.
+      ...(Number.isFinite(asked) && asked >= 1000 ? { afterMs: asked, hiddenAfterMs: asked, tickMs: 500 } : {}),
+    });
+    return () => watch.stop();
+  }, [locked]);
+
+  /**
+   * The queue goes into ciphertext the moment the machine is unattended (SEC-05b).
+   *
+   * The lock is the only moment when waiting is free: a save cannot be encrypted synchronously
+   * (WebCrypto is async, and the save path is synchronous on purpose so a crash cannot lose a
+   * change), but a lock screen is already asking a person to wait. Everything from here until
+   * the password is accepted is ciphertext on disk — which is exactly the window a stolen
+   * laptop is stolen in.
+   */
+  useEffect(() => {
+    if (!locked || !store.userId) return;
+    sealOfflineWork(store.userId).catch((e) => noteFault(e, 'Sealing unsynced work while the device is locked'));
+  }, [locked, store.userId]);
+
+  /** Record the unlock only after the queue is readable again — never the other way round. */
+  const handleUnlocked = useCallback(async () => {
+    if (store.userId) {
+      try { await unsealOfflineWork(store.userId); }
+      catch (e) { noteFault(e, 'Unsealing unsynced work after unlock'); }
+    }
+    setLocked(null);
+  }, [store.userId]);
+
   const toggleTheme = () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     saveTheme(next);
@@ -111,17 +172,15 @@ export default function AppLayout() {
 
   const brand = store.clinic?.name ?? 'myClinic';
 
-  async function handleSignOut() {
+  /**
+   * Sign-out is one flow with two doors (here and Settings → My account). When the device
+   * still holds unsynced work the auth context refuses and says how much; that refusal
+   * opens the dialog that asks, rather than a wall that traps the next person at the desk.
+   */
+  function handleSignOut() {
     if (signingOut) return;                  // a second click must not sign out twice
     setSigningOut(true);
-    try {
-      await signOut();
-      navigate('/');
-    } catch (e) {
-      toast.error(e.message ?? 'Could not sign out.');
-    } finally {
-      setSigningOut(false);
-    }
+    signOutFlow.start();
   }
 
   const nav = (
@@ -182,14 +241,22 @@ export default function AppLayout() {
               door to it, not a second implementation. A demo workspace has no
               session to end, so the control is absent rather than dead. */}
           {configured ? (
-            <IconButton
-              icon={LogOut}
-              label="Sign out"
-              className="plain"
-              onClick={handleSignOut}
-              disabled={signingOut || consultationWorkspace}
-              title={consultationWorkspace ? 'Return from the editor before signing out.' : 'Sign out'}
-            />
+            <>
+              <IconButton
+                icon={LockIcon}
+                label="Lock now"
+                className="plain"
+                onClick={() => setLocked({ reason: 'manual' })}
+              />
+              <IconButton
+                icon={LogOut}
+                label="Sign out"
+                className="plain"
+                onClick={handleSignOut}
+                disabled={signingOut || consultationWorkspace}
+                title={consultationWorkspace ? 'Return from the editor before signing out.' : 'Sign out'}
+              />
+            </>
           ) : null}
         </div>
       </div>
@@ -197,7 +264,11 @@ export default function AppLayout() {
   );
 
   return (
-    <div className="shell">
+    <>
+    {/* `inert` takes the whole app out of the tab order and the accessibility tree while
+        the lock is up; the CSS blurs it as well, so a half-painted overlay cannot leave a
+        patient list readable from across the counter. */}
+    <div className="shell" inert={locked || mfaRequired || undefined} aria-hidden={locked || mfaRequired ? 'true' : undefined}>
       <aside className="sidebar">{nav}</aside>
 
       <div className="main">
@@ -275,6 +346,23 @@ export default function AppLayout() {
       <SyncBadge onOpen={() => setSyncOpen(true)} />
       <SyncCenter open={syncOpen} onClose={() => setSyncOpen(false)} />
     </div>
+
+    {signOutFlow.dialog}
+    {/* SEC-07: a session holding a second factor may not reach a record at `aal1`. This
+        sits above the workspace and below the lock, so an idle machine still shows the
+        lock first. */}
+    {!locked && mfaRequired ? <MfaGate clinic={store.clinic} role={role} onSignOut={handleSignOut} /> : null}
+    {locked ? (
+      <LockScreen
+        reason={locked.reason}
+        afterMs={locked.afterMs}
+        hiddenAfterMs={locked.hiddenAfterMs}
+        clinic={store.clinic}
+        onUnlocked={handleUnlocked}
+        onSignOut={handleSignOut}
+      />
+    ) : null}
+    </>
   );
 }
 

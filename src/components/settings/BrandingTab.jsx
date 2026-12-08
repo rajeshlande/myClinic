@@ -6,7 +6,7 @@
 
 import { can } from '../../lib/permissions.js';
 import { BrandMark, BrandingFields } from '../Branding.jsx';
-import { Card, CardHead } from '../ui.jsx';
+import { Card, CardHead, SaveBar } from '../ui.jsx';
 import { useKit } from '../uikit/KitContext.jsx';
 import { ImagePlus, Save, ShieldCheck } from 'lucide-react';
 import { useStore } from '../../lib/store.jsx';
@@ -23,7 +23,6 @@ export default function BrandingTab({ clinic, setClinic, saveClinic, saving, pro
             title="Logos & branding"
             sub="Used on prescriptions, invoices, and ready for WhatsApp and email"
             icon={ImagePlus}
-            action={<Button size="sm" variant="primary" icon={Save} onClick={() => saveClinic('branding')} loading={saving} disabled={!canEdit || store.mode === 'live'}>Save</Button>}
           />
           <div className="card-body stack" style={{ gap: 14 }}>
             {!can(role, 'clinic:settings') ? (
@@ -61,6 +60,9 @@ export default function BrandingTab({ clinic, setClinic, saveClinic, saving, pro
                 offline and are covered by the same access rules as the rest of your clinic data.
               </span>
             </div>
+            <SaveBar note="Both marks and the document switch save together.">
+              <Button variant="primary" icon={Save} onClick={() => saveClinic('branding')} loading={saving} disabled={!canEdit || store.mode === 'live'}>Save</Button>
+            </SaveBar>
           </div>
         </Card>
     </>

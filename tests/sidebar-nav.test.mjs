@@ -77,8 +77,13 @@ test('every nav item is inside the scroll region — the wrapper did not drop li
 
 test('signing out is one implementation with one visible door', () => {
   // one handler, one call to the auth method
-  assert.equal((LAYOUT.match(/async function handleSignOut\(/g) ?? []).length, 1);
-  assert.equal((LAYOUT.match(/await signOut\(\)/g) ?? []).length, 1, 'sign-out is implemented twice');
+  // no longer `async`: the click starts a flow and the flow owns the waiting
+  assert.equal((LAYOUT.match(/function handleSignOut\(/g) ?? []).length, 1);
+  // SEC-05: the call now goes through the flow that asks about queued work before
+  // deleting anything. One flow, one start, and no door that bypasses it.
+  assert.equal((LAYOUT.match(/useSignOutFlow\(/g) ?? []).length, 1, 'sign-out is implemented twice');
+  assert.equal((LAYOUT.match(/signOutFlow\.start\(\)/g) ?? []).length, 1, 'one call into the flow');
+  assert.doesNotMatch(LAYOUT, /await signOut\(/, 'a door that bypasses the queued-work question');
   // double-click guard: a second click must not sign out twice
   assert.match(LAYOUT, /if \(signingOut\) return;/);
   assert.match(LAYOUT, /setSigningOut\(true\)/);

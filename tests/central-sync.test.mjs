@@ -10,7 +10,8 @@ import {
   blockedCentralKey, centralCacheKey, maskEmail, probeCentralReadiness, readCentralDeviceId,
   resolveCentralIdentity,
   centralHeaders, centralStatusLabel, centralSubscriptionRow, centralSyncConfig, clearCachedCentralSubscription,
-  computeCentralSeal, getOrCreateCentralDeviceId, leaseWindow, normalizeEmail, normalizeOrigin,
+  centralIdentityLabel, computeCentralSeal, emailLookupHash, getOrCreateCentralDeviceId, leaseWindow,
+  normalizeEmail, normalizeOrigin,
   readCachedCentralSubscription, syncCentralSubscription,
 } from '../src/lib/central-sync.mjs';
 import { canRead, canWrite, licenseState } from '../src/lib/license.mjs';
@@ -258,7 +259,15 @@ test('dual (email+url), email-only and url-only all verify', async () => {
     assert.equal(result.allowed, true, mode.match_mode);
     assert.equal(result.matchMode, mode.match_mode);
     const body = JSON.parse(seen[0][1].body);
-    assert.equal(body.p_email, normalizeEmail(mode.email), `${mode.match_mode}: email is normalised`);
+    // SEC-16: the address itself no longer travels — a digest of the normalised address does.
+    if (mode.email) {
+      assert.equal(body.p_email, undefined, `${mode.match_mode}: the address never leaves the device`);
+      assert.equal(body.p_email_hash, await emailLookupHash(mode.email), `${mode.match_mode}: the digest is of the normalised address`);
+    } else {
+      // url-only: there is nothing to hash, so the old field stays and carries nothing.
+      assert.equal(body.p_email, '', `${mode.match_mode}: no address to send`);
+      assert.equal(body.p_email_hash, undefined, `${mode.match_mode}: no empty digest either`);
+    }
     assert.equal(body.p_origin, normalizeOrigin(mode.origin), `${mode.match_mode}: origin is normalised`);
     assert.equal(seen[0][0], `https://central.example.supabase.co/rest/v1/rpc/${CENTRAL_RPC}`);
   }
@@ -284,7 +293,7 @@ test('the central project is called with an apikey and nothing of ours', async (
     'exactly one credential header, and it is the central anon key',
   );
   const body = JSON.parse(seen.body);
-  assert.deepEqual(Object.keys(body).sort(), ['p_device_id', 'p_email', 'p_origin'], 'no session, no clinic id, no token');
+  assert.deepEqual(Object.keys(body).sort(), ['p_device_id', 'p_email_hash', 'p_origin'], 'no session, no clinic id, no token, no address');
 });
 
 test('a legacy anon key is repeated as the bearer, and a session token never is', async () => {
@@ -747,7 +756,9 @@ test('with no fetchImpl, the sync uses the platform fetch — one POST, correct 
   assert.equal(calls[0].init.headers.apikey, 'publishable-fixture-key');
   assert.equal(calls[0].init.headers.authorization, 'Bearer publishable-fixture-key', 'legacy eyJ key, never a session JWT');
   assert.deepEqual(JSON.parse(calls[0].init.body), {
-    p_email: 'owner@clinic.example', p_origin: 'https://clinic.example.github.io', p_device_id: getOrCreateCentralDeviceId(storage),
+    p_email_hash: await emailLookupHash('owner@clinic.example'),
+    p_origin: 'https://clinic.example.github.io',
+    p_device_id: getOrCreateCentralDeviceId(storage),
   });
 
   assert.equal(result.ok, true);

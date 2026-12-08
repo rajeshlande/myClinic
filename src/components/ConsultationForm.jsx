@@ -530,16 +530,30 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
               const name = rx.drug.trim().toLowerCase();
               const duplicateDrug = Boolean(name) && draft.prescription.some((other, j) => j !== i && other.drug.trim().toLowerCase() === name);
               return (
-              <div key={i} className="card pad-sm subtle">
-                <div className="row" style={{ marginBottom: 8 }}>
-                  <span className="tiny eyebrow">Drug {i + 1}</span>
-                  <span className="spacer" />
+              <div key={i} className={`card pad-sm subtle rx-line${duplicateDrug ? ' has-dup' : ''}`}>
+                {/* One medicine. The head is the handle you grab to find the line again —
+                    number, name, and anything that is wrong with it — and it never grows
+                    with the fields below it. */}
+                <div className="rx-line-head">
+                  {/* The title wraps inside its own column, so a long name and a warning
+                      never push the remove button onto a line of its own. */}
+                  <span className="rx-line-title">
+                    <span className="eyebrow">Drug {i + 1}</span>
+                    {rx.drug.trim() ? <span className="rx-line-name truncate">{rx.drug}</span> : <span className="rx-line-name faint">new medicine</span>}
+                    {duplicateDrug ? (
+                      <span className="rx-line-flag"><AlertTriangle size={11} /> already prescribed</span>
+                    ) : null}
+                  </span>
                   {draft.prescription.length > 1 ? (
-                    <IconButton icon={Trash2} label="Remove drug" size={14} className="plain sm" onClick={() => setDraft((d) => ({ ...d, prescription: d.prescription.filter((_, j) => j !== i) }))} />
+                    <IconButton icon={Trash2} label={`Remove drug ${i + 1}`} size={14} className="plain sm" onClick={() => setDraft((d) => ({ ...d, prescription: d.prescription.filter((_, j) => j !== i) }))} />
                   ) : null}
                 </div>
-                <div className="form-grid rx-drug-grid">
-                  <Field label="Drug" className="span-2">
+
+                {/* Four questions, one row: what, how much, how often, how long. On a
+                    phone the first stays whole, dose and duration share a row, and the
+                    pattern keeps the full width because it carries two controls. */}
+                <div className="rx-line-grid">
+                  <Field label="Medicine" className="rx-f-med">
                     <MedicinePicker
                       value={rx.drug}
                       clinicHistory={recent}
@@ -570,7 +584,8 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
                       </span>
                     ) : null}
                   </Field>
-                  <Field label="Dose">
+
+                  <Field label="Dose" className="rx-f-dose">
                     <Input value={rx.dose} onChange={setDrug(i, 'dose')} placeholder="1 tablet" list={`rx-doses-${i}`} />
                     <datalist id={`rx-doses-${i}`}>{DOSES.map((x) => <option key={x} value={x} />)}</datalist>
                     {/* Chips that suit the form of the drug that was picked: a syrup
@@ -590,18 +605,40 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
                     </div>
                   </Field>
 
-                  <Field label="Dose pattern / How often">
+                  <Field
+                    className="rx-f-when"
+                    label={(
+                      <>
+                        How often
+                        {FREQUENCY_SHORTHAND[FREQUENCIES.find((f) => f.value === rx.frequency)?.key] ? (
+                          <span className="rx-abbrev" title="The abbreviation this frequency is written as">{FREQUENCY_SHORTHAND[FREQUENCIES.find((f) => f.value === rx.frequency)?.key]}</span>
+                        ) : null}
+                      </>
+                    )}
+                  >
                     {/* The pad, not the sentence. Morning–afternoon–night, written the
-                        way it is written by hand: 1-0-1, 1-1-1, 0-0-1. Typing wins over
-                        the words below whenever the two disagree. */}
-                    <Input
-                      value={rx.pattern}
-                      onChange={setDrug(i, 'pattern')}
-                      placeholder="1-0-1"
-                      className="rx-pattern"
-                      maxLength={9}
-                      aria-label={`Dose pattern for drug ${i + 1}, morning-afternoon-night`}
-                    />
+                        way it is written by hand: 1-0-1, 1-1-1, 0-0-1. The words sit
+                        beside it because both answer one question — and typing wins
+                        over the words whenever the two disagree. */}
+                    <div className="rx-pattern-row">
+                      <Input
+                        value={rx.pattern}
+                        onChange={setDrug(i, 'pattern')}
+                        placeholder="1-0-1"
+                        className="rx-pattern"
+                        maxLength={9}
+                        aria-label={`Dose pattern for drug ${i + 1}, morning-afternoon-night`}
+                      />
+                      <Select aria-label={`Frequency for drug ${i + 1}`} value={rx.frequency} onChange={setDrug(i, 'frequency')}>
+                        {/* The words only. The abbreviation ("Three times a day (TDS)")
+                            made the longest label 178px on a phone, where the control is
+                            16px to stop iOS zooming the page — so it truncated. The
+                            abbreviation now rides in the label above, live. */}
+                        {FREQUENCIES.map((f) => (
+                          <option key={f.value} value={f.value}>{f.value}</option>
+                        ))}
+                      </Select>
+                    </div>
                     <div className="rx-chips" role="group" aria-label={`Dose pattern for drug ${i + 1}`}>
                       {PATTERN_PRESETS.map((p) => {
                         const on = formatDosePattern(parseDosePattern(rx.pattern) ?? []) === p.pattern;
@@ -620,22 +657,16 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
                       })}
                     </div>
                     {rx.pattern.trim() && !parseDosePattern(rx.pattern) ? (
-                      <p className="tiny" style={{ color: 'var(--danger)', marginTop: 4 }}>
-                        Write it as 1-0-1 — morning, afternoon, night (2 to 4 numbers, 0 to 4 each, ½ allowed).
+                      <p className="tiny rx-note" style={{ color: 'var(--danger)' }}>
+                        Write it as 1-0-1 — 2 to 4 numbers, 0 to 4 each, ½ allowed.
                       </p>
-                    ) : (
-                      <p className="tiny faint" style={{ marginTop: 4 }}>Morning–afternoon–night. Leave blank to use the words.</p>
+                    ) : rx.pattern.trim() ? null : (
+                      // The hint teaches until it is used, then gets out of the way.
+                      <p className="tiny faint rx-note">1-0-1 is morning · afternoon · night</p>
                     )}
-                    <Select aria-label={`Frequency for drug ${i + 1}`} value={rx.frequency} onChange={setDrug(i, 'frequency')} style={{ marginTop: 6 }}>
-                      {FREQUENCIES.map((f) => (
-                        <option key={f.value} value={f.value}>
-                          {f.value}{FREQUENCY_SHORTHAND[f.key] ? ` (${FREQUENCY_SHORTHAND[f.key]})` : ''}
-                        </option>
-                      ))}
-                    </Select>
                   </Field>
 
-                  <Field label="For">
+                  <Field label="For" className="rx-f-for">
                     <Input value={rx.duration} onChange={setDrug(i, 'duration')} placeholder="5 days" list={`rx-durations-${i}`} />
                     <datalist id={`rx-durations-${i}`}>{DURATIONS.map((x) => <option key={x} value={x} />)}</datalist>
                     <div className="rx-chips" role="group" aria-label={`Duration for drug ${i + 1}`}>
@@ -652,46 +683,43 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
                       ))}
                     </div>
                   </Field>
-
-                  <Field label="Food relation" className="span-2">
-                    <div className="rx-chips" role="group" aria-label={`Food relation for drug ${i + 1}`}>
-                      {RELATIONS.map((r) => (
-                        <button
-                          key={r.value}
-                          type="button"
-                          className={`rx-chip${rx.instructions === r.value ? ' on' : ''}`}
-                          aria-pressed={rx.instructions === r.value}
-                          onClick={() => setDrug(i, 'instructions')({ target: { value: rx.instructions === r.value ? '' : r.value } })}
-                        >
-                          {r.value}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        className={`rx-chip${!rx.instructions ? ' on' : ''}`}
-                        aria-pressed={!rx.instructions}
-                        onClick={() => setDrug(i, 'instructions')({ target: { value: '' } })}
-                      >
-                        — none —
-                      </button>
-                    </div>
-                  </Field>
                 </div>
 
-                {/* One line that says it the way it will be read out loud, and the
-                    date the course ends — the two things a doctor double-checks. */}
-                {rx.drug.trim() ? (
-                  <div className="rx-sig">
-                    <span className="rx-sig-pattern mono" title="Morning–afternoon–night">{dosePattern(rx) || '—'}</span>
-                    <span className="rx-sig-words">{patientInstruction(rx, draft.rx_language)}</span>
-                    {durationInDays(rx.duration) ? (
-                      <span className="rx-sig-until">till {formatDate(addDays(today(), durationInDays(rx.duration)))}</span>
-                    ) : null}
-                    {duplicateDrug ? (
-                      <span className="rx-sig-dup"><AlertTriangle size={11} /> already on this prescription</span>
-                    ) : null}
+                {/* The tail: what it goes with, then the line read back the way it will
+                    be said out loud — pattern, the words, and the date the course ends. */}
+                <div className="rx-line-foot">
+                  <span className="rx-foot-label">With food</span>
+                  <div className="rx-chips" role="group" aria-label={`Food relation for drug ${i + 1}`}>
+                    {RELATIONS.map((r) => (
+                      <button
+                        key={r.value}
+                        type="button"
+                        className={`rx-chip${rx.instructions === r.value ? ' on' : ''}`}
+                        aria-pressed={rx.instructions === r.value}
+                        onClick={() => setDrug(i, 'instructions')({ target: { value: rx.instructions === r.value ? '' : r.value } })}
+                      >
+                        {r.value}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={`rx-chip${!rx.instructions ? ' on' : ''}`}
+                      aria-pressed={!rx.instructions}
+                      onClick={() => setDrug(i, 'instructions')({ target: { value: '' } })}
+                    >
+                      — none —
+                    </button>
                   </div>
-                ) : null}
+                  {rx.drug.trim() ? (
+                    <div className="rx-sig">
+                      <span className="rx-sig-pattern mono" title="Morning–afternoon–night">{dosePattern(rx) || '—'}</span>
+                      <span className="rx-sig-words">{patientInstruction(rx, draft.rx_language)}</span>
+                      {durationInDays(rx.duration) ? (
+                        <span className="rx-sig-until">till {formatDate(addDays(today(), durationInDays(rx.duration)))}</span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
               </div>
               );
             })}

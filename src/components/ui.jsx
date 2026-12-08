@@ -48,6 +48,25 @@ export function CardHead({ title, sub, action, icon: Icon, className = '' }) {
   );
 }
 
+/**
+ * The action row at the foot of a settings section.
+ *
+ * The reference puts Cancel and Save Changes under the fields they commit, not in the
+ * section's title bar — the button is next to the last thing you typed, and a section
+ * that scrolls keeps its action at the end of it rather than off the top of the screen.
+ * This app commits per section (one handler per card), so a foot bar is where its Save
+ * belonged all along; the note on the left says what is being saved.
+ */
+export function SaveBar({ note, children }) {
+  return (
+    <div className="savebar">
+      {note ? <span className="savebar-note">{note}</span> : null}
+      <span className="spacer" />
+      {children}
+    </div>
+  );
+}
+
 export function Badge({ tone = 'neutral', children, dot = false, ...rest }) {
   return <span {...rest} className={`badge ${tone}`}>{dot ? <i className="dot" /> : null}{children}</span>;
 }

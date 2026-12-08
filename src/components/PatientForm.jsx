@@ -9,6 +9,7 @@ import { BLOOD_GROUPS, CHRONIC_TAGS, GENDERS, ageLabel, patientCode, validatePat
 const blank = {
   full_name: '', phone: '', email: '', gender: 'Female', dob: '', age_years: '',
   blood_group: '', address: '', city: '', emergency_contact: '', tags: [], allergies: '', notes: '',
+  guardian_name: '', guardian_phone: '', guardian_relation: '',
   wa_opt_in: true, wa_opt_out_at: null,
 };
 
@@ -52,6 +53,11 @@ export default function PatientForm({ onClose, patient, onCreated }) {
         address: draft.address.trim(),
         city: draft.city.trim(),
         emergency_contact: draft.emergency_contact.trim(),
+        // DPDP §9: who consented on behalf of a patient under 18 (schema 28). Recorded, not
+        // verified — the sentence under the fields says so rather than implying more.
+        guardian_name: (draft.guardian_name ?? '').trim(),
+        guardian_phone: (draft.guardian_phone ?? '').trim(),
+        guardian_relation: (draft.guardian_relation ?? '').trim(),
         tags: draft.tags,
         allergies: draft.allergies.trim(),
         notes: draft.notes.trim(),
@@ -132,6 +138,16 @@ export default function PatientForm({ onClose, patient, onCreated }) {
           </Field>
           <Field label="Emergency contact">
             <Input value={draft.emergency_contact} onChange={set('emergency_contact')} placeholder="Name / phone" />
+          </Field>
+          {/* A child's record needs the adult who consented to it, not just their own name. */}
+          <Field label="Parent or guardian" hint="For a patient under 18">
+            <Input value={draft.guardian_name ?? ''} onChange={set('guardian_name')} placeholder="Name" autoComplete="off" />
+          </Field>
+          <Field label="Guardian phone">
+            <Input value={draft.guardian_phone ?? ''} onChange={set('guardian_phone')} placeholder="10-digit mobile" inputMode="tel" />
+          </Field>
+          <Field label="Relationship" hint="Mother, father, guardian…">
+            <Input value={draft.guardian_relation ?? ''} onChange={set('guardian_relation')} placeholder="Mother" />
           </Field>
           <Field label="Address" className="span-2">
             <Input value={draft.address} onChange={set('address')} placeholder="Flat, street, area" />

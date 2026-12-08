@@ -8,7 +8,7 @@ import { formatMoney } from '../../lib/logic.mjs';
 import { can } from '../../lib/permissions.js';
 import { UPI_APPS, buildUpiUri, isValidUpiId, normaliseVpa, upiPayeeName } from '../../lib/upi.mjs';
 import UpiQr from '../UpiQr.jsx';
-import { Card, CardHead } from '../ui.jsx';
+import { Card, CardHead, SaveBar } from '../ui.jsx';
 import { useKit } from '../uikit/KitContext.jsx';
 import { CreditCard, QrCode, Save, ShieldCheck } from 'lucide-react';
 import { useStore } from '../../lib/store.jsx';
@@ -19,8 +19,7 @@ export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
   return (
     <>
         <Card>
-          <CardHead title="Billing & invoices" sub="GST treatment and invoice numbering" icon={CreditCard}
-            action={<Button size="sm" variant="primary" icon={Save} onClick={() => saveClinic('billing')} loading={saving} disabled={store.mode === 'live'}>Save</Button>} />
+          <CardHead title="Billing & invoices" sub="GST treatment and invoice numbering" icon={CreditCard} />
           <div className="card-body stack">
             <label className="check">
               <input type="checkbox" checked={Boolean(clinic.gst_enabled)} onChange={(e) => setClinic((c) => ({ ...c, gst_enabled: e.target.checked }))} />
@@ -55,11 +54,13 @@ export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
                 </div>
               ))}
             </div>
+            <SaveBar note="GST is a clinic-wide setting; numbering is fixed at INV in the demo.">
+              <Button variant="primary" icon={Save} onClick={() => saveClinic('billing')} loading={saving} disabled={store.mode === 'live'}>Save</Button>
+            </SaveBar>
           </div>
         </Card>
         <Card>
-          <CardHead title="Payments &amp; UPI" sub="How patients settle an unpaid invoice" icon={QrCode}
-            action={<Button size="sm" variant="primary" icon={Save} onClick={() => saveClinic('upi')} loading={saving} disabled={store.mode === 'live'}>Save</Button>} />
+          <CardHead title="Payments &amp; UPI" sub="How patients settle an unpaid invoice" icon={QrCode} />
           <div className="card-body stack" style={{ gap: 14 }}>
             <div className="form-grid">
               <Field label="Clinic UPI ID (VPA)" hint={clinic.upi_id && !isValidUpiId(clinic.upi_id) ? 'Does not look like a UPI ID — expected something like clinic@okhdfcbank' : 'Printed as a QR on every unpaid invoice, e.g. sunrise.opd@okicici'}>
@@ -113,6 +114,9 @@ export default function BillingTab({ clinic, setClinic, saveClinic, saving }) {
                 <span className="muted">Money never passes through myClinic. The QR sends the payment straight to your bank account; you record it here afterwards.</span>
               </div>
             )}
+            <SaveBar note="The UPI ID is printed as a QR on every unpaid invoice.">
+              <Button variant="primary" icon={Save} onClick={() => saveClinic('upi')} loading={saving} disabled={store.mode === 'live'}>Save</Button>
+            </SaveBar>
           </div>
         </Card>
     </>

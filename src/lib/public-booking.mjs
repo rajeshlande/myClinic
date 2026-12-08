@@ -181,16 +181,99 @@ export function validateBooking({ name = '', phone = '', reason = '' } = {}) {
   return errors;
 }
 
-/** A reference a human can read out loud: BK-4K7P2Q. No vowel-less noise. */
-export function makeBookingRef(random = Math.random) {
-  const alphabet = 'ACDEFGHJKLMNPQRTUVWXY2346789';   // no 0/O/1/I/B/S/5 to avoid dictation errors
-  let out = '';
-  for (let i = 0; i < 6; i += 1) out += alphabet[Math.floor(random() * alphabet.length)];
-  return `BK-${out}`;
+/** The reference alphabet: no 0/O/1/I/B/S/5, so it survives being read down a phone. */
+export const BOOKING_REF_ALPHABET = 'ACDEFGHJKLMNPQRTUVWXY2346789';
+
+/**
+ * The first four characters of a clinic's slug, exactly as `clinic_booking_prefix()`
+ * in schema 23 derives them from it. Used by the demo workspace so its references
+ * look like the ones the database really mints; the live path never needs it.
+ */
+export function bookingRefPrefix(clinic) {
+  const raw = String(clinic?.slug || clinic?.name || '');
+  const letters = raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  return letters || 'CLIN';
 }
 
+/**
+ * A reference a human can read out loud: SUNR-4K7P2QXF.
+ *
+ * Schema 23: the reference is a credential, so it is eight characters (28^8 ≈ 3.8e11
+ * per clinic) rather than six, and it carries the clinic's prefix. The database
+ * draws it with gen_random_bytes; the browser's Math.random is only used for the
+ * demo workspace, where the booking is fictional and never leaves the device.
+ */
+export function makeBookingRef(prefix = 'BK', random = Math.random) {
+  let out = '';
+  for (let i = 0; i < 8; i += 1) out += BOOKING_REF_ALPHABET[Math.floor(random() * BOOKING_REF_ALPHABET.length)];
+  return `${String(prefix || 'BK').toUpperCase()}-${out}`;
+}
+
+/**
+ * What a patient may paste. Two shapes are valid, because references issued before
+ * schema 23 must keep working: the legacy `BK-` + 6, and `PREFIX-` + 8.
+ */
 export function isBookingRef(value) {
-  return /^BK-[ACDEFGHJKLMNPQRTUVWXY2346789]{6}$/.test(String(value || '').trim().toUpperCase());
+  const ref = cleanRef(value);
+  return /^[A-Z0-9]{2,6}-[ACDEFGHJKLMNPQRTUVWXY2346789]{8}$/.test(ref)
+    || /^BK-[ACDEFGHJKLMNPQRTUVWXY2346789]{6}$/.test(ref);
+}
+
+/** The last four digits of a phone number, which is the second half of a reference. */
+export function last4Digits(phone) {
+  return String(phone ?? '').replace(/[^0-9]/g, '').slice(-4);
+}
+
+export function isLast4(value) {
+  return /^[0-9]{4}$/.test(String(value ?? '').replace(/[^0-9]/g, ''));
+}
+
+/**
+ * The booking page and the manage page are two screens of one flow, and since schema
+ * 23 opening a booking costs the phone's last four digits. Remembering them for the
+ * tab means the patient who just booked is not asked to type the number they entered
+ * a second ago, while a patient opening the link elsewhere still has to prove the
+ * number. sessionStorage, not localStorage: it dies with the tab.
+ */
+const LAST4_KEY = (ref) => `myclinic.booking.last4.${cleanRef(ref)}`;
+
+export function rememberBookingPhone(ref, phone) {
+  const digits = last4Digits(phone);
+  if (!ref || !isLast4(digits)) return;
+  try { globalThis.sessionStorage?.setItem(LAST4_KEY(ref), digits); } catch { /* storage is blocked in private mode */ }
+}
+
+export function rememberedBookingPhone(ref) {
+  if (!ref) return '';
+  try { return globalThis.sessionStorage?.getItem(LAST4_KEY(ref)) ?? ''; } catch { return ''; /* storage is blocked in private mode */ }
+}
+
+/**
+ * The device token the database counts against (SEC-09). Not an identity — nothing is
+ * authorised by it — just a stable string so one browser cannot spend another browser's
+ * attempt budget, and so a cleared cache is the first thing a script has to do. The
+ * server prefers the platform's x-forwarded-for when there is one and hashes whichever
+ * it gets; this only ever leaves the device as a key.
+ */
+const DEVICE_KEY = 'myclinic.anon.device';
+
+export function anonDeviceId() {
+  try {
+    const stored = globalThis.localStorage?.getItem(DEVICE_KEY);
+    if (stored && /^[0-9a-f-]{36}$/i.test(stored)) return stored;
+    const minted = globalThis.crypto?.randomUUID?.()
+      ?? `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 14)}`;
+    globalThis.localStorage?.setItem(DEVICE_KEY, minted);
+    return minted;
+  } catch {
+    // No storage (private mode, or a sandboxed frame): the request still has the
+    // reference, so the per-reference limit applies even without a device key.
+    return '';
+  }
+}
+
+export function forgetBookingPhone(ref) {
+  try { globalThis.sessionStorage?.removeItem(LAST4_KEY(ref)); } catch { /* storage is blocked in private mode */ }
 }
 
 /** Normalise what a patient typed or pasted into a link. */
@@ -231,7 +314,7 @@ function readDemoWorkspace() {
     const raw = globalThis.localStorage?.getItem(DEMO_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
     if (parsed?.clinic) return parsed;
-  } catch { /* private mode */ }
+  } catch { /* unreadable or private mode: start from a fresh demo workspace */ }
   const fresh = makeDemoWorkspace();
   writeDemoWorkspace(fresh);
   return fresh;
@@ -379,7 +462,7 @@ function demoBook({ slug, doctorId, iso, time, name, phone, reason, clientId }) 
     ws.patients = [patient, ...(ws.patients ?? [])];
   }
 
-  const ref = makeBookingRef();
+  const ref = makeBookingRef(bookingRefPrefix(ws.clinic));
   const appointment = {
     id: `apt-online-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`,
     clinic_id: ws.clinic.id,
@@ -411,9 +494,13 @@ function demoBook({ slug, doctorId, iso, time, name, phone, reason, clientId }) 
   };
 }
 
-function demoLookup(ref) {
+function demoLookup(ref, last4) {
   const ws = readDemoWorkspace();
-  const appointment = (ws.appointments ?? []).find((a) => a.booking_ref === cleanRef(ref));
+  const wanted = last4Digits(last4);
+  // Same rule as the RPC: the reference and the phone's last four, or nothing.
+  if (!isLast4(wanted)) return null;
+  const appointment = (ws.appointments ?? []).find((a) => a.booking_ref === cleanRef(ref)
+    && last4Digits((ws.patients ?? []).find((p) => p.id === a.patient_id)?.phone) === wanted);
   if (!appointment) return null;
   const doctor = (ws.staff ?? []).find((s) => s.id === appointment.doctor_id);
   const patient = (ws.patients ?? []).find((p) => p.id === appointment.patient_id);
@@ -430,9 +517,12 @@ function demoLookup(ref) {
   };
 }
 
-function demoCancel(ref) {
+function demoCancel(ref, last4) {
   const ws = readDemoWorkspace();
-  const index = (ws.appointments ?? []).findIndex((a) => a.booking_ref === cleanRef(ref));
+  const wanted = last4Digits(last4);
+  if (!isLast4(wanted)) return { cancelled: false, status: 'missing' };
+  const index = (ws.appointments ?? []).findIndex((a) => a.booking_ref === cleanRef(ref)
+    && last4Digits((ws.patients ?? []).find((p) => p.id === a.patient_id)?.phone) === wanted);
   if (index < 0) return { cancelled: false, status: 'missing' };
   const appointment = ws.appointments[index];
   if (appointment.status !== 'booked') return { cancelled: false, status: appointment.status };
@@ -476,11 +566,20 @@ export const bookingApi = {
   },
 
   async profile(slug) {
+    // Mint the anonymous device key on the first thing the booking page does, so every
+    // visitor has one before any lookup — in the demo too, where nothing counts it. It
+    // is created here rather than inside lookup() because a patient who was given a
+    // reference elsewhere would otherwise reach the counter with no caller dimension.
+    anonDeviceId();
     const live = await client();
     if (!live) return demoProfile(slug);
     const { data, error } = await live.rpc('public_clinic_profile', { p_slug: slug });
     if (error) {
-      if (missingSchema(error)) throw new Error('Online booking needs schema 8. Run supabase/schema.sql, then try again.');
+      if (missingSchema(error)) {
+        // Schema 24 replaced the two-argument lookup; a database that still has the
+        // old signature answers PGRST202 here.
+        throw new Error('Online booking needs schema 24. Run supabase/schema.sql, then try again.');
+      }
       throw error;
     }
     return data;
@@ -514,10 +613,18 @@ export const bookingApi = {
     return data;
   },
 
-  async lookup(ref) {
+  async lookup(ref, last4) {
     const live = await client();
-    if (!live) return demoLookup(ref);
-    const { data, error } = await live.rpc('public_booking_lookup', { p_ref: cleanRef(ref) });
+    if (!live) return demoLookup(ref, last4);
+    // Schema 23: `p_last4` is not decoration — the RPC returns found:false without it,
+    // so the reference on its own discloses nothing.
+    const { data, error } = await live.rpc('public_booking_lookup', {
+      p_ref: cleanRef(ref),
+      p_last4: last4Digits(last4),
+      // Schema 24: the caller dimension of the attempt counter. Never authorises
+      // anything; it only decides whose budget this attempt comes out of.
+      p_client: anonDeviceId() || null,
+    });
     if (error) {
       if (missingSchema(error)) throw new Error('Online booking needs schema 8.');
       throw error;
@@ -525,11 +632,18 @@ export const bookingApi = {
     return data && data.found ? data : null;
   },
 
-  async cancel(ref) {
+  async cancel(ref, last4) {
     const live = await client();
-    if (!live) return demoCancel(ref);
-    const { data, error } = await live.rpc('public_cancel_booking', { p_ref: cleanRef(ref) });
-    if (error) throw error;
+    if (!live) return demoCancel(ref, last4);
+    const { data, error } = await live.rpc('public_cancel_booking', {
+      p_ref: cleanRef(ref),
+      p_last4: last4Digits(last4),
+      p_client: anonDeviceId() || null,
+    });
+    if (error) {
+      if (missingSchema(error)) throw new Error('Cancelling needs schema 24. Run supabase/schema.sql, then try again.');
+      throw error;
+    }
     return data;
   },
 };
@@ -565,6 +679,8 @@ export const BOOKING_ERRORS = {
   toomany: 'Three online bookings from this number today — call the clinic for more.',
   busy: 'The booking page is busy right now. Try again in a minute, or call the clinic.',
   slot_taken: 'That slot was taken a moment ago.',
+  retry: 'Two patients were given the same reference at once. Please book once more.',
+  slow: 'Too many tries from here just now. Wait a few minutes, or call the clinic.',
   already: 'There is already an appointment for this number with that doctor that day. Call the clinic if you need its reference.',
   dayoff: 'The clinic is closed that day — pick another date.',
   leave: 'That doctor is away that day — pick another date, or another doctor.',

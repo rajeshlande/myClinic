@@ -14,7 +14,7 @@ myClinic is built on open-source software. The production bundle includes:
 | [@fontsource-variable/inter](https://fontsource.org/fonts/inter) | SIL OFL 1.1 | Interface typeface |
 | [@fontsource-variable/manrope](https://fontsource.org/fonts/manrope) | SIL OFL 1.1 | Display typeface |
 | [react-aria-components](https://react-spectrum.adobe.com/react-aria/) | Apache-2.0 | Accessible primitives behind the BoardUI components (spike branch) |
-| [@remixicon/react](https://remixicon.com) | Apache-2.0 | Icon set used by the BoardUI components (spike branch) |
+| [@remixicon/react](https://remixicon.com) | **Remix Icon License 1.0** — not Apache-2.0, and not MIT | Icon set used by the BoardUI components (spike branch). Its own licence, which permits use inside a larger product and prohibits redistributing the icons as a library — see §5 and §3.1 of the full text |
 | [tailwind-merge](https://github.com/dcastil/tailwind-merge) | MIT | Class merge helper behind `cx` (spike branch) |
 | [tailwindcss](https://tailwindcss.com) / [@tailwindcss/vite](https://tailwindcss.com) | MIT | CSS compiler and Vite plugin (dev dependency, spike branch) |
 | [BoardUI](https://www.boardui.com) components | MIT | Component source copied into `src/components/base/` (free tier only; no Pro code is present) |
@@ -24,3 +24,25 @@ myClinic is built on open-source software. The production bundle includes:
 Every package above is a published dependency with its licence stated. The vendored
 skill is the only non-npm entry: it is contributor tooling, it never reaches
 `dist/`, and it is MIT like the rest. myClinic's own source is MIT — see [`LICENSE`](LICENSE).
+
+## The file that travels with the app
+
+This page is the answer a reader wants: what is in it, under what licence, and what we use it
+for. The **legal** artefact is generated and different in kind:
+
+- [`public/THIRD-PARTY-NOTICES.txt`](public/THIRD-PARTY-NOTICES.txt) — every one of the 33
+  packages whose code can reach a browser, with its copyright notice and licence text verbatim,
+  followed by the 186 build-time packages by name and licence. Vite copies it into `dist/`, so
+  it is served at `/THIRD-PARTY-NOTICES.txt` beside the app, and the app itself links to it
+  from the privacy page.
+- It is **generated from `package-lock.json`** (`npm run notices`) and `npm run check:contributing`
+  fails if it drifts from the lockfile. A dependency whose licence text cannot be found does not
+  warn — it fails the gate, naming the package, until somebody writes the notice down with its
+  source in `scripts/qa/licence-texts.mjs`. Three packages needed that today:
+  `qrcode-generator`, `client-only` and `@remixicon/react`, none of which ships a `LICENSE` file.
+
+Why this matters in practice: twelve `.woff2` files ship in `dist/assets/`, and the SIL Open
+Font License requires its notice to accompany the fonts. Before this file existed, the shipped
+bundle carried no licence text at all — the obligations were met on paper and not in the
+artefact. `docs/LICENSING.md` covers the other half of the question, which is not mine to
+settle: **which licence myClinic itself is under.**

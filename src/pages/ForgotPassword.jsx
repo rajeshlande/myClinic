@@ -14,7 +14,7 @@ export default function ForgotPassword() {
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
-    try { await resetPassword(email.trim()); setSent(true); } catch { /* surfaced */ } finally { setBusy(false); }
+    try { await resetPassword(email.trim()); setSent(true); } catch { /* surfaced by the auth context, which this form renders */ } finally { setBusy(false); }
   }
 
   return (

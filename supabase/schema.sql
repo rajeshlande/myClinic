@@ -34,6 +34,12 @@
 --  §20  branches + assignments           child branches, branch-tagged rows
 --  §21  branch views + invitations       switcher state, scoped day close, branch invites
 --  §22  reminder role privacy            financial reminders owner/front desk only
+--  §23  the booking reference            global, prefixed, crypto, phone-verified
+--  §24  the anon surface has a limit     attempt counters inside the booking RPCs
+--  §25  archiving a patient             owner/doctor only, enforced by trigger
+--  §26  who wrote this, who looked      attribution columns + append-only audit
+--  §27  a confirmed email claims a seat  accept_invite() refuses an unverified address
+--  §28  the schema version is not public  metadata off the wire; guardian consent
 --
 -- ── Versioning ───────────────────────────────────────────────────────────────
 --   `public.app_schema_version()` reports this schema. The app compares it with
@@ -67,6 +73,12 @@
 --    20  branches + assignments           v1.41.0
 --    21  branch views + invitations       v1.42.0
 --    22  reminder role privacy            v1.44.1
+--    23  the booking reference            v1.46.0
+--    24  the anon surface has a limit     v1.46.0
+--    25  archiving a patient             v1.46.0
+--    26  who wrote this, who looked      v1.46.0
+--    27  a confirmed email claims a seat  v1.46.0
+--    28  the schema version is not public v1.46.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -116,21 +128,27 @@ insert into public.schema_migrations (version, name, app_version, summary) value
 on conflict (version) do nothing;
 
 -- Report where the database is. Called by the app on boot; also handy by hand.
+--
+-- `security definer` from the first line, not from §28: §28 takes the select grant off
+-- these two tables and leaves the functions as the only way in, and this file re-runs
+-- `create or replace` on every pass — an invoker-rights version here would silently undo
+-- the whole of §28 on the second run. The attribute belongs to the definition, not to the
+-- migration that needed it.
 create or replace function public.app_schema_version()
-returns integer language sql stable as $$
+returns integer language sql stable security definer set search_path = public as $$
   select schema_version from public.app_meta limit 1;
 $$;
 
 -- Newest migration first, for the Settings → About screen and support calls.
 create or replace function public.app_migrations()
 returns table (version integer, name text, app_version text, applied_at timestamptz, summary text)
-language sql stable as $$
+language sql stable security definer set search_path = public as $$
   select version, name, app_version, applied_at, summary
   from public.schema_migrations order by version desc;
 $$;
 
+-- The version is what a client may know before it has an identity (§28 keeps it that way).
 grant execute on function public.app_schema_version() to authenticated, anon;
-grant execute on function public.app_migrations() to authenticated;
 
 -- =============================================================================
 -- §1 · CORE TABLES
@@ -734,13 +752,11 @@ create trigger invoice_guard_trg before update on public.invoices
 -- The app_meta table, the migration registry and app_schema_version() live in
 -- §0 at the top of this file, so the version is readable before anything else
 -- runs. Only the RLS policy belongs here, next to the other policies.
+-- No read policy on either table, and none is coming back: the version is read through
+-- `app_schema_version()` and everything else about the platform's own history is support's
+-- business, not a seat's (SEC-13, §28). RLS stays on, so the default is denial.
 alter table public.app_meta enable row level security;
-drop policy if exists app_meta_read on public.app_meta;
-create policy app_meta_read on public.app_meta for select to authenticated using (true);
-
 alter table public.schema_migrations enable row level security;
-drop policy if exists schema_migrations_read on public.schema_migrations;
-create policy schema_migrations_read on public.schema_migrations for select to authenticated using (true);
 
 -- =============================================================================
 -- §3 · SUBSCRIPTIONS AND LICENSING                   migration 3 · app v1.3.0
@@ -5206,6 +5222,1413 @@ begin
   update public.app_meta set schema_version = 22, applied_at = now(),
     notes = 'reminder role privacy' where schema_version < 22;
 end $migration22$;
+
+
+
+-- =============================================================================
+-- §23 · THE BOOKING REFERENCE IS A CREDENTIAL
+--
+-- SEC-01. Until now the reference was: unique *per clinic* (so two clinics could mint
+-- the same one), six characters from a 27-letter alphabet (~3.9e8 per clinic), drawn
+-- with random() — PostgreSQL's LCG, not a CSPRNG — and lookup/cancel accepted the
+-- reference alone. Anything that leaked a reference (a screenshot, a forwarded
+-- WhatsApp message, an autofilled form) disclosed a patient's first name, clinic,
+-- doctor and appointment time to anybody who had it, and let them cancel it.
+--
+-- Schema 23 makes it a real credential:
+--   · globally unique across every clinic, so a reference identifies exactly one row;
+--   · clinic-prefixed (SUNR-…) so a person can recognise their own clinic's reference;
+--   · eight characters from the same readable alphabet, drawn from gen_random_bytes
+--     with rejection sampling, so every character is equally likely (28^8 ≈ 3.8e11
+--     per prefix, and no modulo bias);
+--   · spending it costs the last four digits of the phone it was booked with, so the
+--     reference alone discloses nothing and cancels nothing.
+--
+-- Nothing is deleted. Existing BK-XXXXXX references keep working — the lookup accepts
+-- both shapes. The only rows that change are cross-clinic duplicates, which cannot
+-- coexist under a global unique index: the earliest keeps its reference and the later
+-- one is reissued. That is the one rewrite in this section, and it is row-scoped.
+-- =============================================================================
+do $migration23$
+declare
+  r record;
+  v_last text := '';
+  v_new text;
+begin
+  if public.app_schema_version() >= 23 then
+    raise notice 'schema 23 (booking reference credential) already applied - skipping';
+    return;
+  end if;
+
+  ---------------------------------------------------------------- the helpers
+  execute $sql23a$
+  -- The alphabet deliberately keeps the legacy letters (no 0/O/1/I/B/S/5) so a
+  -- reference can still be dictated down a phone line without a second call.
+  create or replace function public.booking_ref_alphabet()
+  returns text language sql immutable as $fn$ select 'ACDEFGHJKLMNPQRTUVWXY2346789'::text $fn$;
+
+  -- A clinic's own four characters. Derived from the slug so it needs no new column
+  -- and cannot drift: 'sunrise-opd' → 'SUNR'. Blank or symbol-only slugs fall back.
+  create or replace function public.clinic_booking_prefix(p_slug text)
+  returns text language sql immutable as $fn$
+    select coalesce(
+      nullif(left(regexp_replace(upper(coalesce(p_slug, '')), '[^A-Z0-9]', '', 'g'), 4), ''),
+      'CLIN')
+  $fn$;
+
+  -- Eight characters of real entropy. Rejection sampling rather than a bare modulus,
+  -- because 256 is not a multiple of 28: a plain `% 28` would make the first four
+  -- characters 4% likelier than the rest. Bytes at or above the largest multiple of
+  -- the alphabet length are discarded instead (1.6% of draws), so every character is
+  -- exactly as likely as every other. Both the modulus and the cut-off are derived
+  -- from the alphabet itself, so editing the alphabet cannot quietly reintroduce a
+  -- bias — or strand a character that can never be drawn.
+  create or replace function public.new_booking_ref(p_prefix text, p_len integer default 8)
+  returns text language plpgsql volatile as $fn$
+  declare
+    alphabet constant text := 'ACDEFGHJKLMNPQRTUVWXY2346789';
+    n integer := char_length(alphabet);
+    ceiling integer := 256 - (256 % char_length(alphabet));
+    out text := '';
+    v integer;
+  begin
+    while char_length(out) < greatest(6, least(12, coalesce(p_len, 8))) loop
+      v := get_byte(gen_random_bytes(1), 0);
+      if v < ceiling then
+        out := out || substr(alphabet, 1 + (v % n), 1);
+      end if;
+    end loop;
+    return upper(coalesce(nullif(btrim(p_prefix), ''), 'CLIN')) || '-' || out;
+  end $fn$;
+  $sql23a$;
+
+  ------------------------------------------------- cross-clinic duplicates, if any
+  -- A global unique index cannot be created while two clinics share a reference. The
+  -- earliest row keeps it (it is the one the patient is holding); every later row is
+  -- reissued with the new format so nobody's reference silently starts pointing at
+  -- another clinic's appointment.
+  for r in
+    select a.id, a.booking_ref, c.slug
+      from public.appointments a
+      join public.clinics c on c.id = a.clinic_id
+     where a.booking_ref is not null
+       and a.booking_ref in (
+         select booking_ref from public.appointments
+          where booking_ref is not null
+          group by booking_ref having count(*) > 1)
+     order by a.booking_ref, a.created_at, a.id
+  loop
+    if r.booking_ref = v_last then
+      loop
+        v_new := public.new_booking_ref(public.clinic_booking_prefix(r.slug));
+        exit when not exists (select 1 from public.appointments a where a.booking_ref = v_new);
+      end loop;
+      update public.appointments set booking_ref = v_new where id = r.id;
+    else
+      v_last := r.booking_ref;
+    end if;
+  end loop;
+
+  ------------------------------------------------------------- the surfaces
+  execute $sql23b$
+  -- One reference, one booking, anywhere. The old index was (clinic_id, booking_ref),
+  -- which is exactly what let two clinics issue the same reference.
+  drop index if exists public.appointments_booking_ref_key;
+  create unique index if not exists appointments_booking_ref_global
+    on public.appointments (booking_ref) where booking_ref is not null;
+
+  -- public_book, with the new generator. Only the reference lines and the collision
+  -- handler differ from schema 17; the slot, hours, flood and duplicate logic is
+  -- untouched, so nothing about booking behaviour changes for the patient.
+  create or replace function public.public_book(
+    p_slug text,
+    p_doctor uuid,
+    p_date date,
+    p_time time,
+    p_name text,
+    p_phone text,
+    p_reason text default '',
+    p_client uuid default null)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    c public.clinics;
+    d public.staff;
+    pat public.patients;
+    appt public.appointments;
+    existing public.appointments;
+    digits text := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+    clean_name text := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
+    ref text := '';
+    v_prefix text := '';
+    v_constraint text;
+    patient_code text;
+    seq bigint;
+    i integer;
+    recent integer;
+    v_hours jsonb;
+    v_shut text;
+  begin
+    select * into c from public.clinics where slug = lower(btrim(p_slug));
+    if not found or not c.booking_enabled then
+      raise exception 'booking:closed' using errcode = 'P0001';
+    end if;
+
+    select * into d from public.staff
+     where id = p_doctor and clinic_id = c.id and active and role in ('owner', 'doctor');
+    if not found then
+      raise exception 'booking:doctor' using errcode = 'P0001';
+    end if;
+
+    if char_length(clean_name) < 2 or char_length(clean_name) > 80 then
+      raise exception 'booking:name' using errcode = 'P0001';
+    end if;
+    if char_length(digits) not in (10, 11, 12) then
+      raise exception 'booking:phone' using errcode = 'P0001';
+    end if;
+    if p_date < current_date or p_date > current_date + c.booking_horizon_days then
+      raise exception 'booking:date' using errcode = 'P0001';
+    end if;
+
+    v_shut := public.closed_on(c.closed_weekdays, c.closed_dates, p_date);
+    if v_shut is not null then
+      raise exception 'booking:dayoff' using errcode = 'P0001';
+    end if;
+    v_shut := public.closed_on(d.closed_weekdays, d.closed_dates, p_date);
+    if v_shut is not null then
+      raise exception 'booking:leave' using errcode = 'P0001';
+    end if;
+
+    v_hours := public.sessions_or(d.sessions, d.day_start, d.day_end);
+    if not public.sessions_has_slot(v_hours, p_time, d.slot_minutes) then
+      raise exception 'booking:slot' using errcode = 'P0001';
+    end if;
+    if p_date = current_date and p_time < localtime + interval '30 minutes' then
+      raise exception 'booking:past' using errcode = 'P0001';
+    end if;
+
+    perform pg_advisory_xact_lock(hashtextextended(d.id::text || ':' || p_date::text, 0));
+
+    -- Already booked with this doctor that day? The device that made the booking
+    -- may collect its reference again (a retried submit); anyone else learns only
+    -- that a booking exists — no time, no reference. Handing the reference to a
+    -- caller who merely knows the phone number made the phone a credential.
+    select a.* into existing
+      from public.appointments a
+      join public.patients p on p.id = a.patient_id
+     where a.doctor_id = d.id and a.scheduled_on = p_date and a.status = 'booked'
+       and p.clinic_id = c.id and regexp_replace(p.phone, '[^0-9]', '', 'g') = digits
+     order by a.scheduled_at
+     limit 1;
+    if found then
+      if p_client is not null
+         and existing.client_id is not null
+         and existing.client_id = p_client
+         and existing.booking_ref is not null then
+        return jsonb_build_object(
+          'ref', existing.booking_ref, 'iso', existing.scheduled_on,
+          'at', to_char(existing.scheduled_at, 'HH24:MI'),
+          'doctor', d.full_name, 'clinic', c.name,
+          'minutes', existing.duration_minutes, 'duplicate', true);
+      end if;
+      raise exception 'booking:already' using errcode = 'P0001';
+    end if;
+
+    -- Flood guards: a phone gets three online bookings a day, a clinic forty an
+    -- hour. Both are far above real use and cheap enough to count.
+    select count(*) into recent
+      from public.appointments a
+      join public.patients p on p.id = a.patient_id
+     where p.clinic_id = c.id and a.source = 'online'
+       and regexp_replace(p.phone, '[^0-9]', '', 'g') = digits
+       and a.created_at::date = current_date;
+    if recent >= 3 then
+      raise exception 'booking:toomany' using errcode = 'P0001';
+    end if;
+
+    select count(*) into recent
+      from public.appointments a
+     where a.clinic_id = c.id and a.source = 'online'
+       and a.created_at > now() - interval '1 hour';
+    if recent >= 40 then
+      raise exception 'booking:busy' using errcode = 'P0001';
+    end if;
+
+    if exists (select 1 from public.appointments a
+                where a.doctor_id = d.id and a.scheduled_on = p_date
+                  and a.status <> 'cancelled'
+                  and a.scheduled_at < p_time + make_interval(mins => d.slot_minutes)
+                  and a.scheduled_at + make_interval(mins => a.duration_minutes) > p_time) then
+      raise exception 'booking:slot_taken' using errcode = 'P0001';
+    end if;
+
+    perform pg_advisory_xact_lock(hashtextextended('patient:' || c.id::text, 0));
+    select * into pat from public.patients p
+     where p.clinic_id = c.id and regexp_replace(p.phone, '[^0-9]', '', 'g') = digits
+     order by p.created_at
+     limit 1;
+
+    if not found then
+      select coalesce(max(nullif(regexp_replace(p.code, '[^0-9]', '', 'g'), '')::bigint), 0) + 1
+        into seq
+        from public.patients p
+       where p.clinic_id = c.id and p.code ~ '^PT-[0-9]+$';
+      patient_code := 'PT-' || lpad(coalesce(seq, 1)::text, 5, '0');
+      insert into public.patients (clinic_id, code, full_name, phone, notes)
+      values (c.id, patient_code, clean_name, btrim(p_phone), 'Registered from the online booking page.')
+      returning * into pat;
+    end if;
+
+    -- Schema 23: the reference is a credential, so it is generated with
+    -- gen_random_bytes (a CSPRNG — random() is a predictable LCG seed), carries the
+    -- clinic's own prefix, and is unique across *every* clinic rather than within one.
+    v_prefix := public.clinic_booking_prefix(c.slug);
+    for i in 1..8 loop
+      ref := public.new_booking_ref(v_prefix);
+      exit when not exists (select 1 from public.appointments a where a.booking_ref = ref);
+    end loop;
+
+    begin
+      insert into public.appointments
+        (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes,
+         kind, status, reason, source, booking_ref, client_id)
+      values
+        (c.id, pat.id, d.id, p_date, p_time, d.slot_minutes,
+         'New consultation', 'booked', left(coalesce(p_reason, ''), 120), 'online', ref, p_client)
+      returning * into appt;
+    exception when unique_violation then
+      -- Two different indexes can raise this, and they mean opposite things to the
+      -- patient: the slot was taken by somebody else, or (astronomically unlikely) the
+      -- reference collided. Reading the constraint name is the only way to tell them
+      -- apart; before schema 23 every collision was reported as a taken slot.
+      get stacked diagnostics v_constraint = constraint_name;
+      if v_constraint = 'appointments_booking_ref_global' then
+        raise exception 'booking:retry' using errcode = 'P0001';
+      end if;
+      raise exception 'booking:slot_taken' using errcode = 'P0001';
+    end;
+
+    return jsonb_build_object(
+      'ref', appt.booking_ref, 'iso', appt.scheduled_on,
+      'at', to_char(appt.scheduled_at, 'HH24:MI'),
+      'doctor', d.full_name, 'clinic', c.name,
+      'minutes', appt.duration_minutes, 'duplicate', false);
+  end $fn$;
+
+  revoke all on function public.public_book(text, uuid, date, time, text, text, text, uuid) from public;
+  grant execute on function public.public_book(text, uuid, date, time, text, text, text, uuid) to anon, authenticated;
+
+  -- ---------------------------------------------------------------- lookup
+  -- The reference alone is no longer enough: the caller must also know the last four
+  -- digits of the phone the booking was made with. A wrong reference and a wrong phone
+  -- answer identically, so this is not an oracle either way.
+  create or replace function public.public_booking_lookup(p_ref text, p_last4 text)
+  returns jsonb language plpgsql stable security definer set search_path = public as $fn$
+  declare
+    a public.appointments;
+    c public.clinics;
+    d public.staff;
+    p public.patients;
+    v_ref text := upper(btrim(coalesce(p_ref, '')));
+    v_digits text := regexp_replace(coalesce(p_last4, ''), '[^0-9]', '', 'g');
+  begin
+    if char_length(v_digits) <> 4 or v_ref = '' then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select a2.* into a
+      from public.appointments a2
+      join public.patients p2 on p2.id = a2.patient_id
+     where a2.booking_ref = v_ref
+       and right(regexp_replace(coalesce(p2.phone, ''), '[^0-9]', '', 'g'), 4) = v_digits
+     limit 1;
+    if not found then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select * into c from public.clinics where id = a.clinic_id;
+    select * into d from public.staff where id = a.doctor_id;
+    select * into p from public.patients where id = a.patient_id;
+
+    return jsonb_build_object(
+      'found', true,
+      'ref', a.booking_ref,
+      'iso', a.scheduled_on,
+      'at', to_char(a.scheduled_at, 'HH24:MI'),
+      'status', a.status,
+      'doctor', coalesce(d.full_name, 'the doctor'),
+      'clinic', coalesce(c.name, 'the clinic'),
+      'phone', coalesce(c.phone, ''),
+      'address', coalesce(c.address, ''),
+      'patient_first', split_part(coalesce(p.full_name, ''), ' ', 1));
+  end $fn$;
+
+  -- ------------------------------------------------------------------ cancel
+  -- Same rule for the destructive one: the reference and the phone's last four.
+  create or replace function public.public_cancel_booking(p_ref text, p_last4 text)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    a public.appointments;
+    v_ref text := upper(btrim(coalesce(p_ref, '')));
+    v_digits text := regexp_replace(coalesce(p_last4, ''), '[^0-9]', '', 'g');
+  begin
+    if char_length(v_digits) <> 4 or v_ref = '' then
+      return jsonb_build_object('cancelled', false, 'status', 'missing');
+    end if;
+
+    select a2.* into a
+      from public.appointments a2
+      join public.patients p2 on p2.id = a2.patient_id
+     where a2.booking_ref = v_ref
+       and right(regexp_replace(coalesce(p2.phone, ''), '[^0-9]', '', 'g'), 4) = v_digits
+       for update of a2;
+    if not found then
+      return jsonb_build_object('cancelled', false, 'status', 'missing');
+    end if;
+    if a.status <> 'booked' then
+      return jsonb_build_object('cancelled', false, 'status', a.status);
+    end if;
+    if a.scheduled_on < current_date then
+      return jsonb_build_object('cancelled', false, 'status', 'past');
+    end if;
+
+    update public.appointments
+       set status = 'cancelled', cancelled_at = now(), updated_at = now()
+     where id = a.id;
+
+    return jsonb_build_object('cancelled', true, 'status', 'cancelled');
+  end $fn$;
+
+  -- The one-argument versions stay gone: an old caller that still passes only the
+  -- reference must fail loudly, not quietly keep working without the phone check.
+  drop function if exists public.public_booking_lookup(text);
+  drop function if exists public.public_cancel_booking(text);
+
+  revoke all on function public.public_booking_lookup(text, text) from public;
+  revoke all on function public.public_cancel_booking(text, text) from public;
+  grant execute on function public.public_booking_lookup(text, text) to anon, authenticated;
+  grant execute on function public.public_cancel_booking(text, text) to anon, authenticated;
+  $sql23b$;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (23, 'booking-ref-credential', '1.46.0',
+          'booking references are globally unique, clinic-prefixed and drawn with gen_random_bytes; lookup and cancel require the last four digits of the booking phone')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 23, applied_at = now(),
+    notes = 'booking reference credential: global uniqueness, clinic prefix, CSPRNG, phone last-4 to spend'
+   where schema_version < 23;
+end $migration23$;
+
+
+
+-- =============================================================================
+-- §24 · THE ANON SURFACE HAS A SPEED LIMIT
+--
+-- SEC-09. Schema 23 made a booking reference cost the last four digits of the booking
+-- phone. Four digits is ten thousand possibilities: without a counter that is a lock with
+-- no wall around it, and `public_booking_lookup` / `public_cancel_booking` — both
+-- `grant execute … to anon` — had no limit of any kind. `public_book` had advisory caps
+-- (three per phone per day, forty per clinic per hour) but those are counted from
+-- *appointments*, so they only slow down attempts that succeed.
+--
+-- This section adds an attempt counter, checked inside the RPCs before any work is done.
+-- The dimensions are chosen so the cheap ones cannot be evaded by lying:
+--
+--   · the reference itself — the caller cannot fake it, and it is what an attacker who
+--     wants one particular patient's booking must hammer;
+--   · the reference + caller pair — a flood against one booking from many sources;
+--   · the caller — the `x-forwarded-for` the platform sets, falling back to the
+--     per-browser device token, and never stored: only a SHA-256 of it is.
+--
+-- The numbers are in docs/SECURITY.md, because a limit nobody wrote down is a limit
+-- nobody can review: book 6/h per caller · lookup 12/h per reference and 6/h per
+-- reference+caller · cancel 6/h per reference and 3/h per reference+caller.
+--
+-- Cost control matters as much as the limit: a naive counter grows a row per device per
+-- window, so a flood *becomes* the attack on the counter. Instead each bucket is a fixed
+-- ring of 4096 slots keyed by a hash, so the table is bounded whatever arrives, there is
+-- no pruning job, and no `delete` (this file stays free of destructive statements). Two
+-- callers can share a slot; against limits of 3–30 an hour a collision costs somebody a
+-- wait, never correctness.
+-- =============================================================================
+do $migration24$
+begin
+  if public.app_schema_version() >= 24 then
+    raise notice 'schema 24 (anon rate limits) already applied - skipping';
+    return;
+  end if;
+
+  execute $sql24a$
+  create table if not exists public.anon_rate_counters (
+    bucket text not null check (char_length(bucket) between 1 and 40),
+    slot integer not null check (slot >= 0 and slot < 4096),
+    window_start timestamptz not null default now(),
+    hits integer not null default 0,
+    primary key (bucket, slot)
+  );
+  -- Nobody reads this table through the API: it is written only from inside the
+  -- SECURITY DEFINER functions below, which run as the owner. RLS on with no policy
+  -- means anon and authenticated see nothing, and the revoke says so in the grants.
+  alter table public.anon_rate_counters enable row level security;
+  revoke all on public.anon_rate_counters from anon, authenticated;
+  comment on table public.anon_rate_counters is
+    'Fixed-ring attempt counters for the anon booking surface (SEC-09). Bounded by design: 4096 slots per bucket, never pruned, never deleted.';
+
+  -- Who is calling. PostgREST puts request headers in a GUC and the platform proxy sets
+  -- x-forwarded-for. Absent (a local run, or a proxy that strips it) an empty string
+  -- means "no caller dimension" — the reference dimensions still apply.
+  create or replace function public.anon_caller_ip()
+  returns text language plpgsql stable as $fn$
+  declare
+    v_headers jsonb;
+    v_first text;
+  begin
+    begin
+      v_headers := current_setting('request.headers', true)::jsonb;
+    exception when others then
+      -- A malformed or absent header blob is not worth raising on the public booking
+      -- page; it just means the caller dimension is unavailable for this request.
+      return '';
+    end;
+    v_first := split_part(coalesce(v_headers ->> 'x-forwarded-for', ''), ',', 1);
+    return left(regexp_replace(btrim(v_first), '[^0-9a-fA-F:.]', '', 'g'), 64);
+  end $fn$;
+
+  -- Count one attempt and say whether the caller is over budget: TRUE means refuse.
+  -- Fixed window, not sliding — cheaper, and a burst across a boundary just gets two
+  -- windows. Returns the hit count so the arithmetic is visible in a query.
+  create or replace function public.anon_rate_hit(
+    p_bucket text,
+    p_key text,
+    p_limit integer,
+    p_window_seconds integer,
+    p_slots integer default 4096)
+  returns boolean language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_slot integer;
+    v_hits integer;
+  begin
+    v_slot := (
+      ('x' || substr(encode(digest(coalesce(p_key, ''), 'sha256'), 'hex'), 1, 8))::bit(32)::bigint
+      % greatest(1, least(4096, coalesce(p_slots, 4096)))
+    )::int;
+
+    insert into public.anon_rate_counters as c (bucket, slot, window_start, hits)
+    values (left(p_bucket, 40), v_slot, now(), 1)
+    on conflict (bucket, slot) do update
+       set hits = case
+             when c.window_start <= now() - make_interval(secs => p_window_seconds) then 1
+             else c.hits + 1
+           end,
+           window_start = case
+             when c.window_start <= now() - make_interval(secs => p_window_seconds) then now()
+             else c.window_start
+           end
+    returning c.hits into v_hits;
+
+    return v_hits > p_limit;
+  end $fn$;
+
+  -- Internal. Only the RPCs below call these, and they run as the owner, so no grant is
+  -- needed — and none is given.
+  revoke all on function public.anon_caller_ip() from public, anon, authenticated;
+  revoke all on function public.anon_rate_hit(text, text, integer, integer, integer) from public, anon, authenticated;
+  $sql24a$;
+
+  ------------------------------------------------------------------- public_book
+  execute $sql24b$
+  create or replace function public.public_book(
+    p_slug text,
+    p_doctor uuid,
+    p_date date,
+    p_time time,
+    p_name text,
+    p_phone text,
+    p_reason text default '',
+    p_client uuid default null)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    c public.clinics;
+    d public.staff;
+    pat public.patients;
+    appt public.appointments;
+    existing public.appointments;
+    digits text := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+    clean_name text := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
+    ref text := '';
+    v_prefix text := '';
+    v_constraint text;
+    v_caller text;
+    patient_code text;
+    seq bigint;
+    i integer;
+    recent integer;
+    v_hours jsonb;
+    v_shut text;
+  begin
+    -- SEC-09. Schema 23 made a reference cost the phone's last four digits; this is the
+    -- counter that makes that cost real. Counted before the clinic is looked up, so a
+    -- script cannot make the database work by sending nonsense.
+    v_caller := coalesce(nullif(btrim(coalesce(p_client::text, '')), ''), public.anon_caller_ip());
+    if v_caller <> '' and public.anon_rate_hit('book:caller', v_caller, 6, 3600) then
+      raise exception 'booking:slow' using errcode = 'P0001';
+    end if;
+
+    select * into c from public.clinics where slug = lower(btrim(p_slug));
+    if not found or not c.booking_enabled then
+      raise exception 'booking:closed' using errcode = 'P0001';
+    end if;
+
+    select * into d from public.staff
+     where id = p_doctor and clinic_id = c.id and active and role in ('owner', 'doctor');
+    if not found then
+      raise exception 'booking:doctor' using errcode = 'P0001';
+    end if;
+
+    if char_length(clean_name) < 2 or char_length(clean_name) > 80 then
+      raise exception 'booking:name' using errcode = 'P0001';
+    end if;
+    if char_length(digits) not in (10, 11, 12) then
+      raise exception 'booking:phone' using errcode = 'P0001';
+    end if;
+    if p_date < current_date or p_date > current_date + c.booking_horizon_days then
+      raise exception 'booking:date' using errcode = 'P0001';
+    end if;
+
+    v_shut := public.closed_on(c.closed_weekdays, c.closed_dates, p_date);
+    if v_shut is not null then
+      raise exception 'booking:dayoff' using errcode = 'P0001';
+    end if;
+    v_shut := public.closed_on(d.closed_weekdays, d.closed_dates, p_date);
+    if v_shut is not null then
+      raise exception 'booking:leave' using errcode = 'P0001';
+    end if;
+
+    v_hours := public.sessions_or(d.sessions, d.day_start, d.day_end);
+    if not public.sessions_has_slot(v_hours, p_time, d.slot_minutes) then
+      raise exception 'booking:slot' using errcode = 'P0001';
+    end if;
+    if p_date = current_date and p_time < localtime + interval '30 minutes' then
+      raise exception 'booking:past' using errcode = 'P0001';
+    end if;
+
+    perform pg_advisory_xact_lock(hashtextextended(d.id::text || ':' || p_date::text, 0));
+
+    -- Already booked with this doctor that day? The device that made the booking
+    -- may collect its reference again (a retried submit); anyone else learns only
+    -- that a booking exists — no time, no reference. Handing the reference to a
+    -- caller who merely knows the phone number made the phone a credential.
+    select a.* into existing
+      from public.appointments a
+      join public.patients p on p.id = a.patient_id
+     where a.doctor_id = d.id and a.scheduled_on = p_date and a.status = 'booked'
+       and p.clinic_id = c.id and regexp_replace(p.phone, '[^0-9]', '', 'g') = digits
+     order by a.scheduled_at
+     limit 1;
+    if found then
+      if p_client is not null
+         and existing.client_id is not null
+         and existing.client_id = p_client
+         and existing.booking_ref is not null then
+        return jsonb_build_object(
+          'ref', existing.booking_ref, 'iso', existing.scheduled_on,
+          'at', to_char(existing.scheduled_at, 'HH24:MI'),
+          'doctor', d.full_name, 'clinic', c.name,
+          'minutes', existing.duration_minutes, 'duplicate', true);
+      end if;
+      raise exception 'booking:already' using errcode = 'P0001';
+    end if;
+
+    -- Flood guards: a phone gets three online bookings a day, a clinic forty an
+    -- hour. Both are far above real use and cheap enough to count.
+    select count(*) into recent
+      from public.appointments a
+      join public.patients p on p.id = a.patient_id
+     where p.clinic_id = c.id and a.source = 'online'
+       and regexp_replace(p.phone, '[^0-9]', '', 'g') = digits
+       and a.created_at::date = current_date;
+    if recent >= 3 then
+      raise exception 'booking:toomany' using errcode = 'P0001';
+    end if;
+
+    select count(*) into recent
+      from public.appointments a
+     where a.clinic_id = c.id and a.source = 'online'
+       and a.created_at > now() - interval '1 hour';
+    if recent >= 40 then
+      raise exception 'booking:busy' using errcode = 'P0001';
+    end if;
+
+    if exists (select 1 from public.appointments a
+                where a.doctor_id = d.id and a.scheduled_on = p_date
+                  and a.status <> 'cancelled'
+                  and a.scheduled_at < p_time + make_interval(mins => d.slot_minutes)
+                  and a.scheduled_at + make_interval(mins => a.duration_minutes) > p_time) then
+      raise exception 'booking:slot_taken' using errcode = 'P0001';
+    end if;
+
+    perform pg_advisory_xact_lock(hashtextextended('patient:' || c.id::text, 0));
+    select * into pat from public.patients p
+     where p.clinic_id = c.id and regexp_replace(p.phone, '[^0-9]', '', 'g') = digits
+     order by p.created_at
+     limit 1;
+
+    if not found then
+      select coalesce(max(nullif(regexp_replace(p.code, '[^0-9]', '', 'g'), '')::bigint), 0) + 1
+        into seq
+        from public.patients p
+       where p.clinic_id = c.id and p.code ~ '^PT-[0-9]+$';
+      patient_code := 'PT-' || lpad(coalesce(seq, 1)::text, 5, '0');
+      insert into public.patients (clinic_id, code, full_name, phone, notes)
+      values (c.id, patient_code, clean_name, btrim(p_phone), 'Registered from the online booking page.')
+      returning * into pat;
+    end if;
+
+    -- Schema 23: the reference is a credential, so it is generated with
+    -- gen_random_bytes (a CSPRNG — random() is a predictable LCG seed), carries the
+    -- clinic's own prefix, and is unique across *every* clinic rather than within one.
+    v_prefix := public.clinic_booking_prefix(c.slug);
+    for i in 1..8 loop
+      ref := public.new_booking_ref(v_prefix);
+      exit when not exists (select 1 from public.appointments a where a.booking_ref = ref);
+    end loop;
+
+    begin
+      insert into public.appointments
+        (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes,
+         kind, status, reason, source, booking_ref, client_id)
+      values
+        (c.id, pat.id, d.id, p_date, p_time, d.slot_minutes,
+         'New consultation', 'booked', left(coalesce(p_reason, ''), 120), 'online', ref, p_client)
+      returning * into appt;
+    exception when unique_violation then
+      -- Two different indexes can raise this, and they mean opposite things to the
+      -- patient: the slot was taken by somebody else, or (astronomically unlikely) the
+      -- reference collided. Reading the constraint name is the only way to tell them
+      -- apart; before schema 23 every collision was reported as a taken slot.
+      get stacked diagnostics v_constraint = constraint_name;
+      if v_constraint = 'appointments_booking_ref_global' then
+        raise exception 'booking:retry' using errcode = 'P0001';
+      end if;
+      raise exception 'booking:slot_taken' using errcode = 'P0001';
+    end;
+
+    return jsonb_build_object(
+      'ref', appt.booking_ref, 'iso', appt.scheduled_on,
+      'at', to_char(appt.scheduled_at, 'HH24:MI'),
+      'doctor', d.full_name, 'clinic', c.name,
+      'minutes', appt.duration_minutes, 'duplicate', false);
+  end $fn$;
+
+  revoke all on function public.public_book(text, uuid, date, time, text, text, text, uuid) from public;
+  grant execute on function public.public_book(text, uuid, date, time, text, text, text, uuid) to anon, authenticated;
+  $sql24b$;
+
+  ---------------------------------------------------------------------- lookup
+  -- Six an hour per caller and twelve an hour per reference take 10,000 guesses to
+  -- 833 hours against one booking, and a patient who mistypes twice notices nothing.
+  -- Volatile now, because it writes the counter.
+  execute $sql24c$
+  create or replace function public.public_booking_lookup(p_ref text, p_last4 text, p_client text default null)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    a public.appointments;
+    c public.clinics;
+    d public.staff;
+    p public.patients;
+    v_ref text := upper(btrim(coalesce(p_ref, '')));
+    v_digits text := regexp_replace(coalesce(p_last4, ''), '[^0-9]', '', 'g');
+    v_caller text := coalesce(nullif(btrim(coalesce(p_client, '')), ''), public.anon_caller_ip());
+  begin
+    -- SEC-09. Spent before the work and before the input is validated, so a flood of
+    -- malformed attempts costs the flooder as much as a real one.
+    if public.anon_rate_hit('lookup:ref', v_ref, 12, 3600)
+       or (v_caller <> '' and public.anon_rate_hit('lookup:caller', v_caller, 30, 3600))
+       or (v_caller <> '' and public.anon_rate_hit('lookup:pair', v_ref || '|' || v_caller, 6, 3600)) then
+      raise exception 'booking:slow' using errcode = 'P0001';
+    end if;
+
+    if char_length(v_digits) <> 4 or v_ref = '' then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select a2.* into a
+      from public.appointments a2
+      join public.patients p2 on p2.id = a2.patient_id
+     where a2.booking_ref = v_ref
+       and right(regexp_replace(coalesce(p2.phone, ''), '[^0-9]', '', 'g'), 4) = v_digits
+     limit 1;
+    if not found then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select * into c from public.clinics where id = a.clinic_id;
+    select * into d from public.staff where id = a.doctor_id;
+    select * into p from public.patients where id = a.patient_id;
+
+    return jsonb_build_object(
+      'found', true,
+      'ref', a.booking_ref,
+      'iso', a.scheduled_on,
+      'at', to_char(a.scheduled_at, 'HH24:MI'),
+      'status', a.status,
+      'doctor', coalesce(d.full_name, 'the doctor'),
+      'clinic', coalesce(c.name, 'the clinic'),
+      'phone', coalesce(c.phone, ''),
+      'address', coalesce(c.address, ''),
+      'patient_first', split_part(coalesce(p.full_name, ''), ' ', 1));
+  end $fn$;
+
+  -- --------------------------------------------------------------------- cancel
+  -- Tighter than lookup: cancelling is destructive, and a patient does it once.
+  create or replace function public.public_cancel_booking(p_ref text, p_last4 text, p_client text default null)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    a public.appointments;
+    v_ref text := upper(btrim(coalesce(p_ref, '')));
+    v_digits text := regexp_replace(coalesce(p_last4, ''), '[^0-9]', '', 'g');
+    v_caller text := coalesce(nullif(btrim(coalesce(p_client, '')), ''), public.anon_caller_ip());
+  begin
+    if public.anon_rate_hit('cancel:ref', v_ref, 6, 3600)
+       or (v_caller <> '' and public.anon_rate_hit('cancel:caller', v_caller, 20, 3600))
+       or (v_caller <> '' and public.anon_rate_hit('cancel:pair', v_ref || '|' || v_caller, 3, 3600)) then
+      raise exception 'booking:slow' using errcode = 'P0001';
+    end if;
+
+    if char_length(v_digits) <> 4 or v_ref = '' then
+      return jsonb_build_object('cancelled', false, 'status', 'missing');
+    end if;
+
+    select a2.* into a
+      from public.appointments a2
+      join public.patients p2 on p2.id = a2.patient_id
+     where a2.booking_ref = v_ref
+       and right(regexp_replace(coalesce(p2.phone, ''), '[^0-9]', '', 'g'), 4) = v_digits
+       for update of a2;
+    if not found then
+      return jsonb_build_object('cancelled', false, 'status', 'missing');
+    end if;
+    if a.status <> 'booked' then
+      return jsonb_build_object('cancelled', false, 'status', a.status);
+    end if;
+    if a.scheduled_on < current_date then
+      return jsonb_build_object('cancelled', false, 'status', 'past');
+    end if;
+
+    update public.appointments
+       set status = 'cancelled', cancelled_at = now(), updated_at = now()
+     where id = a.id;
+
+    return jsonb_build_object('cancelled', true, 'status', 'cancelled');
+  end $fn$;
+
+  -- Schema 23's two-argument versions are replaced by these. A browser still holding the
+  -- previous bundle gets "Online booking needs schema 24" rather than quietly skipping
+  -- the counter.
+  drop function if exists public.public_booking_lookup(text, text);
+  drop function if exists public.public_cancel_booking(text, text);
+
+  revoke all on function public.public_booking_lookup(text, text, text) from public;
+  revoke all on function public.public_cancel_booking(text, text, text) from public;
+  grant execute on function public.public_booking_lookup(text, text, text) to anon, authenticated;
+  grant execute on function public.public_cancel_booking(text, text, text) to anon, authenticated;
+  $sql24c$;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (24, 'anon-rate-limits', '1.46.0',
+          'attempt counters inside public_book/lookup/cancel: per reference, per reference+caller and per caller, kept in a bounded hashed ring with no pruning and no deletes')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 24, applied_at = now(),
+    notes = 'anon rate limits: book 6/h per caller, lookup 12/h per ref and 6/h per caller+ref, cancel 6/h per ref and 3/h per caller+ref'
+   where schema_version < 24;
+end $migration24$;
+
+
+-- =============================================================================
+-- §25 · ARCHIVING A PATIENT IS NOT A FRONT-DESK DECISION
+--
+-- SEC-04. `patients_update` allows owner, doctor and front desk, and a policy cannot
+-- restrict columns — so a front-desk session (the account most likely to be shared, and
+-- the one with the weakest credential hygiene) could hide a patient from the register
+-- with one REST call, or restore one, whatever the UI offered. `patients_write` had the
+-- same hole on insert: a new row could arrive already archived and never appear at all.
+-- The rule existed in exactly one place, `permissions.js` → 'patient:archive', which is a
+-- client control and therefore not a boundary.
+--
+-- This section moves the rule into the database, in the same shape as `staff_guard()` and
+-- `invoice_guard()`: a BEFORE trigger on the table, so every path — the app, the outbox
+-- replay, a curl with a stolen token — meets the same refusal.
+--
+-- Branch scope on `patients_update` was considered at the same time and deliberately not
+-- added; the reasoning is in docs/SECURITY.md ("Patients are a clinic-level record"). In
+-- short: `patients_read` is clinic-wide by design, the register is one list per clinic,
+-- and a patient may attend two branches. Narrowing only the write would let a scoped
+-- desk read a record it could not edit, and hiding a patient from the desk of the branch
+-- they are standing in is not a protection anybody wants.
+-- =============================================================================
+do $migration25$
+begin
+  if public.app_schema_version() >= 25 then
+    raise notice 'schema 25 (patient archive guard) already applied - skipping';
+    return;
+  end if;
+
+  execute $sql25$
+  create or replace function public.patients_guard()
+  returns trigger language plpgsql security definer set search_path = public as $fn$
+  begin
+    -- Service role and migrations have no JWT; they are the operator, not a seat.
+    if auth.uid() is null then
+      return new;
+    end if;
+
+    if tg_op = 'INSERT' then
+      -- A row that arrives archived never appears in the register, which is the same
+      -- outcome as archiving one and deserves the same rule.
+      if new.archived and not public.has_role(new.clinic_id, array['owner','doctor']) then
+        raise exception 'only a doctor or owner can archive a patient' using errcode = '42501';
+      end if;
+      return new;
+    end if;
+
+    if new.clinic_id is distinct from old.clinic_id then
+      raise exception 'a patient cannot be moved between clinics' using errcode = '42501';
+    end if;
+
+    -- Archive and restore are one switch: whoever may hide a record may also bring it
+    -- back, and nobody else may do either.
+    if new.archived is distinct from old.archived
+       and not public.has_role(new.clinic_id, array['owner','doctor']) then
+      raise exception 'only a doctor or owner can change archive status' using errcode = '42501';
+    end if;
+
+    return new;
+  end $fn$;
+
+  drop trigger if exists patients_guard_trg on public.patients;
+  create trigger patients_guard_trg before insert or update on public.patients
+    for each row execute function public.patients_guard();
+  $sql25$;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (25, 'patient-archive-guard', '1.46.0',
+          'patients_guard trigger: archive/restore (and an insert that arrives archived) needs owner or doctor; a patient cannot be moved between clinics')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 25, applied_at = now(),
+    notes = 'patient archive guard: archived is owner/doctor only, on insert and update, enforced by trigger'
+   where schema_version < 25;
+end $migration25$;
+
+
+-- =============================================================================
+-- §26 · WHO WROTE THIS, AND WHO LOOKED
+--
+-- SEC-03. Every clinical table carried `created_at` / `updated_at` and nothing else —
+-- `grep -c "created_by\|updated_by" supabase/schema.sql` returned 0 — with attribution
+-- bolted on in three unrelated places (`day_closes.closed_by`, `reminders.sent_by`,
+-- `invites.invited_by`). There was no audit table. An EMR has to answer three questions
+-- and this one could answer none of them: *who wrote this prescription*, *who changed the
+-- fee on this invoice*, *who opened this chart*. Under DPDP 2023 that is the
+-- accountability obligation; in a medico-legal dispute it is the difference between "the
+-- clinic's record" and "Dr X's record".
+--
+-- Three parts, and one deliberate restraint:
+--
+--   1. `created_by` / `updated_by` on the six records tables, filled by trigger from
+--      `auth.uid()` — never from the client. An UPDATE cannot rewrite `created_by`, and
+--      `updated_by` is the caller, not whatever the patch said.
+--   2. `audit_events`: append-only, owner-readable, written by AFTER triggers on the same
+--      six tables plus one explicit "chart opened" call from the app.
+--   3. The restraint: **the audit stores changed column names, not clinical text.** Values
+--      are copied only for a short whitelist of status/money/identity columns. An audit
+--      table that duplicates every allergy, note and prescription is a second copy of the
+--      medical record with the same protection needs and none of the retention controls —
+--      so this one records *that* `allergies` changed and *who* changed it, and leaves the
+--      value where it lives. Money, status, role and archive changes keep their values,
+--      because those are the ones a dispute is actually about.
+-- =============================================================================
+do $migration26$
+begin
+  if public.app_schema_version() >= 26 then
+    raise notice 'schema 26 (attribution and audit) already applied - skipping';
+    return;
+  end if;
+
+  ---------------------------------------------------------------- the columns
+  execute $sql26a$
+  alter table public.patients add column if not exists created_by uuid;
+  alter table public.patients add column if not exists updated_by uuid;
+  alter table public.appointments add column if not exists created_by uuid;
+  alter table public.appointments add column if not exists updated_by uuid;
+  alter table public.consultations add column if not exists created_by uuid;
+  alter table public.consultations add column if not exists updated_by uuid;
+  alter table public.invoices add column if not exists created_by uuid;
+  alter table public.invoices add column if not exists updated_by uuid;
+  alter table public.staff add column if not exists created_by uuid;
+  alter table public.staff add column if not exists updated_by uuid;
+  alter table public.clinics add column if not exists created_by uuid;
+  alter table public.clinics add column if not exists updated_by uuid;
+  $sql26a$;
+
+  ------------------------------------------------------------- attribution
+  -- One function for all six tables. The client can send these columns and it changes
+  -- nothing: an UPDATE is attributed to the caller, and `created_by` is copied from the
+  -- row that already exists.
+  execute $sql26b$
+  create or replace function public.attribution()
+  returns trigger language plpgsql security definer set search_path = public as $fn$
+  begin
+    if tg_op = 'INSERT' then
+      if new.created_by is null then
+        new.created_by := auth.uid();
+      end if;
+      return new;
+    end if;
+
+    new.created_by := old.created_by;
+    -- A background job (no JWT) keeps whatever it set; a person is always the caller.
+    new.updated_by := coalesce(auth.uid(), old.updated_by);
+    return new;
+  end $fn$;
+  $sql26b$;
+
+  ------------------------------------------------------------------ the log
+  execute $sql26c$
+  create table if not exists public.audit_events (
+    id uuid primary key default gen_random_uuid(),
+    clinic_id uuid not null references public.clinics(id) on delete cascade,
+    table_name text not null check (char_length(table_name) between 1 and 40),
+    row_id uuid,
+    action text not null check (action in ('insert','update','delete','view')),
+    actor_id uuid,
+    actor_role text not null default '',
+    at timestamptz not null default now(),
+    diff jsonb not null default '{}'::jsonb
+  );
+  create index if not exists audit_events_clinic_at_idx on public.audit_events (clinic_id, at desc);
+  create index if not exists audit_events_row_idx on public.audit_events (table_name, row_id);
+  create index if not exists audit_events_actor_idx on public.audit_events (actor_id, at desc);
+
+  alter table public.audit_events enable row level security;
+  -- Read: the owner. Nobody else reads the log, and nobody at all edits or removes a row.
+  drop policy if exists audit_events_read on public.audit_events;
+  create policy audit_events_read on public.audit_events for select to authenticated
+    using (public.is_clinic_owner(clinic_id));
+  revoke insert, update, delete on public.audit_events from anon, authenticated;
+  comment on table public.audit_events is
+    'Append-only record of who wrote what and who opened which chart (SEC-03). Values are kept only for status/money/identity columns; clinical text is recorded as a changed column name.';
+
+  -- Append-only is enforced, not documented: an UPDATE or a DELETE on this table raises,
+  -- whoever asks. (Row-level security already denies both; this is the second lock, and it
+  -- is the one that also stops a future policy mistake.)
+  create or replace function public.audit_events_immutable()
+  returns trigger language plpgsql as $fn$
+  begin
+    raise exception 'the audit log is append-only' using errcode = '42501';
+  end $fn$;
+  drop trigger if exists audit_events_immutable_trg on public.audit_events;
+  create trigger audit_events_immutable_trg before update or delete on public.audit_events
+    for each row execute function public.audit_events_immutable();
+  $sql26c$;
+
+  ---------------------------------------------------------------- the writer
+  execute $sql26d$
+  -- Columns whose *values* are worth keeping. Everything else is recorded by name only:
+  -- see the note at the top of this section.
+  create or replace function public.audit_safe_value(p_column text)
+  returns boolean language sql immutable as $fn$
+    select p_column = any (array[
+      'id','clinic_id','branch_id','patient_id','doctor_id','staff_id','appointment_id',
+      'status','archived','active','role','code','kind','source','gender','blood_group',
+      'total_paise','paid_paise','fee_paise','follow_up_fee_paise','consultation_fee_paise',
+      'gst_rate','plan','seats','scheduled_on','scheduled_at','duration_minutes',
+      'cancelled_at','voided_at','created_at','updated_at','created_by','updated_by',
+      'invited_by','closed_by','sent_by','booking_ref','user_id','slot_minutes',
+      'day_start','day_end','follow_up_days','booking_enabled'
+    ]);
+  $fn$;
+
+  create or replace function public.audit_row()
+  returns trigger language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_before jsonb;
+    v_after jsonb;
+    v_changed text[] := '{}';
+    v_before_safe jsonb := '{}'::jsonb;
+    v_after_safe jsonb := '{}'::jsonb;
+    v_clinic uuid;
+    v_row uuid;
+    v_key text;
+    v_action text := lower(tg_op);
+  begin
+    if tg_op = 'DELETE' then
+      v_before := to_jsonb(old);
+      v_after := '{}'::jsonb;
+    elsif tg_op = 'UPDATE' then
+      v_before := to_jsonb(old);
+      v_after := to_jsonb(new);
+    else
+      v_before := '{}'::jsonb;
+      v_after := to_jsonb(new);
+    end if;
+
+    -- `clinics` is the one table whose clinic id is its own id.
+    v_clinic := coalesce((v_after ->> 'clinic_id')::uuid, (v_before ->> 'clinic_id')::uuid,
+                         nullif(v_after ->> 'id', '')::uuid, nullif(v_before ->> 'id', '')::uuid);
+    v_row := coalesce(nullif(v_after ->> 'id', '')::uuid, nullif(v_before ->> 'id', '')::uuid);
+    if v_clinic is null then
+      return null;                      -- nothing to file it under
+    end if;
+
+    if tg_op = 'UPDATE' then
+      for v_key in select jsonb_object_keys(v_after) loop
+        if v_before -> v_key is distinct from v_after -> v_key then
+          v_changed := array_append(v_changed, v_key);
+          if public.audit_safe_value(v_key) then
+            v_before_safe := v_before_safe || jsonb_build_object(v_key, v_before -> v_key);
+            v_after_safe := v_after_safe || jsonb_build_object(v_key, v_after -> v_key);
+          end if;
+        end if;
+      end loop;
+      if coalesce(array_length(v_changed, 1), 0) = 0 then
+        return null;                    -- a touch with no change is not an event
+      end if;
+    elsif tg_op = 'INSERT' then
+      for v_key in select jsonb_object_keys(v_after) loop
+        if public.audit_safe_value(v_key) then
+          v_after_safe := v_after_safe || jsonb_build_object(v_key, v_after -> v_key);
+        end if;
+      end loop;
+    else
+      for v_key in select jsonb_object_keys(v_before) loop
+        if public.audit_safe_value(v_key) then
+          v_before_safe := v_before_safe || jsonb_build_object(v_key, v_before -> v_key);
+        end if;
+      end loop;
+    end if;
+
+    insert into public.audit_events (clinic_id, table_name, row_id, action, actor_id, actor_role, diff)
+    values (v_clinic, tg_table_name, v_row, v_action, auth.uid(),
+            coalesce((select s.role from public.staff s
+                       where s.clinic_id = v_clinic and s.user_id = auth.uid() and s.active limit 1), ''),
+            jsonb_build_object('changed', to_jsonb(v_changed), 'before', v_before_safe, 'after', v_after_safe));
+    return null;
+  end $fn$;
+
+  -- One trigger per table, and one attribution trigger beside it.
+  drop trigger if exists patients_attribution on public.patients;
+  create trigger patients_attribution before insert or update on public.patients
+    for each row execute function public.attribution();
+  drop trigger if exists patients_audit on public.patients;
+  create trigger patients_audit after insert or update or delete on public.patients
+    for each row execute function public.audit_row();
+
+  drop trigger if exists appointments_attribution on public.appointments;
+  create trigger appointments_attribution before insert or update on public.appointments
+    for each row execute function public.attribution();
+  drop trigger if exists appointments_audit on public.appointments;
+  create trigger appointments_audit after insert or update or delete on public.appointments
+    for each row execute function public.audit_row();
+
+  drop trigger if exists consultations_attribution on public.consultations;
+  create trigger consultations_attribution before insert or update on public.consultations
+    for each row execute function public.attribution();
+  drop trigger if exists consultations_audit on public.consultations;
+  create trigger consultations_audit after insert or update or delete on public.consultations
+    for each row execute function public.audit_row();
+
+  drop trigger if exists invoices_attribution on public.invoices;
+  create trigger invoices_attribution before insert or update on public.invoices
+    for each row execute function public.attribution();
+  drop trigger if exists invoices_audit on public.invoices;
+  create trigger invoices_audit after insert or update or delete on public.invoices
+    for each row execute function public.audit_row();
+
+  drop trigger if exists staff_attribution on public.staff;
+  create trigger staff_attribution before insert or update on public.staff
+    for each row execute function public.attribution();
+  drop trigger if exists staff_audit on public.staff;
+  create trigger staff_audit after insert or update or delete on public.staff
+    for each row execute function public.audit_row();
+
+  drop trigger if exists clinics_attribution on public.clinics;
+  create trigger clinics_attribution before insert or update on public.clinics
+    for each row execute function public.attribution();
+  drop trigger if exists clinics_audit on public.clinics;
+  create trigger clinics_audit after insert or update or delete on public.clinics
+    for each row execute function public.audit_row();
+  $sql26d$;
+
+  -------------------------------------------------------- reading and opening
+  execute $sql26e$
+  -- The "who opened this chart" half. The client asks; the server decides who the caller
+  -- is and whether they may see the patient at all, so a hand-written request cannot
+  -- attribute an open to somebody else or file one against another clinic.
+  create or replace function public.log_chart_open(p_patient uuid)
+  returns boolean language plpgsql security definer set search_path = public as $fn$
+  declare
+    p public.patients;
+  begin
+    select * into p from public.patients where id = p_patient;
+    if not found then
+      return false;
+    end if;
+    if not public.has_role(p.clinic_id, array['owner','doctor','frontdesk']) then
+      return false;
+    end if;
+    insert into public.audit_events (clinic_id, table_name, row_id, action, actor_id, actor_role, diff)
+    values (p.clinic_id, 'patients', p.id, 'view', auth.uid(),
+            coalesce((select s.role from public.staff s
+                       where s.clinic_id = p.clinic_id and s.user_id = auth.uid() and s.active limit 1), ''),
+            '{}'::jsonb);
+    return true;
+  end $fn$;
+  revoke all on function public.log_chart_open(uuid) from public, anon;
+  grant execute on function public.log_chart_open(uuid) to authenticated;
+
+  -- The owner's read of the log, newest first, with the actor's name resolved. Also the
+  -- export path SEC-03 asked for: the client turns this into CSV.
+  create or replace function public.audit_trail(p_clinic uuid, p_limit integer default 200)
+  returns jsonb language plpgsql stable security definer set search_path = public as $fn$
+  declare
+    v_limit integer := greatest(1, least(1000, coalesce(p_limit, 200)));
+  begin
+    if not public.is_clinic_owner(p_clinic) then
+      raise exception 'only a clinic owner can read the audit log' using errcode = '42501';
+    end if;
+
+    return coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', e.id, 'at', e.at, 'table', e.table_name, 'row_id', e.row_id,
+               'action', e.action, 'actor_id', e.actor_id, 'actor_role', e.actor_role,
+               'actor', coalesce(nullif(s.full_name, ''), p2.full_name, 'Someone'),
+               'changed', coalesce(e.diff -> 'changed', '[]'::jsonb),
+               'before', coalesce(e.diff -> 'before', '{}'::jsonb),
+               'after', coalesce(e.diff -> 'after', '{}'::jsonb)) order by e.at desc)
+        from (select * from public.audit_events a
+               where a.clinic_id = p_clinic order by a.at desc limit v_limit) e
+        left join public.staff s on s.clinic_id = e.clinic_id and s.user_id = e.actor_id
+        left join public.profiles p2 on p2.id = e.actor_id), '[]'::jsonb);
+  end $fn$;
+  revoke all on function public.audit_trail(uuid, integer) from public, anon;
+  grant execute on function public.audit_trail(uuid, integer) to authenticated;
+  $sql26e$;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (26, 'attribution-and-audit', '1.46.0',
+          'created_by/updated_by filled from the JWT on six records tables; append-only audit_events written by triggers, with values kept only for status/money/identity columns; log_chart_open() and an owner-only audit_trail()')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 26, applied_at = now(),
+    notes = 'attribution and audit: who wrote what, who opened which chart, append-only log with clinical text recorded by column name'
+   where schema_version < 26;
+end $migration26$;
+
+-- =============================================================================
+-- §27 · A CONFIRMED EMAIL IS WHAT CLAIMS A SEAT
+--
+-- SEC-08. `accept_invite()` handed a seat to whoever was signed in with the invited
+-- address — and "signed in" was the whole test, because whether that address had ever
+-- been proved belonged to a hosted-project setting (`Confirm email`, on by default and
+-- switchable). An invite addressed to `owner@clinic.in` could therefore be claimed by
+-- someone who signed up with that address and never opened the mail: the seat, the role
+-- and the clinic's data came with it. A guarantee that depends on an operator not
+-- flipping a dashboard switch is not a guarantee.
+--
+-- The fix is one check, in the function that grants the seat: the account claiming the
+-- invite must have `email_confirmed_at` set in `auth.users`. That column is written by
+-- GoTrue when the confirmation link is followed, it is not in the JWT and cannot be
+-- forged by the client, and a `security definer` function reads it as the owner.
+--
+-- Why not the JWT claim the audit suggested: Supabase's access token does not carry
+-- `email_confirmed_at`, so a check on it would have failed closed for *every* invitee —
+-- a migration that looks like a fix and breaks the only path it protects. The
+-- authoritative row is read instead, and the JWT claim is honoured as well if a future
+-- token ever carries it. A missing row fails closed with its own sentence, because "no
+-- account" and "confirmed account" must not look alike.
+--
+-- Everything else about the function is unchanged and is copied from the last
+-- definition (§21): branch landing, the `on conflict do nothing` insert, the profile's
+-- default clinic.
+-- =============================================================================
+do $migration27$
+begin
+  if public.app_schema_version() >= 27 then
+    raise notice 'schema 27 (verified-email invites) already applied - skipping';
+    return;
+  end if;
+
+  execute $sql27a$
+  create or replace function public.accept_invite(p_token uuid default null)
+  returns uuid language plpgsql security definer set search_path = public as $fn$
+  declare
+    inv public.invites;
+    email_now text;
+    v_staff uuid;
+    v_confirmed timestamptz;
+    v_account_exists boolean;
+  begin
+    email_now := lower(coalesce(auth.jwt() ->> 'email', ''));
+    if email_now = '' then raise exception 'not authenticated' using errcode = '42501'; end if;
+
+    -- The account must exist and its address must have been proved. Both facts come from
+    -- `auth.users`, which the client cannot write; the JWT claim is honoured too, if this
+    -- project's tokens ever carry it.
+    select true, email_confirmed_at into v_account_exists, v_confirmed
+      from auth.users where id = auth.uid();
+    if not coalesce(v_account_exists, false) then
+      raise exception 'this account has no confirmed address' using errcode = '42501';
+    end if;
+    if v_confirmed is null
+       and nullif(auth.jwt() ->> 'email_confirmed_at', '') is null then
+      raise exception 'confirm your email address before joining a clinic' using errcode = '42501';
+    end if;
+
+    select * into inv from public.invites
+      where lower(email) = email_now
+        and accepted_at is null
+        and expires_at > now()
+        and (p_token is null or token = p_token)
+      order by created_at desc
+      limit 1;
+    if inv.id is null then raise exception 'no pending invitation for this email' using errcode = '42501'; end if;
+
+    insert into public.staff (clinic_id, user_id, full_name, role, specialty, qualification, phone, email)
+    values (inv.clinic_id, auth.uid(),
+            coalesce(nullif(inv.full_name, ''), split_part(email_now, '@', 1)),
+            inv.role, inv.specialty, inv.qualification, inv.phone, email_now)
+    on conflict do nothing
+    returning id into v_staff;
+    if v_staff is null then
+      select id into v_staff from public.staff
+       where clinic_id = inv.clinic_id and user_id = auth.uid()
+       limit 1;
+    end if;
+
+    if inv.branch_id is not null and v_staff is not null then
+      update public.staff_branches
+         set active = false, updated_at = now()
+       where staff_id = v_staff and branch_id <> inv.branch_id and active;
+      insert into public.staff_branches (staff_id, branch_id, active)
+      values (v_staff, inv.branch_id, true)
+      on conflict (staff_id, branch_id) do update set active = true, updated_at = now();
+      update public.profiles
+         set active_branch_id = inv.branch_id, branch_scope = 'branch'
+       where id = auth.uid();
+    end if;
+
+    update public.invites set accepted_at = now() where id = inv.id;
+    update public.profiles set default_clinic_id = inv.clinic_id
+     where id = auth.uid() and default_clinic_id is null;
+    return inv.clinic_id;
+  end $fn$;
+  revoke all on function public.accept_invite(uuid) from public, anon;
+  grant execute on function public.accept_invite(uuid) to authenticated;
+  $sql27a$;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (27, 'verified-email-invites', '1.46.0',
+          'accept_invite() refuses an address that has never been confirmed, so the invite guarantee no longer depends on a hosted-project setting')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 27, applied_at = now(),
+    notes = 'verified-email invites: a seat is claimed by a confirmed address, checked against auth.users inside accept_invite()'
+   where schema_version < 27;
+end $migration27$;
+
+
+-- =============================================================================
+-- §28 · THE SCHEMA VERSION IS NOT A PUBLIC TABLE
+--
+-- SEC-13, and the first half of SEC-12.
+--
+-- SEC-13. `app_meta` and `schema_migrations` carried `for select to authenticated
+-- using (true)` policies, so every signed-in seat of every clinic could read the
+-- whole migration history and the notes column — global platform metadata, nothing
+-- to do with their clinic, and a standing invitation to read whatever column the
+-- next migration adds there. The app never needed the tables: it calls
+-- `app_schema_version()`. So the tables stop being readable and the function keeps
+-- working, by becoming `security definer` with a pinned search_path — the same
+-- shape every other privileged read in this file uses. Both read as the owner and
+-- return one integer / one fixed list; nothing about a clinic is in either.
+--
+-- `app_migrations()` loses its grant to `authenticated`: nothing in the client calls
+-- it (the About tab was cut back to the app version by product decision), and a
+-- support engineer reads the registry from the SQL editor, where they are already
+-- the owner.
+--
+-- The policies are dropped as well as the grants. A revoke is a grant-table fact and
+-- a `using (true)` policy is a policy fact; leaving the policy behind means the next
+-- person who grants select re-opens the hole without noticing.
+--
+-- SEC-12, first half: **guardian consent**. DPDP §9 wants verifiable parental consent
+-- before a child's data is processed, and the schema had no place to record who gave
+-- it: `patients.dob` and nothing else. Three columns, filled by the desk or the
+-- booking form, are what make the notice at collection truthful — the clinic can now
+-- name the adult who consented and reach them.
+--
+-- Verification (an OTP to the guardian) is deliberately *not* claimed here: it is a
+-- product decision about how a paediatric front desk works, and `docs/DPDP.md` says
+-- plainly that these columns record consent, they do not prove it.
+-- =============================================================================
+do $migration28$
+begin
+  if public.app_schema_version() >= 28 then
+    raise notice 'schema 28 (metadata privacy + guardian consent) already applied - skipping';
+    return;
+  end if;
+
+  execute $sql28a$
+  create or replace function public.app_schema_version()
+  returns integer language sql stable security definer set search_path = public as $fn$
+    select schema_version from public.app_meta limit 1;
+  $fn$;
+
+  create or replace function public.app_migrations()
+  returns table (version integer, name text, app_version text, applied_at timestamptz, summary text)
+  language sql stable security definer set search_path = public as $fn$
+    select version, name, app_version, applied_at, summary
+    from public.schema_migrations order by version desc;
+  $fn$;
+
+  revoke all on function public.app_schema_version() from public;
+  grant execute on function public.app_schema_version() to authenticated, anon;
+  revoke all on function public.app_migrations() from public, anon, authenticated;
+  grant execute on function public.app_migrations() to service_role;
+
+  -- Row-level security stays on, and the permissive read policies go: with no policy
+  -- the default is denial, so a future grant alone would not re-open the tables.
+  alter table public.app_meta enable row level security;
+  drop policy if exists app_meta_read on public.app_meta;
+  alter table public.schema_migrations enable row level security;
+  drop policy if exists schema_migrations_read on public.schema_migrations;
+
+  revoke all on public.app_meta, public.schema_migrations from anon, authenticated;
+  $sql28a$;
+
+  execute $sql28b$
+  alter table public.patients add column if not exists guardian_name text not null default ''
+    check (char_length(guardian_name) <= 120);
+  alter table public.patients add column if not exists guardian_phone text not null default ''
+    check (char_length(guardian_phone) <= 24);
+  alter table public.patients add column if not exists guardian_relation text not null default ''
+    check (char_length(guardian_relation) <= 40);
+  comment on column public.patients.guardian_name is
+    'The adult who consented on behalf of a patient under 18 (DPDP 2023 §9). Records consent; does not prove it.';
+  $sql28b$;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (28, 'privacy-baseline', '1.46.0',
+          'app_meta and schema_migrations stop being readable and are reached only through definer functions; patients gain guardian name, phone and relation for consent on behalf of a minor')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 28, applied_at = now(),
+    notes = 'metadata privacy - the schema registry is read through a definer function, not a policy - patients carry guardian consent fields'
+   where schema_version < 28;
+end $migration28$;
+
 
 
 commit;

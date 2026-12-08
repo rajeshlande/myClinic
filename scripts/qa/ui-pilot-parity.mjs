@@ -93,7 +93,11 @@ try {
       const suffix = mode === 'boardui' ? '?ui=boardui' : '';
       await page.goto(`${url.origin}/#/app/${route}${suffix}`, { waitUntil: 'networkidle' });
       await page.waitForTimeout(1200);
-      await page.addScriptTag({ content: AXE });
+      // axe is injected with Runtime.evaluate, not addScriptTag: the app ships a
+      // Content-Security-Policy with `script-src 'self'`, and an injected inline
+      // <script> is exactly what it refuses. That is the policy working; the auditor
+      // is not the audited, so it runs outside the page's CSP.
+      await page.evaluate(AXE);
       const measured = await measure(page);
       const rtlOverflow = await measureRtl(page);
       results.push({ mode, route, label, ...measured, rtlOverflow, consoleErrors: consoleErrors.length });

@@ -263,7 +263,7 @@ function storageOf(storage) {
   try {
     if (globalThis.localStorage) return globalThis.localStorage;
   } catch {
-    /* strict iframe */
+    /* a strict iframe blocks storage: the in-memory map below is the fallback */
   }
   const memory = new Map();
   return {
@@ -323,6 +323,67 @@ export function normalizeOrigin(raw) {
 /** An email, normalised: trimmed, lowercased. Matching is Central's, not ours. */
 export function normalizeEmail(raw) {
   return String(raw ?? '').trim().toLowerCase();
+}
+
+/**
+ * Domain separation for the lookup hash (SEC-16).
+ *
+ * A bare `sha256(email)` is a digest of a value from a space small enough to enumerate, so the
+ * prefix at least stops a digest taken from somewhere else — any other system's hash of the same
+ * address — from matching this one. It does not make the digest a secret: whoever holds the
+ * Central database *and* a candidate list can still confirm an address. That is a real
+ * limitation of hash-only lookup and it is stated in `docs/CENTRAL-EMAIL-HASH.md` rather than
+ * papered over; the gain is that a dump of Central is no longer a readable mailing list, and a
+ * support engineer looking at a row no longer sees a person's address.
+ */
+export const CENTRAL_EMAIL_HASH_PREFIX = 'myclinic:central:email:v1\u241f';
+
+/**
+ * The address as the digest sees it.
+ *
+ * **Not** `normalizeEmail()`. That one is `trim()` + `toLowerCase()`, and `String.trim()` strips
+ * every kind of whitespace — a tab, a newline pasted in with the address — while Postgres'
+ * `btrim(x)` strips **spaces only**. Executing both sides showed the divergence: an address
+ * pasted with a trailing newline hashed differently in the browser and in SQL, which would make
+ * a licence that exists read as *missing*. So the digest trims one explicit ASCII set on both
+ * sides, and `normalizeEmail()` is left alone because changing it would invalidate every sealed
+ * lease already on a clinic's device.
+ *
+ * The separator is U+241F (a control picture, `chr(9247)` in SQL) rather than NUL: PostgreSQL
+ * refuses `chr(0)` outright — `null character not permitted` — so a NUL could never have been
+ * reproduced on the Central side at all.
+ */
+export function hashEmailInput(raw) {
+  return String(raw ?? '')
+    .replace(/^[ \t\r\n\f\v]+|[ \t\r\n\f\v]+$/g, '')
+    .toLowerCase();
+}
+
+/**
+ * The email as Central matches it, hashed. **Lowercase and trimmed first** — the two sides have
+ * to agree on one normalisation or a licence that exists reads as missing, which is the worst
+ * failure this feature can have. The SQL equivalent is documented in
+ * `docs/CENTRAL-EMAIL-HASH.md`; `normalizeEmail()` is the client half of it.
+ *
+ * Returns `''` when there is nothing to hash, or when this browser has no WebCrypto (an
+ * `http://` deployment): the caller then sends the address, exactly as it did before. A build
+ * that quietly sent an empty hash would fail every licence check, so the fallback is explicit.
+ */
+export async function emailLookupHash(raw) {
+  const email = hashEmailInput(raw);
+  if (!email) return '';
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle || typeof TextEncoder !== 'function') return '';
+  const bytes = new TextEncoder().encode(CENTRAL_EMAIL_HASH_PREFIX + email);
+  const digest = await subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** How the card explains which fact identified this clinic. */
+export function centralIdentityLabel(identity) {
+  if (identity === 'hash') return 'Matched on a hashed owner address — Central never sees the address itself';
+  if (identity === 'email') return 'Matched on the owner address — this Central expects the address itself';
+  return '';
 }
 
 /**
@@ -806,6 +867,21 @@ export async function syncCentralSubscription({
   const at = now instanceof Date ? now : new Date(now);
   const subject = { clinicId, origin: normalizedOrigin, email: normalizedEmail, deviceId };
 
+  /**
+   * Which fact identifies this clinic to Central (SEC-16).
+   *
+   * `hash` whenever this browser can compute one: Central then receives a digest and never the
+   * address itself. `email` only when it cannot — no WebCrypto on an `http://` deployment — or
+   * when the Central project predates the migration, which is **detected** rather than
+   * configured, so a self-hosted deployment talking to an older Central keeps working with this
+   * same bundle (see the retry below and `docs/CENTRAL-EMAIL-HASH.md`).
+   *
+   * Declared before `refusal()` because every refusal reports it: a support call needs to know
+   * which fact was on the wire.
+   */
+  const hashedEmail = await emailLookupHash(normalizedEmail);
+  let identity = hashedEmail ? 'hash' : 'email';
+
   const refusal = (extra = {}) => {
     const code = String(extra.code ?? 'CENTRAL-PAUSED');
     return {
@@ -822,6 +898,7 @@ export async function syncCentralSubscription({
       fromCache: false,
       offline: false,
       syncedAt: at.toISOString(),
+      identity,
       ...extra,
       code,
       // Built last, from the code that actually came back: the collection
@@ -843,12 +920,6 @@ export async function syncCentralSubscription({
   }
 
   const url = `${cfg.url}/rest/v1/rpc/${CENTRAL_RPC}`;
-  const body = {
-    p_email: normalizedEmail,
-    p_origin: normalizedOrigin,
-    p_device_id: deviceId,
-  };
-
   // Resolved before the socket, not inside the try: a build with no HTTP client
   // at all is a fault, not an outage, and must never be relabelled as one.
   const doFetch = resolveFetch(fetchImpl);
@@ -860,24 +931,67 @@ export async function syncCentralSubscription({
     });
   }
 
-  const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), CENTRAL_TIMEOUT_MS) : null;
+  /**
+   * Exactly one of the two bodies carries an identifier, and never both: sending the address
+   * "as well" would defeat the whole point of hashing it.
+   */
+  const payloadFor = (mode) => (mode === 'hash'
+    ? { p_email_hash: hashedEmail, p_origin: normalizedOrigin, p_device_id: deviceId }
+    : { p_email: normalizedEmail, p_origin: normalizedOrigin, p_device_id: deviceId });
 
-  let response = null;
-  let transportError = null;
-  try {
-    response = await doFetch(url, {
-      method: 'POST',
-      headers: centralHeaders(cfg),
-      body: JSON.stringify(body),
-      signal: controller?.signal,
-      mode: 'cors',
-      credentials: 'omit',
-    });
-  } catch (error) {
-    transportError = error;
-  } finally {
-    if (timer) clearTimeout(timer);
+  /** One POST, its own deadline, and nothing interpreted. */
+  const post = async (mode) => {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), CENTRAL_TIMEOUT_MS) : null;
+    const body = payloadFor(mode);
+    try {
+      const res = await doFetch(url, {
+        method: 'POST',
+        headers: centralHeaders(cfg),
+        body: JSON.stringify(body),
+        signal: controller?.signal,
+        mode: 'cors',
+        credentials: 'omit',
+      });
+      return { response: res, transportError: null };
+    } catch (error) {
+      return { response: null, transportError: error };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  /**
+   * The body, read **once**: the same bytes have to be readable as a verdict and as a hint
+   * (PostgREST explains a missing function in the body, not in the status). A `Response` has
+   * `text()`; a Response-shaped object from a wrapper or a test may only have `json()`, so both
+   * are accommodated rather than assumed.
+   */
+  const readBody = async (res) => {
+    if (!res) return { text: '', answer: null };
+    if (typeof res.text === 'function') {
+      let text = '';
+      try { text = await res.text(); } catch { text = ''; }
+      let answer = null;
+      try { answer = text ? JSON.parse(text) : null; } catch { answer = null; }
+      return { text, answer };
+    }
+    let answer = null;
+    try { answer = await res.json(); } catch { answer = null; }
+    return { text: '', answer };
+  };
+
+  let { response, transportError } = await post(identity);
+  let { text: bodyText, answer } = await readBody(response);
+
+  // A Central older than the hash migration has no function with this signature: PostgREST
+  // answers 404/PGRST202 rather than guessing. Retry once, in the clear, and say so in the
+  // result instead of failing a licensed clinic for the sake of a server that lags a release.
+  if (identity === 'hash' && response && (response.status === 404 || response.status === 400)
+    && bodyText.includes('PGRST202')) {
+    identity = 'email';
+    ({ response, transportError } = await post('email'));
+    ({ text: bodyText, answer } = await readBody(response));
   }
 
   // Only a real rejection from the network may reach the offline branch. Anything
@@ -923,6 +1037,7 @@ export async function syncCentralSubscription({
       code: 'OFFLINE_GRACE',
       fromCache: true,
       offline: true,
+      identity,
       syncedAt: cached.syncedAt ?? null,
       subscriptionRow: centralSubscriptionRow(lease, { clinicId }),
     };
@@ -935,12 +1050,6 @@ export async function syncCentralSubscription({
     return offline(`Central Auto-Sync answered ${response.status}; the sealed cached licence is still in force.`);
   }
 
-  let answer = null;
-  try {
-    answer = await response.json();
-  } catch {
-    answer = null;
-  }
 
   if (!answer || typeof answer !== 'object') {
     // A 4xx from PostgREST (or a gateway page) is not a verdict on this clinic,
@@ -1000,6 +1109,7 @@ export async function syncCentralSubscription({
       code: code || 'ACTIVE',
       fromCache: false,
       offline: false,
+      identity,
       syncedAt: at.toISOString(),
       subscriptionRow: centralSubscriptionRow(lease, { clinicId }),
     };

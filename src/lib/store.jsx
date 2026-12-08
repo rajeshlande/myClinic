@@ -17,6 +17,7 @@ import {
   canSwitchBranches, resolveBranchScope, rowsForBranchScope, visibleBranches,
 } from './branch-scope.mjs';
 import { rememberError } from './errors.mjs';
+import { noteFault } from './global-errors.mjs';
 import { clinicSlug } from './public-booking.mjs';
 import { TRIAL_DAYS, seatUsage } from './license.mjs';
 import {
@@ -31,11 +32,12 @@ import {
 import { medicineFromDirectoryRow } from './medicines.mjs';
 import { MIN_QUERY_LENGTH } from './drug-search.mjs';
 import {
-  TABLES, mergeFields, readCache, writeCache, purgeExpiredCache, readOutbox, writeOutbox, enqueue,
+  TABLES, mergeFields, readCache, readAnyCache, writeCache, purgeExpiredCache, readOutbox, writeOutbox, enqueue,
+  unsealOfflineWork, hasSealedWork,
   newClientId, replayOutbox, readSyncMeta, writeSyncMeta,
   assertFinalWriteAvailable, containsGuardedWrites, readConflicts, writeConflicts, mergeReplayedOutbox,
 } from './offline.js';
-import { FLUSH_INTERVAL_MS, flushGuard, syncStateAfterFlush, supabaseOutboxDb } from './offline-queue.js';
+import { FLUSH_INTERVAL_MS, SLOW_COOLDOWN_MS, flushGuard, syncStateAfterFlush, supabaseOutboxDb } from './offline-queue.js';
 import { mergeRemoteRow, mirrorState, readDemoSnapshot } from './offline-cache.js';
 
 /**
@@ -106,6 +108,9 @@ export function StoreProvider({ children, session }) {
   stateRef.current = state;
   const licenseInputRef = useRef(null);
   const flushing = useRef(false);
+  // When the last replay hit a request deadline. A ref, not state: it only decides
+  // whether the next tick may try, and re-rendering for it would be noise.
+  const slowUntil = useRef(0);
   const userId = session?.user?.id ?? null;
 
   /* ------------------------------------------------------------------ demo mode */
@@ -278,11 +283,11 @@ export function StoreProvider({ children, session }) {
       setSyncState(navigator.onLine ? 'idle' : 'offline');
     } catch (e) {
       // Offline boot: fall back to this user's cached clinic rather than a blank screen.
-      const cached = mine ? readCache(session.user.id, mine.clinic_id) : null;
-      const anyCache = cached ?? Object.keys(localStorage)
-        .filter((k) => k.startsWith(`myclinic.cache.v2.${session.user.id}.`))
-        .map((k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } })
-        .filter(Boolean)[0];
+      // The snapshot is encrypted since SEC-05b, so reading it is asynchronous — and a
+      // snapshot that cannot be decrypted (shredded key, another device) reads as "no cache"
+      // and does a cold start rather than showing a white screen.
+      const cached = mine ? await readCache(session.user.id, mine.clinic_id) : null;
+      const anyCache = cached ?? await readAnyCache(session.user.id);
 
       if (anyCache?.state) {
         setState({ ...anyCache.state });
@@ -317,9 +322,18 @@ export function StoreProvider({ children, session }) {
     return () => window.removeEventListener('myclinic:demowrite', reread);
   }, [mode, bootDemo]);
 
-  // Pending work is mirrored into React state so the UI can show it.
+  // Pending work is mirrored into React state so the UI can show it. A device that was left
+  // locked has its queue sealed (SEC-05b), so it is unsealed first — and if it cannot be
+  // unsealed the read reports an unreadable queue rather than an empty one, because the change
+  // is still there and only the key is missing.
   useEffect(() => {
     try {
+      if (userId && hasSealedWork(userId)) {
+        unsealOfflineWork(userId)
+          .then(() => { setPending(readOutbox(userId)); setConflicts(readConflicts(userId)); })
+          .catch((e) => noteFault(e, 'Unsealing the queue from a locked session'));
+        return;
+      }
       setPending(readOutbox(userId));
       setConflicts(readConflicts(userId));
     } catch (e) { setError(e.message); setSyncState('error'); }
@@ -370,7 +384,9 @@ export function StoreProvider({ children, session }) {
       return;
     }
     // Four guards, one answer, and the pill's value travels with it.
-    const guard = flushGuard({ mode, userId, online, flushing: flushing.current, queued: ops.length });
+    const guard = flushGuard({
+      mode, userId, online, flushing: flushing.current, queued: ops.length, cooldownUntil: slowUntil.current,
+    });
     if (guard.skip) { if (guard.state) setSyncState(guard.state); return; }
     if (!outboxDb) return;                       // demo build: no client, nothing to flush with
 
@@ -394,15 +410,24 @@ export function StoreProvider({ children, session }) {
       writeOutbox(userId, merged);
       setPending(merged);
 
-      setSyncState(syncStateAfterFlush({ stopped }));
+      const nextState = syncStateAfterFlush({ stopped });
+      setSyncState(nextState);
+      // A deadline was reached: stop knocking for a while instead of re-entering the
+      // loop immediately. A clean run clears the cooldown, so recovery is instant.
+      slowUntil.current = nextState === 'slow' ? Date.now() + SLOW_COOLDOWN_MS : 0;
       if (!stopped) {
         setLastSyncedAt(new Date().toISOString());
         writeSyncMeta({ lastSyncedAt: new Date().toISOString() });
-        if (applied.length) loadLive({ quiet: true }).catch(() => {});
+        // A live reload after a flush used to fail into nothing: the badge went back to
+        // "idle" and the screen kept showing what it had before.
+        if (applied.length) loadLive({ quiet: true }).catch((e) => noteFault(e, 'Refreshing clinic data'));
       }
     } catch (e) {
       setError(e.message ?? 'Sync failed. Changes may remain on this device.');
       setSyncState('error');
+      // The badge said "Sync needs attention" and the reason lived only inside the
+      // sync panel, which is a screen most people never open. Say it once, out loud.
+      noteFault(e, 'Syncing to your clinic');
     } finally {
       flushing.current = false;
     }
@@ -956,8 +981,8 @@ export function StoreProvider({ children, session }) {
       }).catch(() => null);
       if (cancelled) return;
       if (cached?.lease) setCentralSubscription(centralSubscriptionRow(cached.lease, { clinicId }));
-      await syncCentralNow({ silent: true }).catch(() => {});
-    })().catch(() => {});
+      await syncCentralNow({ silent: true }).catch((e) => noteFault(e, 'Checking the subscription'));
+    })().catch((e) => noteFault(e, 'Checking the subscription'));
 
     return () => { cancelled = true; };
   }, [centralEnabled, ready, state.clinic, centralIdentity, syncCentralNow]);
@@ -970,7 +995,7 @@ export function StoreProvider({ children, session }) {
    */
   useEffect(() => {
     if (!centralEnabled) return undefined;
-    const check = () => { syncCentralNow({ silent: true }).catch(() => {}); };
+    const check = () => { syncCentralNow({ silent: true }).catch((e) => noteFault(e, 'Checking the subscription')); };
     const onVisible = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') check();
     };

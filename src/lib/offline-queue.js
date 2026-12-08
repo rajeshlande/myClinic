@@ -12,8 +12,21 @@
  * `syncState`; it asks these functions what to do next.
  */
 
+import { isTimeout } from './http.mjs';
+
 /** How often a live workspace retries the outbox while it is online. */
 export const FLUSH_INTERVAL_MS = 20000;
+
+/**
+ * After a request hits its deadline, leave the connection alone for a while.
+ *
+ * Without this the interval (20 s) and the deadline (15 s) conspire: the loop would
+ * start a replay, wait the full deadline, and start again, so a device on a dead
+ * tether would spend most of its life with a request in flight — which is how a phone
+ * gets hot in a receptionist's drawer. Longer than one tick, short enough that the
+ * queue resumes by itself when the link comes back.
+ */
+export const SLOW_COOLDOWN_MS = 45000;
 
 /**
  * Should this tick flush?
@@ -25,11 +38,14 @@ export const FLUSH_INTERVAL_MS = 20000;
  * `state` is what the pill should say, or `undefined` when it should not change:
  * a demo workspace and a flush already in flight have nothing to report.
  */
-export function flushGuard({ mode, userId, online, flushing, queued }) {
+export function flushGuard({ mode, userId, online, flushing, queued, cooldownUntil = 0, now = Date.now() }) {
   if (mode !== 'live' || !userId) return { skip: true, reason: 'not-live' };
   if (flushing) return { skip: true, reason: 'in-flight' };
   if (!online) return { skip: true, reason: 'offline', state: 'offline' };
   if (!queued) return { skip: true, reason: 'nothing-queued', state: 'idle' };
+  // The last attempt hit its deadline. Nothing queued is lost by waiting, and a device
+  // that retries a dead link every twenty seconds is a battery problem, not diligence.
+  if (cooldownUntil > now) return { skip: true, reason: 'slow', state: 'slow' };
   return { skip: false, reason: 'flush' };
 }
 
@@ -42,7 +58,11 @@ export function flushGuard({ mode, userId, online, flushing, queued }) {
  */
 export function syncStateAfterFlush({ stopped = null } = {}) {
   if (!stopped) return 'idle';
-  return stopped.verdict === 'retry' ? 'offline' : 'error';
+  if (stopped.verdict !== 'retry') return 'error';
+  // Two different sentences: the network is not there, or the network is there and the
+  // server did not answer in time. The second one is not "you are offline", and telling
+  // somebody to check a connection that demonstrably works is how a support call starts.
+  return isTimeout(stopped.error) ? 'slow' : 'offline';
 }
 
 /**

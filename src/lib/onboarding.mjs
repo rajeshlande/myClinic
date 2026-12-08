@@ -277,7 +277,7 @@ export function loadDraft(storage = globalThis.localStorage, blank = emptyForm()
 }
 
 export function clearDraft(storage = globalThis.localStorage) {
-  try { storage.removeItem(DRAFT_KEY); } catch { /* private mode */ }
+  try { storage.removeItem(DRAFT_KEY); } catch { /* private mode: the draft was never stored, so there is nothing to clear */ }
 }
 
 /** Which step a resumed draft should open on: the first incomplete one. */

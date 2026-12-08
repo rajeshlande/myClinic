@@ -15,6 +15,7 @@ import { ToastProvider } from './components/ui.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { PWAProvider } from './lib/pwa.jsx';
 import { PWAWidgets } from './components/PWAWidgets.jsx';
+import FaultWatcher from './components/FaultWatcher.jsx';
 
 applyTheme(readTheme(), readAccent());
 watchSystemTheme(() => { if (readTheme() === 'system') applyTheme('system', readAccent()); });
@@ -61,6 +62,9 @@ const router = createHashRouter([{
         <ToastProvider>
           <ErrorBoundary><App /></ErrorBoundary>
           <PWAWidgets />
+          {/* Inside ToastProvider on purpose — its whole job is to say "that failed"
+              through the toast stack the app already has. It renders nothing itself. */}
+          <FaultWatcher />
           <Boot />
         </ToastProvider>
       </PWAProvider>

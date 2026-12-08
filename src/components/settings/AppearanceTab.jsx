@@ -6,7 +6,7 @@
 
 import { ACCENTS } from '../../lib/theme.js';
 import { PWAStatus } from '../PWAWidgets.jsx';
-import { Card, CardHead, Segmented } from '../ui.jsx';
+import { Card, CardHead, SaveBar, Segmented } from '../ui.jsx';
 import { useKit } from '../uikit/KitContext.jsx';
 import { BellRing, Check, Palette, Save, Smartphone, Sun, WifiOff } from 'lucide-react';
 
@@ -49,7 +49,9 @@ export default function AppearanceTab({ theme, setTheme, changeTheme, accent, se
                 </Field>
               </div>
               <p className="tiny muted">Review-request automation is not available in this build.</p>
-              <Button variant="subtle" icon={Save} onClick={() => saveProfile('preferences')} loading={saving}>Save preferences</Button>
+              <SaveBar note="Reminders and quiet hours belong to your account, not this device.">
+                <Button variant="primary" icon={Save} onClick={() => saveProfile('preferences')} loading={saving}>Save preferences</Button>
+              </SaveBar>
             </div>
           </Card>
 

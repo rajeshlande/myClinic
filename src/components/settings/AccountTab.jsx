@@ -4,25 +4,40 @@
  * markup and copy unchanged.
  */
 
-import { Card, CardHead } from '../ui.jsx';
+import { Avatar, Card, CardHead, SaveBar } from '../ui.jsx';
 import { useKit } from '../uikit/KitContext.jsx';
 import { ExternalLink, LogOut, Save, ShieldCheck, UserRound } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useToast } from '../ui.jsx';
 import { useAuth } from '../../lib/auth-context.jsx';
+import { useSignOutFlow } from '../SignOutDialog.jsx';
+import { useStore } from '../../lib/store.jsx';
+import TwoStepCard from '../TwoStepCard.jsx';
 
 export default function AccountTab({ profile, setProfile, pw, setPw, saveProfile, saving }) {
   const { Button, Field, Input } = useKit();
   const navigate = useNavigate();
   const toast = useToast();
-  const { user, configured, updatePassword, signOut } = useAuth();
+  const { user, configured, updatePassword } = useAuth();
+  const signOutFlow = useSignOutFlow();
+  const store = useStore();
   return (
     <>
         <div className="stack" style={{ gap: 16 }}>
           <Card>
-            <CardHead title="My account" sub={user?.email ?? 'Demo workspace — no live account'} icon={UserRound}
-              action={<Button size="sm" variant="primary" icon={Save} onClick={() => saveProfile('account')} loading={saving}>Save</Button>} />
+            <CardHead title="My account" sub={user?.email ?? 'Demo workspace — no live account'} icon={UserRound} />
             <div className="card-body">
+              {/* The reference opens with the face and the name; here the face is your
+                  initials, and the line under it says where the name is printed. */}
+              <div className="settings-identity">
+                <Avatar name={profile.full_name || 'You'} size="lg" />
+                <div className="settings-identity-text">
+                  <strong>{profile.full_name || 'Add your name'}</strong>
+                  <span className="small muted">
+                    {[profile.designation, store.clinic?.name].filter(Boolean).join(' · ') || 'Printed on the prescriptions you sign'}
+                  </span>
+                </div>
+              </div>
               <div className="form-grid">
                 <Field label="Full name"><Input value={profile.full_name} onChange={(e) => setProfile((p) => ({ ...p, full_name: e.target.value }))} /></Field>
                 <Field label="Designation"><Input value={profile.designation} onChange={(e) => setProfile((p) => ({ ...p, designation: e.target.value }))} placeholder="Consultant Physician" /></Field>
@@ -31,6 +46,9 @@ export default function AccountTab({ profile, setProfile, pw, setPw, saveProfile
                   <Input value={user?.email ?? 'demo@myclinic.app'} disabled />
                 </Field>
               </div>
+              <SaveBar note="Your name and designation are printed on every prescription you sign.">
+                <Button variant="primary" icon={Save} onClick={() => saveProfile('account')} loading={saving}>Save</Button>
+              </SaveBar>
             </div>
           </Card>
 
@@ -53,7 +71,7 @@ export default function AccountTab({ profile, setProfile, pw, setPw, saveProfile
                 <div className="row" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
                   <span className="small muted">Signed in as {user?.email}</span>
                   <span className="spacer" />
-                  <Button size="sm" variant="ghost" icon={LogOut} onClick={async () => { try { await signOut(); navigate('/'); } catch (e) { toast.error(e.message ?? 'Could not sign out.'); } }}>Sign out</Button>
+                  <Button size="sm" variant="ghost" icon={LogOut} onClick={signOutFlow.start}>Sign out</Button>
                 </div>
               </div>
             </Card>
@@ -63,7 +81,13 @@ export default function AccountTab({ profile, setProfile, pw, setPw, saveProfile
               <Button size="sm" variant="subtle" icon={ExternalLink} style={{ marginTop: 10 }} onClick={() => navigate('/setup')}>Open setup guide</Button>
             </Card>
           )}
+
+          {/* SEC-07. Sits under the password, because it is the second half of the same
+              question: what it takes to become this person. Shown in a demo build too —
+              the card is where the setting will live, and it says so. */}
+          <TwoStepCard role={store.role ?? 'owner'} />
         </div>
+      {signOutFlow.dialog}
     </>
   );
 }

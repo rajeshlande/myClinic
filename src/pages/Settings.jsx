@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { Save, ShieldCheck } from 'lucide-react';
+import {
+  Building2, History, Image as ImageIcon, Info, Palette,
+  Receipt, RefreshCw, UserRound, Database, SplitSquareHorizontal,
+} from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
+import SettingsShell from '../components/SettingsShell.jsx';
 import { useAuth } from '../lib/auth-context.jsx';
-import { useToast, Select, Tabs } from '../components/ui.jsx';
+import { useToast, Select } from '../components/ui.jsx';
 import { isValidUpiId, normaliseVpa } from '../lib/upi.mjs';
 import { ACCENTS, applyDensity, applyTheme, readAccent, readTheme, saveAccent, saveTheme } from '../lib/theme.js';
 import { can, ROLE_BLURB, ROLE_LABEL } from '../lib/permissions.js';
@@ -23,6 +27,21 @@ import SyncTab from '../components/settings/SyncTab.jsx';
 import AboutTab from '../components/settings/AboutTab.jsx';
 import PlanDataTab from '../components/settings/PlanDataTab.jsx';
 import BranchesTab from '../components/settings/BranchesTab.jsx';
+import ActivityTab from '../components/settings/ActivityTab.jsx';
+
+/** Rail placement — which group a section belongs to, and the mark it wears. */
+const TAB_META = {
+  clinic: { group: 'Clinic', icon: Building2 },
+  branding: { group: 'Clinic', icon: ImageIcon },
+  billing: { group: 'Clinic', icon: Receipt },
+  branches: { group: 'Clinic', icon: SplitSquareHorizontal },
+  activity: { group: 'System', icon: History },
+  account: { group: 'You', icon: UserRound },
+  appearance: { group: 'You', icon: Palette },
+  plan: { group: 'System', icon: Database },
+  sync: { group: 'System', icon: RefreshCw },
+  about: { group: 'System', icon: Info },
+};
 
 export default function Settings() {
   const store = useStore();
@@ -90,8 +109,20 @@ export default function Settings() {
     ...(canEdit ? [
       { value: 'plan', label: 'Plan & data' },
       { value: 'branches', label: 'Branches' },
+      { value: 'activity', label: 'Activity log' },
     ] : []),
   ];
+  // Where each section sits in the rail. Kept beside the list rather than inside it:
+  // `visibleTabs` is a permission list first, and what a seat sees in it is what the
+  // tests pin — grouping is presentation, and it never re-orders anything.
+  const railGroups = ['Clinic', 'You', 'System']
+    .map((label) => ({
+      label,
+      items: visibleTabs
+        .filter((item) => TAB_META[item.value]?.group === label)
+        .map((item) => ({ ...item, icon: TAB_META[item.value]?.icon })),
+    }))
+    .filter((group) => group.items.length);
   const activeTab = visibleTabs.some((t) => t.value === tab) ? tab : visibleTabs[0].value;
   const clinicState = clinic ?? {};
   // The link Settings hands out has to be the link that works, so it is built from
@@ -238,26 +269,23 @@ export default function Settings() {
     about: <AboutTab />,
     plan: <PlanDataTab planOpen={planOpen} setPlanOpen={setPlanOpen} resetOpen={resetOpen} setResetOpen={setResetOpen} exportAll={exportAll} clinic={clinic} />,
     branches: <BranchesTab />,
+    activity: <ActivityTab clinicId={store.clinic?.id} />,
  };
 
 
   return (
-    <div className="page narrow stack" style={{ gap: 16 }}>
-      <div className="row small" style={{ gap: 8, background: 'var(--surface-2)', padding: '9px 12px', borderRadius: 5 }}>
-        <ShieldCheck size={14} className="muted" />
-        <span className="muted">
-          Signed in as <strong>{ROLE_LABEL[role]}</strong>. {ROLE_BLURB[role]}
-        </span>
-      </div>
-
-      {store.mode === 'live' && canEdit ? <div role="status" className="notice warn">Live clinic, booking, branding, billing and branch changes are temporarily paused until server-side safeguards are verified. Profile saves require an online server response.</div> : null}
-      <Tabs
-        ariaLabel="Settings sections"
-        value={activeTab} onChange={setTab}
-        tabs={visibleTabs}
-      />
+    <SettingsShell
+      groups={railGroups}
+      activeTab={activeTab}
+      onSelect={setTab}
+      roleLabel={ROLE_LABEL[role]}
+      roleBlurb={ROLE_BLURB[role]}
+      notice={store.mode === 'live' && canEdit
+        ? <div role="status" className="notice warn">Live clinic, booking, branding, billing and branch changes are temporarily paused until server-side safeguards are verified. Profile saves require an online server response.</div>
+        : null}
+    >
       {panels[activeTab] ?? null}
-    </div>
+    </SettingsShell>
   );
 }
 

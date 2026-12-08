@@ -18,9 +18,9 @@ jobs:
         # 22 is the declared engine floor (react-router 8 needs >=22.22); 26 is current LTS.
         node: [22, 26]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -33,6 +33,17 @@ jobs:
 
       - name: Unit tests
         run: npm test
+
+      # The suite greps the schema; this *executes* it. `supabase/schema.sql` ships six
+      # levels in 1.46.0 (22 → 28) and nothing in CI had ever run it — the harness existed
+      # and was green locally, which is how an unexecutable migration reaches a clinic.
+      # PGlite is installed here rather than added to the lockfile: the repository does not
+      # vendor a database engine, and this is the one job that needs one.
+      - name: The schema applies (PostgreSQL in WASM)
+        run: |
+          npm i --no-save --no-audit --no-fund @electric-sql/pglite@0.6.2
+          NODE_PATH=node_modules node scripts/qa/schema-pglite.mjs
+          NODE_PATH=node_modules node scripts/qa/central-migration.mjs
 
       - name: Build (default base)
         run: npm run build
@@ -53,14 +64,14 @@ jobs:
         # is the only compiler that knows Deno.serve, Deno.env and the esm.sh
         # import. It caught a BufferSource typing bug that Deploy had happily
         # shipped because Deploy does not type-check.
-        uses: denoland/setup-deno@v2
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: v2.x
 
       - name: Cache Deno's module cache
         # The function imports exactly one module, from a third-party CDN. Cache
         # it, so a rerun does not have to reach esm.sh at all.
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/deno
           key: deno-${{ runner.os }}-${{ hashFiles('supabase/functions/sync-clinic-license/index.ts') }}

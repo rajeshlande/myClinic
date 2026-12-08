@@ -4,6 +4,8 @@ import JavaScriptObfuscator from 'javascript-obfuscator';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { contentSecurityPolicy, metaContentSecurityPolicy } from './src/lib/csp.mjs';
 
 /** Short commit id for support ("which build are you on?"). */
 function commitId() {
@@ -72,12 +74,58 @@ function scopedObfuscation() {
   };
 }
 
+/**
+ * Security headers, generated rather than typed twice.
+ *
+ * `src/lib/csp.mjs` owns the policy. This plugin puts it in the two places the
+ * app can actually carry it:
+ *
+ *   · a <meta http-equiv> in the built index.html — the only mechanism that works
+ *     on GitHub Pages, which is where `.github/workflows/pages.yml` deploys;
+ *   · a `Content-Security-Policy:` line in the /_headers block of dist/_headers,
+ *     replacing the `__CSP__` placeholder — Cloudflare Pages and Netlify read that
+ *     file, and only a real header can carry `frame-ancestors`.
+ *
+ * Injection is build-only on purpose: the dev server serves an inline HMR preamble
+ * and a ws:// socket, so a strict policy there would break `npm run dev` while
+ * proving nothing about what ships.
+ */
+function securityHeaders() {
+  const projects = {
+    supabaseUrl: process.env.VITE_SUPABASE_URL ?? '',
+    centralUrl: process.env.VITE_CENTRAL_SUPABASE_URL ?? '',
+  };
+  const header = contentSecurityPolicy(projects);
+  const meta = metaContentSecurityPolicy(projects);
+  return {
+    name: 'myclinic:security-headers',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        const tag = `    <meta http-equiv="Content-Security-Policy" content="${meta}" />\n`;
+        // After the charset so the document is decoded before anything reads it.
+        return html.replace(/(<meta charset="[^"]*" \/>\n)/, `$1${tag}`);
+      },
+    },
+    writeBundle() {
+      const source = readFileSync('public/_headers', 'utf8');
+      if (!source.includes('Content-Security-Policy: __CSP__')) {
+        this.warn('[security-headers] public/_headers has no __CSP__ placeholder — the header was not written');
+        return;
+      }
+      writeFileSync('dist/_headers', source.replace('Content-Security-Policy: __CSP__', `Content-Security-Policy: ${header}`));
+      this.warn(`[security-headers] CSP written to dist/index.html and dist/_headers (connect-src: ${projects.supabaseUrl ? 'this Supabase project' : "same-origin only"})`);
+    },
+  };
+}
+
 const override = process.env.VITE_BASE;
 const base = override ? (override.endsWith('/') ? override : `${override}/`) : './';
 
 export default defineConfig({
   base,
-  plugins: [react(), tailwindcss(), scopedObfuscation()],
+  plugins: [react(), tailwindcss(), scopedObfuscation(), securityHeaders()],
   // Spike only: BoardUI components import through "@/". The rest of the app keeps
   // its relative imports.
   resolve: {
@@ -100,6 +148,13 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     chunkSizeWarningLimit: 1200,
+    // Fonts are never inlined as data: URIs. Vite inlines assets under 4 KB, and one
+    // fontsource subset is smaller than that — which made the Content-Security-Policy
+    // need `font-src 'self' data:` to let the app render. A font is inert bytes, so
+    // allowing data: there would have been harmless; removing the inlining instead
+    // keeps the policy at 'self' and makes the reason a one-line config decision
+    // rather than a permanent hole. Everything else keeps the default behaviour.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf|eot)$/i.test(file) ? false : undefined),
     rollupOptions: {
       output: {
         // Vite 8 / rolldown requires a function here, not the object form.

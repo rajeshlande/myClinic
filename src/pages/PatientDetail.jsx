@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   ArrowLeft, CalendarPlus, CreditCard, FileText, Pencil, Phone, Mail, MapPin, ShieldAlert, Stethoscope, Trash2, Activity, Pill, Printer, ChevronRight, HeartPulse, Wallet, Clock, HandCoins, Receipt,
@@ -7,6 +7,7 @@ import { useStore } from '../lib/store.jsx';
 import { DocumentFooter, PrintIdentity, WorkspacePrintHeader } from '../components/DocumentChrome.jsx';
 import { safeColor } from '../lib/token-slip.mjs';
 import { can } from '../lib/permissions.js';
+import { logChartOpen } from '../lib/audit.mjs';
 import { useToast, Avatar, Badge, Card, CardHead, EmptyState, Modal, Tabs, Progress } from '../components/ui.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
@@ -43,6 +44,13 @@ export default function PatientDetail() {
   const canCollect = can(role, 'invoice:collect');
 
   const patient = store.patients.find((p) => p.id === id);
+
+  // SEC-03: a chart open is itself an event. The server checks the seat and the clinic —
+  // this call only names the patient — and the result never gates the page, because a
+  // patient must be readable even when the log is not.
+  const chartId = patient?.id;
+  useEffect(() => { if (chartId) logChartOpen(chartId); }, [chartId]);
+
   const visits = useMemo(() => (patient ? patientVisits(store.consultations, patient.id) : []), [store.consultations, patient]);
   const appts = useMemo(() => store.appointments.filter((a) => a.patient_id === id).sort((a, b) => `${b.scheduled_on}${b.scheduled_at}`.localeCompare(`${a.scheduled_on}${a.scheduled_at}`)), [store.appointments, id]);
   const invoices = useMemo(() => store.invoices.filter((i) => i.patient_id === id).sort((a, b) => b.issued_on.localeCompare(a.issued_on)), [store.invoices, id]);
@@ -180,6 +188,15 @@ export default function PatientDetail() {
               {patient.allergies ? <span className="tag" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}><ShieldAlert size={10} /> Allergy: {patient.allergies}</span> : null}
             </div>
             {patient.address ? <p className="tiny faint">{patient.address}</p> : null}
+            {/* DPDP §9: who consented for a child. Shown, because a consent nobody can find
+                is not much of a consent. */}
+            {patient.guardian_name ? (
+              <p className="tiny muted" style={{ margin: 0 }}>
+                Guardian: <strong>{patient.guardian_name}</strong>
+                {patient.guardian_relation ? ` (${patient.guardian_relation})` : ''}
+                {patient.guardian_phone ? ` · ${patient.guardian_phone}` : ''}
+              </p>
+            ) : null}
           </div>
           <div className="stack" style={{ gap: 8, minWidth: 190 }}>
             <div className="row" style={{ gap: 8 }}>

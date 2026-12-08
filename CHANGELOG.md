@@ -3,6 +3,82 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.46.0] — 2026-12-02 · schema 28
+
+**A clinic's data, a browser's trust, and one database paste.** This release is mostly about who
+can see what: the session ends itself, every record says who wrote it, the browser refuses script
+it was not told about, and the licence check stops carrying the owner's email address to a second
+project. It also adds six schema levels in one go, so — for the first time since 1.42.0 — **paste
+`supabase/schema.sql` once** after deploying.
+
+**Signing in, and staying signed in.** Settings gains a two-step card: a verified authenticator
+factor is enrolled with TOTP, and the app shell is a wall a session that holds one cannot pass
+without presenting it. An idle session locks itself, the lock screen covers the full viewport at
+`z-index 400` with the shell `inert` (Escape, the backdrop and Tab do not dismiss it), and it stays
+locked across a reload. Signing out asks first, with a count of what has not been saved yet.
+
+**An audit trail you can read.** Six tables now carry `created_by`/`updated_by`, set by trigger from
+`auth.uid()` — never from the patch, so an UPDATE cannot claim to be someone else. Every create,
+change and delete plus every chart open lands in an append-only `audit_events` table that only the
+clinic owner can read, through `audit_trail()`; Settings → Activity renders it.
+
+**The browser stops trusting what it is given.** A `connect-src` allowlist is built from the project
+URL, unhandled rejections become a fault and one toast rather than a silent dead button, the request
+layer gives up on a hanging socket at a deadline and classifies the failure as retryable, and the
+pending-work snapshot is sealed with AES-GCM-256 under a non-extractable key. `tests/no-silent-catches`
+fails the build on another empty `catch`.
+
+**The public surface is harder to abuse.** A booking reference is now a credential:
+`SUNR-XXXXXXXX`, eight characters from `gen_random_bytes`, unique across every clinic instead of per
+clinic, and lookup/cancel require the last four digits of the booking phone. `public_book`, the
+lookup and the cancel functions all spend from a bounded anonymous rate limiter before doing any
+work. An invitation can only be claimed by an address whose email is **confirmed**, checked inside
+`accept_invite()`, so the guarantee no longer depends on a dashboard switch.
+
+**Archiving is not a front-desk decision.** A trigger makes archiving (and restoring) a patient
+owner-or-doctor only, and a patient cannot be moved between clinics.
+
+**Privacy, written down.** `docs/DPDP.md` names the fiduciary, the retention schedule, the five
+rights with turnaround, and the breach path; the app gains a Privacy page that reads it, and
+`patients` gains `guardian_name` / `guardian_phone` / `guardian_relation` for consent taken on
+behalf of a minor. `app_meta` and `schema_migrations` stop being readable by any seat — the version
+is read through the `app_schema_version()` definer function, and the permissive `using (true)`
+policies are gone, so RLS is default-deny.
+
+**The licence check stops carrying the address.** The app now posts
+`sha256("myclinic:central:email:v1␟" + trimmed address)` to the licensing project instead of the
+address itself; that project has been migrated to accept a digest (its original function is
+preserved, byte for byte, behind a resolver) and verified in the database: 4 of 4 subscriptions
+carry a digest, exactly one public RPC, the client's digest expression computed in SQL matches the
+browser's. A Central that predates this answers `PGRST202` and gets one fallback call in the clear,
+so this build works against either. Honest limit: a digest is pseudonymisation, not anonymity.
+
+**Release plumbing.** `sbom.cdx.json` (CycloneDX 1.5) and `public/THIRD-PARTY-NOTICES.txt` are
+generated from the lockfile and gated for drift; `docs/DEPENDENCIES.md` is generated too, and the
+page that claimed 59 packages while the tree had 219 now cannot drift. Every `uses:` in both
+workflows is pinned to a 40-hex commit.
+
+**CI finally runs the schema.** `scripts/qa/schema-pglite.mjs` applies `supabase/schema.sql` to
+PostgreSQL-in-WASM from blank, applies it a second time (every level must skip itself, not fail),
+checks the version it lands on, and asserts the behaviours of 23–28 — the reservation that a
+five-character-clean `BK-XXXXXX` reference, a one-argument lookup and no rate limiter are all gone.
+It is a CI step from this release. `supabase/schema-tests.sql` stays the manual suite against a real
+project, and two of its expectations had silently aged out of the schema (§23's reference format,
+and the dropped one-argument lookup/cancel calls); both are fixed, and the file now says at the top
+that CI does not run it.
+
+**What you have to do.** Paste all of `supabase/schema.sql` once in the Supabase SQL editor — it
+upgrades 22 → 28 in place, is additive and idempotent, and deletes nothing (`check:contributing`
+fails the build on a destructive statement). Old builds keep working after the paste, because
+`app_schema_version()` stays executable by `anon`; only direct table reads of `app_meta` and
+`schema_migrations` are revoked, and the app never read those directly. `SCHEMA_VERSION` is 28.
+
+**Gates.** 1083/1083 unit tests across 84 files, `vite build`, `check:pages`, `check:contributing`
+35/35 (version 1.46.0 / 1.46.0 / 1.46.0 · schema 28), `test:security`, and `qa:central` 51/51 — the
+last of which executes Central's own published schema in PostgreSQL-in-WASM, applies the migration,
+re-runs `schema.sql` on top of it, and rolls it back. The one check that has not run is the live
+HTTPS probe against Central (`npm run qa:central -- --against-project`).
+
 ## [1.45.0] — 2026-12-02 · schema 22
 
 **One row anatomy across the app.** Every list that shows records — patients, billing,

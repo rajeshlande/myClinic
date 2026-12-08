@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, CheckCheck, CloudOff, Cloud, RefreshCw, Scale, Trash2, ChevronRight, Database, WifiOff,
+  AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, CheckCheck, CloudOff, Cloud, RefreshCw, Scale, Trash2, ChevronRight, Database, WifiOff, Timer,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { useToast, Badge, Button, Modal } from './ui.jsx';
@@ -22,12 +22,19 @@ export function SyncBadge({ onOpen }) {
   const { online, pending, conflicts, syncState, flushNow } = store;
   const [busy, setBusy] = useState(false);
 
-  if (online && !pending.length && !conflicts.length && syncState !== 'syncing' && syncState !== 'error') return null;
+  const quiet = ['syncing', 'error', 'slow'].includes(syncState);
+  if (online && !pending.length && !conflicts.length && !quiet) return null;
 
-  const tone = (conflicts.length || syncState === 'error') ? 'conflict' : !online ? 'offline' : pending.length ? 'pending' : 'syncing';
+  // `slow` is its own tone: the device is online, so "working offline" would be a lie,
+  // and the person can act on the difference — waiting a minute beats hunting for signal.
+  const tone = (conflicts.length || syncState === 'error') ? 'conflict'
+    : syncState === 'slow' ? 'slow'
+      : !online ? 'offline' : pending.length ? 'pending' : 'syncing';
+  const waiting = pending.length ? `${pending.length} change${pending.length > 1 ? 's' : ''} ` : '';
   const copy = {
     conflict: conflicts.length ? `${conflicts.length} change${conflicts.length > 1 ? 's' : ''} need${conflicts.length > 1 ? '' : 's'} your decision` : 'Sync needs attention — changes may not be saved',
     offline: `${pending.length ? `${pending.length} change${pending.length > 1 ? 's' : ''} saved on this device · ` : ''}working offline`,
+    slow: pending.length ? `${waiting}waiting · connection slow` : 'Connection is slow — retrying',
     pending: `${pending.length} change${pending.length > 1 ? 's' : ''} waiting to sync`,
     syncing: 'Syncing to your clinic…',
   }[tone];
@@ -37,11 +44,14 @@ export function SyncBadge({ onOpen }) {
       <span className="syncbar-icon">
         {tone === 'conflict' ? <AlertTriangle size={14} />
           : tone === 'offline' ? <CloudOff size={14} />
-            : tone === 'syncing' ? <RefreshCw size={14} className="spin" />
-              : <ArrowUpFromLine size={14} />}
+            : tone === 'slow' ? <Timer size={14} />
+              : tone === 'syncing' ? <RefreshCw size={14} className="spin" />
+                : <ArrowUpFromLine size={14} />}
       </span>
       <span className="syncbar-text">{copy}</span>
-      {online && pending.length ? (
+      {/* No "Sync now" while the link is slow: the cooldown would refuse the flush and
+          the button would do nothing, which is worse than not offering it. */}
+      {online && pending.length && tone !== 'slow' ? (
         <span
           className="syncbar-action"
           role="button"

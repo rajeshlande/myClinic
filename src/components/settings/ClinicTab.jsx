@@ -9,7 +9,7 @@ import { CLINIC_TYPES } from '../../lib/logic.mjs';
 import { can } from '../../lib/permissions.js';
 import { BOOKING_HORIZON_DAYS, bookingUrl, clinicSlug } from '../../lib/public-booking.mjs';
 import { DayOffEditor, SessionEditor } from '../HoursEditor.jsx';
-import { Badge, Card, CardHead, useToast } from '../ui.jsx';
+import { Badge, Card, CardHead, SaveBar, useToast } from '../ui.jsx';
 import { useKit } from '../uikit/KitContext.jsx';
 import { Building2, CalendarDays, CalendarOff, Clock, Copy, ExternalLink, Save } from 'lucide-react';
 import { useStore } from '../../lib/store.jsx';
@@ -26,8 +26,7 @@ export default function ClinicTab({ clinic, setClinic, saveClinic, saving, follo
   return (
     <>
         <Card>
-          <CardHead title="Clinic profile" sub="Appears on invoices, prescriptions and reminders" icon={Building2}
-            action={<Button size="sm" variant="primary" icon={Save} onClick={() => saveClinic('clinic')} loading={saving} disabled={!canEdit || store.mode === 'live'}>Save</Button>} />
+          <CardHead title="Clinic profile" sub="Appears on invoices, prescriptions and reminders" icon={Building2} />
           <div className="card-body">
             <div className="form-grid">
               <Field label="Clinic name" className="span-2"><Input value={clinic.name ?? ''} onChange={(e) => setClinic((c) => ({ ...c, name: e.target.value }))} /></Field>
@@ -59,7 +58,7 @@ export default function ClinicTab({ clinic, setClinic, saveClinic, saving, follo
             </div>
 
             <div className="stack" style={{ gap: 10, marginTop: 14 }}>
-              <div className="row" style={{ gap: 8 }}>
+              <div className="row wrap" style={{ gap: 8 }}>
                 <Clock size={15} className="muted" />
                 <strong className="small">Consulting hours</strong>
                 <span className="small muted">Up to two sessions a day — the break between them is never offered as a slot.</span>
@@ -72,6 +71,7 @@ export default function ClinicTab({ clinic, setClinic, saveClinic, saving, follo
                 onChange={(sessions) => setClinic((c) => ({ ...c, sessions }))}
               />
             </div>
+            <SaveBar note="Name, contact, fees, hours and the closed days below save together."><Button variant="primary" icon={Save} onClick={() => saveClinic('clinic')} loading={saving} disabled={!canEdit || store.mode === 'live'}>Save</Button></SaveBar>
           </div>
         </Card>
         <Card>
@@ -180,18 +180,14 @@ export default function ClinicTab({ clinic, setClinic, saveClinic, saving, follo
               />
             </Field>
 
-            <div className="row wrap" style={{ gap: 8 }}>
-              <Button variant="primary" icon={Save} onClick={() => saveClinic('booking')} loading={saving} disabled={!canEdit || store.mode === 'live'}>
-                Save booking settings
-              </Button>
+            <SaveBar note="No account, no payment and no clinical detail crosses this page. A patient can cancel with the reference they were given; you keep the record either way.">
               <Button variant="ghost" icon={ExternalLink} disabled={!savedSlug} onClick={() => navigate(`/book/${savedSlug}`)}>
                 Preview what patients see
               </Button>
-            </div>
-            <p className="tiny faint" style={{ margin: 0 }}>
-              No account, no payment and no clinical detail crosses this page. A patient can cancel with the
-              reference they were given; you keep the record either way.
-            </p>
+              <Button variant="primary" icon={Save} onClick={() => saveClinic('booking')} loading={saving} disabled={!canEdit || store.mode === 'live'}>
+                Save booking settings
+              </Button>
+            </SaveBar>
           </div>
         </Card>
     </>

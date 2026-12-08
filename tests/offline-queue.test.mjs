@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
-  FLUSH_INTERVAL_MS, flushGuard, supabaseOutboxDb, syncStateAfterFlush,
+  FLUSH_INTERVAL_MS, SLOW_COOLDOWN_MS, flushGuard, supabaseOutboxDb, syncStateAfterFlush,
 } from '../src/lib/offline-queue.js';
 
 /**
@@ -90,12 +90,39 @@ test('the pill after a replay separates "not yet" from "refused"', () => {
   assert.equal(syncStateAfterFlush({ stopped: { verdict: 'conflict' } }), 'error');
 });
 
+test('a request that hit its deadline is "slow", not "offline"', () => {
+  const timeout = Object.assign(new Error('The request timed out after 15 seconds.'), { code: 'REQUEST_TIMEOUT', name: 'TimeoutError' });
+  // the device is online; saying "working offline" would send someone hunting for signal
+  assert.equal(syncStateAfterFlush({ stopped: { verdict: 'retry', error: timeout } }), 'slow');
+  // an ordinary network failure keeps the old answer
+  assert.equal(syncStateAfterFlush({ stopped: { verdict: 'retry', error: new Error('Failed to fetch') } }), 'offline');
+  assert.equal(syncStateAfterFlush({ stopped: { verdict: 'retry' } }), 'offline');
+  // and a refusal outranks both
+  assert.equal(syncStateAfterFlush({ stopped: { verdict: 'rejected', error: timeout } }), 'error');
+});
+
+test('the loop leaves a slow link alone instead of knocking every twenty seconds', () => {
+  const live = { mode: 'live', userId: 'u1', online: true, flushing: false, queued: 2 };
+  const now = 1_700_000_000_000;
+  assert.deepEqual(
+    flushGuard({ ...live, cooldownUntil: now + SLOW_COOLDOWN_MS, now }),
+    { skip: true, reason: 'slow', state: 'slow' },
+  );
+  // the cooldown lapses by itself and the queue resumes
+  assert.deepEqual(flushGuard({ ...live, cooldownUntil: now - 1, now }), { skip: false, reason: 'flush' });
+  // the deadline must not starve the loop: the cooldown has to outlast one interval
+  assert.ok(SLOW_COOLDOWN_MS > FLUSH_INTERVAL_MS, 'a cooldown shorter than the tick would be re-entered at once');
+});
+
 test('the retry interval is the twenty seconds the app has always used', () => {
   assert.equal(FLUSH_INTERVAL_MS, 20000);
   // and it is shorter than the cache TTL, or a queue would outlive the data it replays
   const offline = read('../src/lib/offline.js');
-  assert.match(offline, /CACHE_TTL_MS = 24 \* 60 \* 60 \* 1000/);
-  assert.ok(FLUSH_INTERVAL_MS < 24 * 60 * 60 * 1000);
+  // SEC-05: a shift, not a day — a machine signed in on Monday held Monday's patients at
+  // Tuesday breakfast. Twelve hours covers the longest clinic day.
+  assert.match(offline, /SHIFT_TTL_MS = 12 \* 60 \* 60 \* 1000/);
+  assert.match(offline, /const CACHE_TTL_MS = SHIFT_TTL_MS/);
+  assert.ok(FLUSH_INTERVAL_MS < 12 * 60 * 60 * 1000);
 });
 
 /* ------------------------------------------------------------------ adapter */

@@ -1,43 +1,66 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import {
-  AlertCircle, ArrowLeft, CalendarDays, CheckCircle2, Clock, MapPin, Phone, Stethoscope, XCircle,
+  AlertCircle, ArrowLeft, CalendarDays, CheckCircle2, Clock, MapPin, Phone, ShieldCheck,
+  Stethoscope, XCircle,
 } from 'lucide-react';
-import { useToast, Badge, Button, ConfirmDialog, Spinner } from '../components/ui.jsx';
-import { bookingApi, cleanRef, dayLabel, publicStatus, slotLabel } from '../lib/public-booking.mjs';
+import { useToast, Badge, Button, ConfirmDialog, Input, Spinner } from '../components/ui.jsx';
+import {
+  bookingApi, cleanRef, dayLabel, forgetBookingPhone, isBookingRef, isLast4, publicStatus,
+  rememberedBookingPhone, rememberBookingPhone, slotLabel,
+} from '../lib/public-booking.mjs';
 
 /**
  * /booking/:ref — the patient's own view of one appointment.
  *
- * The reference is the credential: it is the only thing this page accepts, it is
- * not guessable, and the RPC behind it returns exactly one booking — never a
- * patient list. Cancelling is allowed until the day of the visit.
+ * Since schema 23 the reference is not a credential on its own: it names one booking
+ * (globally, not just within a clinic), but opening it also costs the last four digits
+ * of the phone the booking was made with. So this page asks for those four digits
+ * before it looks anything up — nothing is sent to the database until they are typed,
+ * and a wrong number and a wrong reference answer identically.
+ *
+ * A patient who booked in this tab is not asked: the confirmation page remembers the
+ * four digits it already has, for the life of the tab only.
  */
 export default function BookingManage() {
   const { ref: rawRef } = useParams();
   const ref = cleanRef(rawRef);
   const toast = useToast();
 
-  const [loading, setLoading] = useState(true);
+  const [last4, setLast4] = useState(() => rememberedBookingPhone(ref));
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [booking, setBooking] = useState(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [working, setWorking] = useState(false);
+  // A lookup is only worth running once there are four digits, and only once per
+  // value: `asked` stops a re-render from firing the same RPC twice.
+  const asked = useRef('');
+
+  const ready = isLast4(last4);
 
   useEffect(() => {
+    if (!ready || asked.current === `${ref}:${last4}`) return;
+    asked.current = `${ref}:${last4}`;
     let alive = true;
     setLoading(true);
-    bookingApi.lookup(ref)
-      .then((data) => { if (alive) setBooking(data); })
+    setError('');
+    bookingApi.lookup(ref, last4)
+      .then((data) => {
+        if (!alive) return;
+        setBooking(data);
+        // Only a booking this number really opened is remembered.
+        if (data) rememberBookingPhone(ref, last4);
+      })
       .catch((e) => alive && setError(e.message ?? 'Could not open that booking.'))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [ref]);
+  }, [ref, last4, ready]);
 
   async function cancel() {
     setWorking(true);
     try {
-      const result = await bookingApi.cancel(ref);
+      const result = await bookingApi.cancel(ref, last4);
       if (result?.cancelled) {
         setBooking((b) => ({ ...b, status: 'cancelled' }));
         toast.success('Appointment cancelled.');
@@ -52,6 +75,14 @@ export default function BookingManage() {
     } finally {
       setWorking(false);
     }
+  }
+
+  function changeNumber() {
+    forgetBookingPhone(ref);
+    asked.current = '';
+    setBooking(null);
+    setError('');
+    setLast4('');
   }
 
   const status = publicStatus(booking?.status);
@@ -73,7 +104,39 @@ export default function BookingManage() {
       </header>
 
       <main className="pub-body stack" style={{ gap: 12 }}>
-        {loading ? (
+        {!ready ? (
+          <form
+            className="pub-card pad stack"
+            style={{ gap: 12 }}
+            onSubmit={(event) => { event.preventDefault(); setLast4(last4); }}
+          >
+            <span className="kpi-icon"><ShieldCheck size={16} /></span>
+            <div>
+              <h1 className="pub-h1">Confirm it’s you</h1>
+              <p className="small muted" style={{ margin: '4px 0 0' }}>
+                Enter the last four digits of the mobile number you booked with. The
+                reference on its own no longer opens a booking, so a screenshot or a
+                forwarded message tells nobody anything.
+              </p>
+            </div>
+            <Input
+              value={last4}
+              onChange={(event) => setLast4(event.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              aria-label="Last four digits of the mobile number you booked with"
+              placeholder="1234"
+              style={{ letterSpacing: '0.3em', maxWidth: 160 }}
+            />
+            {error ? <span className="err" role="alert">{error}</span> : null}
+            {!isBookingRef(ref) ? (
+              <p className="tiny faint" style={{ margin: 0 }}>
+                That reference does not look right — check the letters and digits.
+              </p>
+            ) : null}
+            <Button type="submit" block disabled={!ready}>Show my appointment</Button>
+          </form>
+        ) : loading ? (
           <div className="pub-card pad center stack" style={{ gap: 10, alignItems: 'center' }}>
             <Spinner size={22} />
             <p className="small muted" style={{ margin: 0 }}>Looking up your appointment…</p>
@@ -83,9 +146,12 @@ export default function BookingManage() {
             <span className="kpi-icon danger"><AlertCircle size={16} /></span>
             <h1 className="pub-h1">No appointment found</h1>
             <p className="small muted" style={{ margin: 0 }}>
-              {error || `Nothing matches the reference ${ref}. Check the letters and digits and try again.`}
+              {error || `Nothing matches the reference ${ref} with a number ending ${last4}. Check both and try again.`}
             </p>
-            <Link className="btn ghost" to="/book"><ArrowLeft size={15} /> Book an appointment</Link>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <Button variant="subtle" icon={ShieldCheck} onClick={changeNumber}>Try another number</Button>
+              <Link className="btn ghost" to="/book"><ArrowLeft size={15} /> Book an appointment</Link>
+            </div>
           </div>
         ) : (
           <div className="pub-card pad stack" style={{ gap: 14 }}>
@@ -152,6 +218,9 @@ export default function BookingManage() {
               {booking.phone ? (
                 <a className="btn ghost" href={`tel:${String(booking.phone).replace(/\s/g, '')}`}><Phone size={15} /> Call the clinic</a>
               ) : null}
+              <button type="button" className="btn ghost" onClick={changeNumber}>
+                <ShieldCheck size={15} /> Use another number
+              </button>
             </div>
           </div>
         )}

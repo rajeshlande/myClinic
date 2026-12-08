@@ -8,6 +8,13 @@
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/schema.sql
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/schema-tests.sql
 --
+-- STATUS · `scripts/qa/schema-pglite.mjs` is the suite CI actually runs: it applies this schema to
+--   PostgreSQL-in-WASM from blank, applies it again, and asserts the behaviours of levels 23–28.
+--   *This* file is the manual pass against a real project, and it is not executed by any gate —
+--   a stale expectation here is invisible to CI, which is how two of them survived into 1.46.0
+--   (the six-character booking reference and the one-argument lookup/cancel calls; both fixed).
+--   When a level changes a signature, grep this file for that function name.
+--
 -- The suites run in order:
 --   A. the role matrix   — that owner / doctor / front deck see only what they run
 --   B. licensing         — trial, seats, grace, the read-only write gate, renewal
@@ -450,7 +457,12 @@ begin
   -- ======================================================= 2. the booking
   res := public.public_book('booking-test', doc, d, '10:00', '  Rohit   Patel ', '98200 11223', 'fever');
   ref1 := res->>'ref';
-  if ref1 !~ '^BK-[ACDEFGHJKLMNPQRTUVWXY2346789]{6}$' then raise exception 'FAIL: reference % does not look like a booking reference', ref1; end if;
+  -- Schema 23 replaced the six-character per-clinic reference with `PREFIX-XXXXXXXX`, minted
+  -- from gen_random_bytes and unique across every clinic. This assertion still demanded the old
+  -- shape, so the file that verifies the schema would have failed against the schema it ships
+  -- with. Execution now lives in `npm run qa:central`'s sibling harness,
+  -- `scripts/qa/schema-pglite.mjs` (run by CI); this file stays the manual, on-a-real-project pass.
+  if ref1 !~ '^[A-Z]{4}-[ACDEFGHJKLMNPQRTUVWXY2346789]{8}$' then raise exception 'FAIL: reference % does not look like a booking reference', ref1; end if;
   if (res->>'duplicate') <> 'false' then raise exception 'FAIL: a first booking was flagged duplicate'; end if;
   if (res->>'iso') <> d::text or (res->>'at') <> '10:00' then raise exception 'FAIL: the receipt echoes the wrong slot (% %)', res->>'iso', res->>'at'; end if;
   raise notice 'PASS: a stranger books a slot and gets a reference (%)', ref1;
@@ -561,17 +573,19 @@ begin
   raise notice 'PASS: busy minutes are a time and a length, and only for this clinic''s doctors';
 
   -- ======================================================= 8. lookup
-  res := public.public_booking_lookup(lower(ref1));
+  res := public.public_booking_lookup(lower(ref1), '1223');   -- §23: the reference alone discloses nothing
   if (res->>'found') <> 'true' then raise exception 'FAIL: a reference did not find its booking'; end if;
   if (res->>'patient_first') <> 'Rohit' then raise exception 'FAIL: lookup returned the wrong first name (%)', res->>'patient_first'; end if;
   if (res->>'doctor') <> 'Dr. Book' then raise exception 'FAIL: lookup returned the wrong doctor (%)', res->>'doctor'; end if;
-  if (public.public_booking_lookup('BK-NOPE00')->>'found') <> 'false' then raise exception 'FAIL: a bad reference reported found'; end if;
+  -- §23 dropped the one-argument lookup and §24 gave the remaining one a caller argument, so the
+  -- call needs three: a well-formed reference that was never minted, plus the two extra values.
+  if (public.public_booking_lookup('NOPE-00000000', '0000', 'schema-tests')->>'found') <> 'false' then raise exception 'FAIL: a bad reference reported found'; end if;
   raise notice 'PASS: a reference finds its own booking and nothing else';
 
   -- ======================================================= 9. cancel, and the slot comes back
-  res := public.public_cancel_booking(ref1);
+  res := public.public_cancel_booking(ref1, '1223');
   if (res->>'cancelled') <> 'true' then raise exception 'FAIL: cancelling a live booking did not work'; end if;
-  res := public.public_cancel_booking(ref1);
+  res := public.public_cancel_booking(ref1, '1223');
   if (res->>'cancelled') <> 'false' or (res->>'status') <> 'cancelled' then
     raise exception 'FAIL: cancelling twice reported success again' using errcode = 'P0002';
   end if;
@@ -588,11 +602,11 @@ begin
   -- reaches that count honestly: the "one live booking per phone" rule above
   -- refuses a second *live* one, so a cancelled booking is the only way through.
   res := public.public_book('booking-test', doc, d, '12:00', 'Flood One', '9000000044', '');
-  perform public.public_cancel_booking(res->>'ref');
+  perform public.public_cancel_booking(res->>'ref', '0044');
   res := public.public_book('booking-test', doc, d, '12:15', 'Flood One', '9000000044', '');
-  perform public.public_cancel_booking(res->>'ref');
+  perform public.public_cancel_booking(res->>'ref', '0044');
   res := public.public_book('booking-test', doc, d, '12:30', 'Flood One', '9000000044', '');
-  perform public.public_cancel_booking(res->>'ref');
+  perform public.public_cancel_booking(res->>'ref', '0044');
   begin
     perform public.public_book('booking-test', doc, d, '12:45', 'Flood One', '9000000044', '');
     raise exception 'FAIL: a fourth booking from one phone was accepted' using errcode = 'P0002';

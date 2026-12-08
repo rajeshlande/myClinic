@@ -22,11 +22,11 @@ test('unreadable queue fails closed and is not overwritten', () => {
   assert.equal(localStorage.getItem('myclinic.outbox.v2.u'), '{bad');
 });
 
-test('conflicts for any user block sign-out and survive a cache clear', () => {
+test('conflicts for any user block sign-out and survive a cache clear', async () => {
   globalThis.localStorage = storage();
   writeConflicts('other', [{id:'c'}]);
   writeOutbox('u', []);
-  assert.throws(() => clearAllCache(), /unsynced or unresolved/);
+  await assert.rejects(clearAllCache(), /unsynced or unresolved/);
   assert.match(localStorage.getItem('myclinic.conflicts.v1.other'), /"c"/);
 });
 

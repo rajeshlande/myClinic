@@ -59,8 +59,67 @@ const assets = existsSync(join(dist, 'assets')) ? readdirSync(join(dist, 'assets
 if (!assets.some((f) => f.endsWith('.js'))) problems.push('no JavaScript bundle in dist/assets');
 else notes.push(`${assets.length} built files`);
 
+// 4b. The third-party notices ship with the app (SEC-17). MIT, BSD, ISC, Apache, the SIL Open
+//     Font License and the Remix Icon licence all require their notices to accompany the copy a
+//     user receives — and this bundle ships twelve .woff2 files and an icon set. A notices file
+//     that only exists in the repository does not discharge that, so the built tree is checked
+//     rather than the source.
+const notices = join(dist, 'THIRD-PARTY-NOTICES.txt');
+if (!existsSync(notices)) {
+  problems.push('dist/THIRD-PARTY-NOTICES.txt is missing — the licences of the bundled fonts and icons require it');
+} else {
+  const text = readFileSync(notices, 'utf8');
+  const missing = ['SIL OPEN FONT LICENSE', 'Permission is hereby granted, free of charge', 'Apache License', 'Remix Icon License']
+    .filter((needle) => !text.includes(needle));
+  if (missing.length) problems.push(`dist/THIRD-PARTY-NOTICES.txt is incomplete: no ${missing.join(', no ')}`);
+  else notes.push(`third-party notices shipped (${(text.length / 1024).toFixed(0)} kB, fonts + icons included)`);
+}
+
 // 5. Deep links rely on hash routing.
 if (!existsSync(join(dist, '404.html'))) notes.push('404.html fallback not generated (CI adds it)');
+
+// 6. The Content-Security-Policy, in both the carriers that can hold it.
+//    A policy that ships in one place and not the other is worse than none: it
+//    reads as protection in review and is absent in the browser. GitHub Pages
+//    ignores _headers, so the meta tag is the only one that reaches production
+//    there — and a real header is the only one that can carry frame-ancestors.
+const metaTag = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)"/);
+if (!metaTag) {
+  problems.push('built index.html has no Content-Security-Policy meta tag');
+} else {
+  const policy = metaTag[1];
+  const scriptSrc = /(?:^|;\s*)script-src ([^;]*)/.exec(policy)?.[1] ?? '';
+  if (/'unsafe-inline'|'unsafe-eval'|\*/.test(scriptSrc)) {
+    problems.push(`script-src is not strict: "${scriptSrc.trim()}"`);
+  }
+  if (!/default-src 'self'/.test(policy)) problems.push("CSP has no default-src 'self'");
+  if (!/(?:^|;\s*)object-src 'none'/.test(policy)) problems.push("CSP does not set object-src 'none'");
+  if (!/(?:^|;\s*)base-uri 'self'/.test(policy)) problems.push("CSP does not set base-uri 'self'");
+
+  if (!existsSync(join(dist, '_headers'))) {
+    problems.push('dist/_headers is missing — a header-aware host would send no security headers');
+  } else {
+    const headers = readFileSync(join(dist, '_headers'), 'utf8');
+    if (headers.includes('__CSP__')) {
+      problems.push('dist/_headers still contains the __CSP__ placeholder — the build did not fill it in');
+    }
+    const headerLine = headers.match(/^\s*Content-Security-Policy: (.+)$/m);
+    if (!headerLine) {
+      problems.push('dist/_headers has no Content-Security-Policy line');
+    } else {
+      const header = headerLine[1].trim();
+      if (!/frame-ancestors 'none'/.test(header)) problems.push("the header CSP cannot frame-ancestors 'none'");
+      // The meta tag is the header minus frame-ancestors, and nothing else. If they
+      // ever disagree, one of the two carriers is telling a different story.
+      const expectedMeta = header.split('; ').filter((d) => !d.startsWith('frame-ancestors ')).join('; ');
+      if (expectedMeta !== policy) problems.push('the index.html CSP and the _headers CSP disagree');
+      else notes.push(`CSP in both carriers, script-src 'self', connect-src ${/connect-src ([^;]+)/.exec(header)?.[1].trim() ?? '?'}`);
+    }
+  }
+  for (const extra of ['X-Content-Type-Options: nosniff', 'X-Frame-Options: DENY', 'Cross-Origin-Opener-Policy: same-origin']) {
+    if (!readFileSync(join(dist, '_headers'), 'utf8').includes(extra)) problems.push(`dist/_headers is missing ${extra}`);
+  }
+}
 
 console.log('myClinic — GitHub Pages readiness');
 notes.forEach((n) => console.log(`  ✓ ${n}`));

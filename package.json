@@ -1,7 +1,7 @@
 {
   "name": "myclinic",
   "private": true,
-  "version": "1.45.0",
+  "version": "1.46.0",
   "type": "module",
   "description": "myClinic \u2014 OPD clinic management SaaS: appointments, public booking, token queue, patient records, consultations with a typo-tolerant Indian drug directory, offline-first sync, multi-language prescriptions, billing and follow-ups.",
   "engines": {
@@ -15,14 +15,20 @@
     "test": "node scripts/run-tests.mjs",
     "check:pages": "node scripts/check-pages.mjs",
     "deploy:function": "node scripts/deploy-licence-function.mjs",
-    "verify": "npm test && npm run build && npm run check:pages && npm run check:contributing",
+    "verify": "npm test && npm run build && npm run check:pages && npm run check:contributing && npm run qa:central",
     "test:security": "node scripts/security-check.mjs",
     "build:pages": "vite build",
     "check:contributing": "node scripts/check-contributing.mjs",
     "audit:deps": "node scripts/check-contributing.mjs --only deps --online",
     "audit:security": "node scripts/check-contributing.mjs --online --strict",
     "boardui:add": "BOARDUI_TELEMETRY_DISABLED=1 boardui add",
-    "boardui:init": "BOARDUI_TELEMETRY_DISABLED=1 boardui init"
+    "boardui:init": "BOARDUI_TELEMETRY_DISABLED=1 boardui init",
+    "sbom": "node scripts/qa/sbom.mjs",
+    "deps:report": "node scripts/qa/deps-report.mjs",
+    "notices": "node scripts/qa/notices.mjs",
+    "notices:check": "node scripts/qa/notices.mjs --check",
+    "qa:central": "node scripts/qa/central-migration.mjs",
+    "qa:live": "node scripts/qa/live-probe.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

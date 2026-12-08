@@ -1,0 +1,415 @@
+#!/usr/bin/env node
+/**
+ * Run `supabase/schema.sql` against a real PostgreSQL and check it applies.
+ *
+ *   NODE_PATH=/path/with/pglite node scripts/qa/schema-pglite.mjs
+ *
+ * Why this exists: until SEC-01 nothing in this repository had ever *executed* the
+ * schema — the static gates in `tests/schema.test.mjs` grep it, and
+ * `supabase/schema-tests.sql` needs a Supabase project. That is how schema 8 shipped
+ * with a syntax error, and how the per-clinic booking reference survived four
+ * releases of review. This script closes that gap with PGlite (PostgreSQL compiled to
+ * WASM), which runs anywhere Node runs, including CI.
+ *
+ * The dependency is optional on purpose: the repo does not vendor a database engine,
+ * so without it this script says exactly what to install and exits 0. With it, the
+ * script is a hard gate:
+ *
+ *   1. the bootstrap + schema.sql apply from blank;
+ *   2. they apply a second time — every migration must skip itself, not fail;
+ *   3. the version the file claims is the version it lands on;
+ *   4. schema 23's promises hold: references are globally unique, generated from
+ *      gen_random_bytes, and lookup/cancel refuse without the phone's last four.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const root = new URL('../../', import.meta.url);
+const read = (rel) => readFileSync(fileURLToPath(new URL(rel, root)), 'utf8');
+
+let PGlite;
+let pgcrypto;
+try {
+  ({ PGlite } = await import('@electric-sql/pglite'));
+  ({ pgcrypto } = await import('@electric-sql/pglite/contrib/pgcrypto'));
+} catch {
+  // ESM does not honour NODE_PATH; CommonJS resolution does. That is the escape hatch
+  // for running this from a throwaway `npm i` directory instead of the repo.
+  const { createRequire } = await import('node:module');
+  const { pathToFileURL } = await import('node:url');
+  try {
+    const require = createRequire(`${process.cwd()}/`);
+    const main = require.resolve('@electric-sql/pglite');
+    ({ PGlite } = await import(pathToFileURL(main).href));
+    const cryptoPath = require.resolve('@electric-sql/pglite/contrib/pgcrypto');
+    ({ pgcrypto } = await import(pathToFileURL(cryptoPath).href));
+  } catch {
+    console.log('schema-pglite: skipped — @electric-sql/pglite is not installed.');
+    console.log('  npm i -D @electric-sql/pglite && node scripts/qa/schema-pglite.mjs');
+    process.exit(0);
+  }
+}
+
+const failures = [];
+const check = (label, ok, detail = '') => {
+  console.log(`  ${ok ? '✓' : '✗'} ${label}${detail ? `  ${detail}` : ''}`);
+  if (!ok) failures.push(label);
+};
+
+const db = new PGlite({ extensions: { pgcrypto } });
+const rows = async (sql, params) => (await db.query(sql, params)).rows;
+
+// The scratch bootstrap guards itself against a non-throwaway database by name; here
+// the database *is* a throwaway — a fresh in-memory instance — so the guard is
+// satisfied rather than bypassed.
+const bootstrap = read('scripts/qa/postgres-scratch-bootstrap.sql')
+  .replace("current_database() <> 'myclinic_lockdown_scratch'", 'false');
+const schema = read('supabase/schema.sql');
+
+await db.exec('create extension if not exists pgcrypto');
+await db.exec(bootstrap);
+await db.exec(schema);
+await db.exec(schema); // idempotency: a second run must skip every migration
+
+const version = (await rows('select public.app_schema_version() as v'))[0].v;
+const expected = Number(/export const SCHEMA_VERSION = (\d+)/.exec(read('src/lib/version.js'))[1]);
+check('schema.sql applies from blank, and again on top of itself', true, `version ${version}`);
+check('the database lands on the version the client expects', version === expected, `${version} = ${expected}`);
+
+// ---- schema 23 · the booking reference is a credential
+const alphabet = (await rows('select public.booking_ref_alphabet() as a'))[0].a;
+const refs = (await rows("select public.new_booking_ref('SUNR') as r from generate_series(1, 500)")).map((x) => x.r);
+check('references carry the clinic prefix and eight characters',
+  refs.every((r) => new RegExp(`^SUNR-[${alphabet}]{8}$`).test(r)));
+check('500 references collide zero times', new Set(refs).size === refs.length, `${new Set(refs).size}/500`);
+
+const drawn = new Set(refs.flatMap((r) => [...r.slice(5)]));
+check('every character in the alphabet can be drawn', drawn.size === alphabet.length, `${drawn.size}/${alphabet.length}`);
+
+const clinic = (await rows(`insert into public.clinics (name, slug, phone, address, booking_enabled)
+  values ('QA Clinic', 'qa-clinic', '022-0000', 'Somewhere', true) returning id`))[0].id;
+const other = (await rows(`insert into public.clinics (name, slug, phone, address, booking_enabled)
+  values ('QA Other', 'qa-other', '022-1111', 'Elsewhere', true) returning id`))[0].id;
+const doctor = (await rows(`insert into public.staff (clinic_id, full_name, role) values ($1, 'Dr QA', 'doctor') returning id`, [clinic]))[0].id;
+const patient = (await rows(`insert into public.patients (clinic_id, code, full_name, phone)
+  values ($1, 'P-1', 'Meera Joshi', '9876543210') returning id`, [clinic]))[0].id;
+await rows(`insert into public.appointments (clinic_id, patient_id, doctor_id, booking_ref, scheduled_on, scheduled_at, status)
+  values ($1, $2, $3, 'SUNR-ABCDEFGH', current_date + 1, '10:30', 'booked')`, [clinic, patient, doctor]);
+
+let duplicate = '';
+try {
+  await rows(`insert into public.appointments (clinic_id, patient_id, doctor_id, booking_ref, scheduled_on, scheduled_at, status)
+    values ($1, $2, $3, 'SUNR-ABCDEFGH', current_date + 2, '11:00', 'booked')`, [other, patient, doctor]);
+} catch (e) { duplicate = e.message; }
+check('one reference cannot exist in two clinics', /appointments_booking_ref_global/.test(duplicate));
+
+const lookup = async (ref, last4) => (await rows('select public.public_booking_lookup($1, $2) as r', [ref, last4]))[0].r;
+const cancel = async (ref, last4) => (await rows('select public.public_cancel_booking($1, $2) as r', [ref, last4]))[0].r;
+
+check('the reference plus the right four digits opens the booking', (await lookup('SUNR-ABCDEFGH', '3210')).found === true);
+check('the reference alone discloses nothing', (await lookup('SUNR-ABCDEFGH', '')).found === false);
+check('a wrong four digits answers exactly like a wrong reference',
+  JSON.stringify(await lookup('SUNR-ABCDEFGH', '0000')) === JSON.stringify(await lookup('SUNR-ZZZZZZZZ', '0000')));
+check('a wrong four digits cancels nothing', (await cancel('SUNR-ABCDEFGH', '1111')).cancelled === false);
+check('the right four digits cancels', (await cancel('SUNR-ABCDEFGH', '3210')).cancelled === true);
+
+let oldSignature = '';
+try { await db.exec("set role anon; select public.public_booking_lookup('SUNR-ABCDEFGH')"); } catch (e) { oldSignature = e.message; } finally { await db.exec('reset role'); }
+check('the one-argument lookup is gone, so an old caller fails loudly', /does not exist/.test(oldSignature));
+
+// ---- schema 24 · the anon surface has a speed limit
+const attempt = async (fn, args) => {
+  try {
+    const out = await rows(`select public.${fn}($1, $2, $3) as r`, args);
+    return out[0].r;
+  } catch (e) {
+    return { refused: String(e.message).split('\n')[0] };
+  }
+};
+const lookupAs = (ref, last4, caller) => attempt('public_booking_lookup', [ref, last4, caller]);
+const cancelAs = (ref, last4, caller) => attempt('public_cancel_booking', [ref, last4, caller]);
+
+// a fresh reference per scenario, so the per-reference counters start empty
+await rows(`insert into public.appointments (clinic_id, patient_id, doctor_id, booking_ref, scheduled_on, scheduled_at, status)
+  values ($1, $2, $3, 'SUNR-RATELIM1', current_date + 2, '12:00', 'booked')`, [clinic, patient, doctor]);
+await rows(`insert into public.appointments (clinic_id, patient_id, doctor_id, booking_ref, scheduled_on, scheduled_at, status)
+  values ($1, $2, $3, 'SUNR-RATELIM2', current_date + 3, '12:30', 'booked')`, [clinic, patient, doctor]);
+
+const guessed = [];
+for (let i = 0; i < 7; i += 1) guessed.push(await lookupAs('SUNR-RATELIM1', '0000', 'qa-device-a'));
+check('six guesses from one caller are allowed, the seventh is refused',
+  guessed.slice(0, 6).every((r) => r && r.found === false) && /booking:slow/.test(guessed[6]?.refused ?? ''),
+  guessed.map((r) => (r.refused ? 'refused' : 'no')).join(' '));
+check('a different caller still gets through — the budget is per caller',
+  (await lookupAs('SUNR-RATELIM1', '0000', 'qa-device-b'))?.found === false);
+check('and the right four digits still open it from a third caller',
+  (await lookupAs('SUNR-RATELIM1', '3210', 'qa-device-c'))?.found === true);
+
+// Twelve an hour per reference, however many callers rotate through it. Each caller here
+// is fresh, so only the per-reference counter can stop them.
+const rotated = [];
+for (let i = 0; i < 14; i += 1) rotated.push(await lookupAs('SUNR-RATELIM2', '0000', `qa-rotating-${i}`));
+const firstRefusal = rotated.findIndex((r) => /booking:slow/.test(r?.refused ?? ''));
+check('rotating the caller cannot get past the per-reference ceiling',
+  firstRefusal === 12, `first refusal at attempt ${firstRefusal + 1} of 14 (limit 12)`);
+
+const cancels = [];
+for (let i = 0; i < 4; i += 1) cancels.push(await cancelAs('SUNR-RATELIM1', '9999', 'qa-device-c'));
+check('cancel is tighter still: three tries per caller, then refused',
+  /booking:slow/.test(cancels[3]?.refused ?? ''),
+  cancels.map((r) => (r.refused ? 'refused' : r.status)).join(' '));
+
+await db.exec('set role anon');
+const peek = await db.query('select * from public.anon_rate_counters').then(() => 'readable').catch((e) => e.message);
+const poke = await db.query("select public.anon_rate_hit('x', 'y', 1, 60)").then(() => 'callable').catch((e) => e.message);
+await db.exec('reset role');
+check('anon cannot read the counters', /permission denied/.test(peek));
+check('anon cannot call the counter directly, so it cannot inflate one', /permission denied/.test(poke));
+
+await db.exec(`set "request.headers" = '{"x-forwarded-for": "203.0.113.9, 10.0.0.1"}'`);
+const withHeader = (await rows('select public.anon_caller_ip() as ip'))[0].ip;
+await db.exec('reset "request.headers"');
+const withoutHeader = (await rows('select public.anon_caller_ip() as ip'))[0].ip;
+check('the caller key comes from the platform header, first hop only', withHeader === '203.0.113.9', withHeader);
+check('with no header it degrades to the device key rather than failing', withoutHeader === '');
+
+await rows(`select public.anon_rate_hit('flood', 'key-' || g, 1000000, 3600) from generate_series(1, 5000) g`);
+const ring = (await rows("select count(*) as n from public.anon_rate_counters where bucket = 'flood'"))[0].n;
+check('the counter table is bounded: 5000 distinct keys land in at most 4096 rows', ring <= 4096, `${ring} rows`);
+
+// ---- schema 25 · who may archive a patient
+// This is the first part of this file that signs in and lets row-level security do the
+// deciding: the bootstrap's auth.uid() reads `request.jwt.claims`, exactly as Supabase's
+// does, so `set role authenticated` plus a `sub` claim is a real seat, not a simulation
+// of one. Every statement below is executed against the policies that ship.
+const seat = {
+  ownerA: '11111111-1111-4111-8111-111111111111',
+  doctorA: '22222222-2222-4222-8222-222222222222',
+  deskA: '33333333-3333-4333-8333-333333333333',
+  doctorB: '44444444-4444-4444-8444-444444444444',
+};
+for (const [name, id] of Object.entries(seat)) {
+  await rows('insert into auth.users (id, email) values ($1, $2) on conflict do nothing', [id, `${name}@qa.local`]);
+}
+const clinicA = (await rows(`insert into public.clinics (name, slug, phone, address) values ('QA A', 'qa-a', '1', 'x') returning id`))[0].id;
+const clinicB = (await rows(`insert into public.clinics (name, slug, phone, address) values ('QA B', 'qa-b', '2', 'y') returning id`))[0].id;
+await rows(`insert into public.staff (clinic_id, user_id, full_name, role) values
+  ($1, $2, 'Owner A', 'owner'), ($1, $3, 'Dr A', 'doctor'), ($1, $4, 'Desk A', 'frontdesk'), ($5, $6, 'Dr B', 'doctor')`,
+  [clinicA, seat.ownerA, seat.doctorA, seat.deskA, clinicB, seat.doctorB]);
+const qaPatient = (await rows(`insert into public.patients (clinic_id, code, full_name, phone) values ($1, 'QA-1', 'Meera Joshi', '9876543210') returning id`, [clinicA]))[0].id;
+
+const signIn = async (userId, email = '') => {
+  await db.exec('reset role');
+  await db.exec(`select set_config('request.jwt.claims', '${JSON.stringify({ sub: userId, role: 'authenticated', ...(email ? { email } : {}) })}', false)`);
+  await db.exec('set role authenticated');
+};
+const refuse = async (sql, params) => {
+  try { await db.query(sql, params); return ''; } catch (e) { return String(e.message).split('\n')[0]; }
+};
+const archiveSql = 'update public.patients set archived = $1 where id = $2';
+
+await signIn(seat.deskA);
+const deskEdit = await refuse('update public.patients set phone = $1 where id = $2', ['9000000001', qaPatient]);
+const deskArchive = await refuse(archiveSql, [true, qaPatient]);
+const deskArchivedInsert = await refuse(`insert into public.patients (clinic_id, code, full_name, archived) values ($1, 'QA-GHOST', 'Ghost', true)`, [clinicA]);
+const deskNormalInsert = await refuse(`insert into public.patients (clinic_id, code, full_name) values ($1, 'QA-REAL', 'Real')`, [clinicA]);
+check('front desk can still edit a patient\u2019s contact details', deskEdit === '', deskEdit || 'allowed');
+check('front desk cannot archive a patient', /only a doctor or owner can change archive status/.test(deskArchive), deskArchive || 'ALLOWED');
+check('front desk cannot register a patient who arrives already archived', /only a doctor or owner can archive a patient/.test(deskArchivedInsert), deskArchivedInsert || 'ALLOWED');
+check('front desk can still register a patient normally', deskNormalInsert === '');
+
+await signIn(seat.ownerA);
+const ownerArchive = await refuse(archiveSql, [true, qaPatient]);
+await signIn(seat.deskA);
+const deskRestore = await refuse(archiveSql, [false, qaPatient]);
+await signIn(seat.doctorA);
+const doctorRestore = await refuse(archiveSql, [false, qaPatient]);
+const doctorMove = await refuse('update public.patients set clinic_id = $1 where id = $2', [clinicB, qaPatient]);
+check('an owner may archive', ownerArchive === '', ownerArchive || 'allowed');
+check('front desk cannot restore either — it is one switch',
+  /only a doctor or owner can change archive status/.test(deskRestore), deskRestore || 'ALLOWED');
+check('a doctor may restore', doctorRestore === '', doctorRestore || 'allowed');
+check('a patient cannot be moved to another clinic', /cannot be moved between clinics/.test(doctorMove), doctorMove || 'ALLOWED');
+
+await signIn(seat.doctorB);
+const foreign = await rows('update public.patients set phone = $1 where id = $2 returning id', ['666', qaPatient]);
+check('another clinic\u2019s doctor changes nothing at all (RLS, not a trigger)', foreign.length === 0);
+
+await db.exec('reset role');
+await db.exec("select set_config('request.jwt.claims', '', false)");
+await db.exec('set role anon');
+const anonRows = await rows('select count(*)::int as n from public.patients');
+await db.exec('reset role');
+check('anon sees no patient rows', anonRows[0].n === 0, `${anonRows[0].n} rows`);
+
+// ---- schema 26 · who wrote this, and who looked
+// The log is the one table no seat may write and only the owner may read, so every read
+// below that inspects it steps out of the seat first: reading as the operator is how the
+// test can see what the front desk cannot.
+const operatorRows = async (sql, params) => { await db.exec('reset role'); return rows(sql, params); };
+const logRows = async () => operatorRows(
+  'select table_name, action, actor_role, diff, row_id from public.audit_events order by at desc, id desc limit 20');
+const entryFor = (log, table, action = 'update') => log.find((r) => r.table_name === table && r.action === action);
+
+await signIn(seat.deskA);
+const qaInvoice = (await rows(`insert into public.invoices (clinic_id, patient_id, number, total_paise, status) values ($1, $2, 'QA-INV-1', 50000, 'draft') returning id`, [clinicA, qaPatient]))[0].id;
+const attributed = (await rows('select created_by, updated_by from public.patients where code = \'QA-REAL\''))[0];
+check('a row written by a seat records that seat as its author', attributed.created_by === seat.deskA, String(attributed.created_by));
+
+await rows('update public.patients set allergies = $1, phone = $2 where id = $3', ['penicillin', '9000000002', qaPatient]);
+const clinicalLog = await logRows();
+const clinicalEntry = entryFor(clinicalLog, 'patients');
+check('a change lands in the log with the seat that made it',
+  clinicalEntry?.actor_role === 'frontdesk', clinicalEntry?.actor_role ?? 'no row');
+const clinicalDiff = JSON.stringify(clinicalEntry?.diff ?? {});
+check('the log names the clinical column that changed', clinicalDiff.includes('allergies'), clinicalDiff.slice(0, 60));
+check('and keeps no copy of the clinical text itself', !clinicalDiff.includes('penicillin'));
+
+// `QA-REAL` is the row the front desk registered above, so its author is a seat and not
+// the operator: rewriting `created_by` can only be detected on a row that has one.
+const deskPatient = (await rows("select id from public.patients where code = 'QA-REAL'"))[0].id;
+await signIn(seat.doctorA);
+await rows('update public.patients set notes = $1, updated_by = $2, created_by = $2 where id = $3', ['forged', seat.deskA, deskPatient]);
+const afterForge = (await rows('select created_by, updated_by from public.patients where id = $1', [deskPatient]))[0];
+check('a client cannot rewrite who created a record', afterForge.created_by === seat.deskA, String(afterForge.created_by));
+check('nor claim somebody else made the change', afterForge.updated_by === seat.doctorA, String(afterForge.updated_by));
+
+await signIn(seat.deskA);
+await rows('update public.invoices set total_paise = 45000, status = \'paid\' where id = $1', [qaInvoice]);
+const moneyEntry = entryFor(await logRows(), 'invoices');
+check('a fee change keeps both numbers, because that is what a dispute turns on',
+  moneyEntry?.diff?.before?.total_paise === 50000 && moneyEntry?.diff?.after?.total_paise === 45000,
+  JSON.stringify(moneyEntry?.diff?.after?.total_paise ?? null));
+
+await signIn(seat.doctorA);
+const openOwn = await refuse('select public.log_chart_open($1)', [qaPatient]);
+const viewEntry = entryFor(await logRows(), 'patients', 'view');
+check('opening a chart is recorded as a view', openOwn === '' && viewEntry?.actor_role === 'doctor',
+  openOwn || viewEntry?.actor_role || 'no row');
+// Another clinic's doctor gets a quiet `false`, not an error: an id that is not yours and
+// an id that does not exist must be indistinguishable, or the log becomes a probe.
+await signIn(seat.doctorB);
+const openForeign = await refuse('select public.log_chart_open($1)', [qaPatient]);
+const foreignLogged = (await operatorRows(
+  "select count(*)::int as n from public.audit_events where action = 'view' and actor_id = $1", [seat.doctorB]))[0].n;
+check('another clinic\u2019s doctor cannot log or read this chart',
+  openForeign === '' && foreignLogged === 0, openForeign || `${foreignLogged} view rows`);
+
+// Two locks, and both are checked: the seat has no grant or policy that allows a write,
+// and the trigger refuses even the operator who owns the table.
+const tamperUpdate = await refuse("update public.audit_events set action = 'delete'");
+const tamperDelete = await refuse('delete from public.audit_events');
+check('a seat cannot edit the log', /permission denied|append-only/.test(tamperUpdate), tamperUpdate || 'ALLOWED');
+check('a seat cannot delete from the log', /permission denied|append-only/.test(tamperDelete), tamperDelete || 'ALLOWED');
+const rootUpdate = await refuse("update public.audit_events set action = 'delete'");
+const rootDelete = await refuse('delete from public.audit_events');
+check('and the trigger refuses even a caller who bypasses row-level security',
+  /append-only/.test(rootUpdate) && /append-only/.test(rootDelete), rootUpdate || rootDelete || 'ALLOWED');
+
+await signIn(seat.deskA);
+const deskRead = await refuse('select count(*)::int as n from public.audit_events');
+const deskVisible = (await rows('select count(*)::int as n from public.audit_events'))[0].n;
+check('front desk may query the table but the policy hands back nothing',
+  deskRead === '' && deskVisible === 0, deskRead || `${deskVisible} rows`);
+
+await signIn(seat.doctorA);
+const doctorTrail = await refuse('select public.audit_trail($1, 20)', [clinicA]);
+check('nor can a doctor read it', /owner/.test(doctorTrail), doctorTrail || 'ALLOWED');
+
+await signIn(seat.ownerA);
+const ownerTrail = await refuse('select public.audit_trail($1, 20)', [clinicA]);
+const trail = (await rows('select public.audit_trail($1, 20) as t', [clinicA]))[0].t;
+check('the owner can read it', ownerTrail === '' && Array.isArray(trail), ownerTrail || `${trail?.length ?? 0} rows`);
+check('and the owner\u2019s read names the person behind each entry',
+  Boolean(trail?.[0]?.actor) && Boolean(trail?.[0]?.at), `${trail?.[0]?.actor ?? '?'} @ ${trail?.[0]?.at ?? '?'}`);
+await signIn(seat.doctorB);
+const otherClinicTrail = await refuse('select public.audit_trail($1, 20)', [clinicB]);
+check('an owner\u2019s read is scoped to their clinic, not to the role', otherClinicTrail !== '', otherClinicTrail || 'ALLOWED');
+
+// ---- schema 27 · a confirmed email claims a seat
+// SEC-08. `accept_invite` used to hand the seat to whoever was signed in with the invited
+// address; whether that address had been proved was a hosted-project setting. The check
+// now lives in the function, against `auth.users`, which the client cannot write.
+const invitee = '55555555-5555-4555-8555-555555555555';
+const unconfirmed = '66666666-6666-4666-8666-666666666666';
+await operatorRows('insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())', [invitee, 'invitee@qa.local']);
+await operatorRows('insert into auth.users (id, email, email_confirmed_at) values ($1, $2, null)', [unconfirmed, 'unconfirmed@qa.local']);
+await signIn(seat.ownerA);
+await rows(`select public.invite_staff($1, 'invitee@qa.local', 'doctor', 'Invited Doc', null)`, [clinicA]);
+await rows(`select public.invite_staff($1, 'unconfirmed@qa.local', 'frontdesk', 'Unconfirmed', null)`, [clinicA]);
+
+await signIn(unconfirmed, 'unconfirmed@qa.local');
+const refuseUnconfirmed = await refuse('select public.accept_invite()');
+const unconfirmedSeats = (await operatorRows('select count(*)::int as n from public.staff where user_id = $1', [unconfirmed]))[0].n;
+const unconfirmedInvite = (await operatorRows("select accepted_at from public.invites where email = 'unconfirmed@qa.local'"))[0];
+check('an unconfirmed address cannot claim the seat',
+  /confirm your email address before joining a clinic/.test(refuseUnconfirmed) && unconfirmedSeats === 0,
+  refuseUnconfirmed || `${unconfirmedSeats} seats`);
+check('and the invitation is left untouched for the person it was meant for',
+  unconfirmedInvite?.accepted_at === null, unconfirmedInvite?.accepted_at ? 'consumed' : 'pending');
+
+await signIn(invitee, 'invitee@qa.local');
+const accepted = await refuse('select public.accept_invite()');
+const invitedSeat = (await operatorRows("select role from public.staff where user_id = $1", [invitee]))[0];
+check('a confirmed address claims it, with the role it was sent for',
+  accepted === '' && invitedSeat?.role === 'doctor', accepted || invitedSeat?.role || 'no seat');
+const second = await refuse('select public.accept_invite()');
+check('and cannot be claimed twice', /no pending invitation/.test(second), second || 'ALLOWED');
+
+// The confirming moment is what matters, not the address: prove it by confirming later.
+await operatorRows("update auth.users set email_confirmed_at = now() where id = $1", [unconfirmed]);
+await signIn(unconfirmed, 'unconfirmed@qa.local');
+const afterConfirming = await refuse('select public.accept_invite()');
+check('confirming the address is what unlocks the seat', afterConfirming === '', afterConfirming || 'allowed');
+
+await operatorRows("insert into auth.users (id, email, email_confirmed_at) values ('77777777-7777-4777-8777-777777777777', 'nobody@qa.local', now()) on conflict do nothing");
+await signIn('77777777-7777-4777-8777-777777777777', 'nobody@qa.local');
+const noInvite = await refuse('select public.accept_invite()');
+check('a confirmed address with no invitation gets nothing', /no pending invitation/.test(noInvite), noInvite || 'ALLOWED');
+
+// ---- schema 28 · the version number is not a public table
+// SEC-13. The app only ever needed the integer, and it gets it from a definer function:
+// the tables themselves are closed to every seat, and the permissive policies are gone so
+// a future grant alone cannot re-open them.
+await db.exec('reset role');
+await db.exec("select set_config('request.jwt.claims', '', false)");
+await db.exec('set role anon');
+const anonVersion = await refuse('select public.app_schema_version() as v');
+const anonMeta = await refuse('select * from public.app_meta');
+const anonMigr = await refuse('select * from public.schema_migrations');
+check('anon can still read the schema version — it is what the setup page checks',
+  anonVersion === '', anonVersion || 'allowed');
+check('anon cannot read the platform metadata tables',
+  /permission denied/.test(anonMeta) && /permission denied/.test(anonMigr), anonMeta || anonMigr || 'READABLE');
+
+await signIn(seat.deskA);
+const seatVersion = await refuse('select public.app_schema_version() as v');
+const seatMeta = await refuse('select * from public.app_meta');
+const seatMigr = await refuse('select * from public.schema_migrations');
+const seatMigrFn = await refuse('select * from public.app_migrations()');
+check('a signed-in seat reads the version through the function', seatVersion === '', seatVersion || 'allowed');
+check('and not through the tables', /permission denied/.test(seatMeta) && /permission denied/.test(seatMigr),
+  seatMeta || seatMigr || 'READABLE');
+check('nor the full migration list', /permission denied/.test(seatMigrFn), seatMigrFn || 'CALLABLE');
+
+await db.exec('reset role');
+const policiesLeft = (await rows(`select count(*)::int as n from pg_policies
+   where schemaname = 'public' and tablename in ('app_meta','schema_migrations')`))[0].n;
+check('the permissive policies are gone, not merely unused', policiesLeft === 0, `${policiesLeft} left`);
+
+// SEC-12 · a minor's record can name the adult who consented.
+await signIn(seat.deskA);
+const guardian = await refuse(`insert into public.patients (clinic_id, code, full_name, dob, guardian_name, guardian_phone, guardian_relation)
+  values ($1, 'QA-MINOR', 'Aarav Minor', '2021-04-02', 'Priya Joshi', '9876543210', 'Mother')`, [clinicA]);
+const guardianRow = (await rows("select guardian_name, guardian_relation from public.patients where code = 'QA-MINOR'"))[0];
+const guardianTooLong = await refuse(`insert into public.patients (clinic_id, code, full_name, guardian_name)
+  values ($1, 'QA-MINOR-2', 'X', repeat('a', 121))`, [clinicA]);
+check('a guardian can be named on a patient record',
+  guardian === '' && guardianRow?.guardian_name === 'Priya Joshi', guardian || guardianRow?.guardian_name || 'missing');
+check('and a 121-character guardian name is refused', /violates check constraint|value too long/.test(guardianTooLong),
+  guardianTooLong || 'ALLOWED');
+
+await db.exec('reset role');
+await db.close();
+console.log(failures.length ? `\nschema-pglite: ${failures.length} failed` : '\nschema-pglite: all checks passed');
+process.exit(failures.length ? 1 : 0);

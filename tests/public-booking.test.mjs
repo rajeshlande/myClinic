@@ -1,9 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BOOKING_ERRORS, BOOKING_HORIZON_DAYS, availabilityByDay, bookingApi, bookingDays, bookingErrorMessage, bookingUrl,
-  cleanRef, dayLabel, firstOpenDay, groupedSlots, isBookingRef, leadSourceMix, makeBookingRef,
-  manageUrl, normalizePhone, slotLabel, slotsForDay, validateBooking,
+  anonDeviceId, availabilityByDay, BOOKING_ERRORS, BOOKING_HORIZON_DAYS, bookingApi, bookingDays, bookingErrorMessage, bookingRefPrefix, bookingUrl, cleanRef, dayLabel, firstOpenDay, groupedSlots, isBookingRef, isLast4, last4Digits, leadSourceMix, makeBookingRef, manageUrl, normalizePhone, slotLabel, slotsForDay, validateBooking,
 } from '../src/lib/public-booking.mjs';
 
 /**
@@ -176,25 +174,70 @@ test('normalizePhone compares digits, so the same patient matches itself', () =>
 /* ------------------------------------------------------------ references */
 
 test('a booking reference is readable out loud and unambiguous', () => {
-  const ref = makeBookingRef();
-  assert.match(ref, /^BK-[ACDEFGHJKLMNPQRTUVWXY2346789]{6}$/);
+  const ref = makeBookingRef('SUNR');
+  // Schema 23: eight characters behind a four-letter clinic prefix, not six behind BK-.
+  assert.match(ref, /^SUNR-[ACDEFGHJKLMNPQRTUVWXY2346789]{8}$/);
   // no 0/O/1/I/B/S/5: the characters people mis-hear on a phone call
-  assert.equal(/[01OIB S5]/.test(ref.slice(3)), false);
+  assert.equal(/[01OIB S5]/.test(ref.slice(5)), false);
+});
+
+test('the prefix comes from the clinic, not from a constant', () => {
+  assert.equal(bookingRefPrefix({ slug: 'sunrise-opd' }), 'SUNR');
+  assert.equal(bookingRefPrefix({ slug: 'lakeside' }), 'LAKE');
+  assert.equal(bookingRefPrefix({ name: 'Dr Rao Clinic' }), 'DRRA');
+  assert.equal(bookingRefPrefix({ slug: '--' }), 'CLIN', 'a symbol-only slug still gets a prefix');
+  assert.equal(bookingRefPrefix(null), 'CLIN');
+  assert.match(makeBookingRef(bookingRefPrefix({ slug: 'sunrise-opd' })), /^SUNR-/);
 });
 
 test('references never collide across a thousand draws', () => {
   const seen = new Set();
-  for (let i = 0; i < 1000; i += 1) seen.add(makeBookingRef());
+  for (let i = 0; i < 1000; i += 1) seen.add(makeBookingRef('SUNR'));
   assert.ok(seen.size > 995, `expected near-unique refs, got ${seen.size}`);
 });
 
 test('isBookingRef accepts what a patient pastes and refuses the rest', () => {
+  // what the database issues now
+  assert.equal(isBookingRef('SUNR-4K7P2QXF'), true);
+  assert.equal(isBookingRef(' sunr-4k7p2qxf '), true);
+  assert.equal(isBookingRef('SUNR-4K7P2QX'), false, 'seven characters is not a schema 23 reference');
+  assert.equal(isBookingRef('SUNR-4K7P2QXFZ'), false);
+  assert.equal(isBookingRef('SUNR-4K7P2QF'), false, 'I and O are never issued');
+  // what the database issued before schema 23 — those patients still hold theirs
   assert.equal(isBookingRef('BK-4K7P2Q'), true);
   assert.equal(isBookingRef(' bk-4k7p2q '), true);
-  assert.equal(isBookingRef('BK-4K7P2'), false);
+  assert.equal(isBookingRef('BK-4K7P2'), false, 'five characters was never a valid one');
+  assert.equal(isBookingRef('BK-LWGJ44'), true, 'six characters was the old length');
   assert.equal(isBookingRef('BK-4K7P2QQ'), false);
   assert.equal(isBookingRef('4K7P2Q'), false);
   assert.equal(isBookingRef(''), false);
+});
+
+test('a visitor gets one stable anonymous device key, and it is never an identity', () => {
+  globalThis.localStorage = memoryStorage();
+  const first = anonDeviceId();
+  assert.match(first, /^[0-9a-f-]{36}$/i, 'a UUID, so the server can hash it as a key');
+  assert.equal(anonDeviceId(), first, 'stable across calls, or every request would get a fresh budget');
+  // a corrupted value is replaced rather than sent
+  globalThis.localStorage.setItem('myclinic.anon.device', 'not-a-uuid');
+  const replaced = anonDeviceId();
+  assert.match(replaced, /^[0-9a-f-]{36}$/i);
+  assert.notEqual(replaced, 'not-a-uuid');
+  // and with no storage at all it returns empty rather than throwing in private mode
+  globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+  assert.equal(anonDeviceId(), '');
+});
+
+test('the last four digits are read out of whatever shape the number arrives in', () => {
+  assert.equal(last4Digits('+91 98200 11223'), '1223');
+  assert.equal(last4Digits('9820011223'), '1223');
+  assert.equal(last4Digits('022-1234-5678'), '5678');
+  assert.equal(last4Digits(''), '');
+  assert.equal(isLast4('1223'), true);
+  assert.equal(isLast4(' 1223 '), true);
+  assert.equal(isLast4('223'), false);
+  assert.equal(isLast4('12a3'), false);
+  assert.equal(isLast4(''), false);
 });
 
 test('cleanRef upper-cases and strips spaces from a pasted reference', () => {
@@ -341,7 +384,7 @@ test('a demo booking becomes a real appointment the diary can see', async () => 
     slug: profile.clinic.slug, doctorId: doctor.id, iso: free.iso, time: free.time,
     name: 'Kavya Menon', phone: '98200 11999', reason: 'Fever',
   });
-  assert.match(result.ref, /^BK-/);
+  assert.match(result.ref, /^SUNR-[ACDEFGHJKLMNPQRTUVWXY2346789]{8}$/);
   assert.equal(result.iso, free.iso);
   assert.equal(result.doctor, doctor.full_name);
 
@@ -350,7 +393,7 @@ test('a demo booking becomes a real appointment the diary can see', async () => 
   const again = slotsForDay({ doctor, iso: free.iso, busy: after }).find((s) => s.time === free.time);
   assert.equal(again.free, false);
 
-  const looked = await bookingApi.lookup(result.ref);
+  const looked = await bookingApi.lookup(result.ref, '1999');
   assert.equal(looked.patient_first, 'Kavya');
   assert.equal(looked.status, 'booked');
   assert.equal(looked.at, free.time);
@@ -412,10 +455,15 @@ test('cancelling releases the slot and keeps the record', async () => {
     name: 'Rohit Sharma', phone: '9820044556',
   });
 
-  const result = await bookingApi.cancel(booked.ref);
+  // Schema 23: the reference alone neither opens nor cancels a booking.
+  assert.equal(await bookingApi.lookup(booked.ref), null);
+  assert.deepEqual(await bookingApi.cancel(booked.ref), { cancelled: false, status: 'missing' });
+  assert.deepEqual(await bookingApi.cancel(booked.ref, '0000'), { cancelled: false, status: 'missing' });
+
+  const result = await bookingApi.cancel(booked.ref, '4556');
   assert.deepEqual(result, { cancelled: true, status: 'cancelled' });
 
-  const after = await bookingApi.lookup(booked.ref);
+  const after = await bookingApi.lookup(booked.ref, '4556');
   assert.equal(after.status, 'cancelled');
   assert.equal(typeof after.patient_first, 'string');
 
@@ -425,7 +473,7 @@ test('cancelling releases the slot and keeps the record', async () => {
   assert.equal(reopened.free, true);
 
   // cancelling twice is not an error, it just does nothing
-  assert.deepEqual(await bookingApi.cancel(booked.ref), { cancelled: false, status: 'cancelled' });
+  assert.deepEqual(await bookingApi.cancel(booked.ref, '4556'), { cancelled: false, status: 'cancelled' });
 });
 
 test('an unknown reference opens nothing', async () => {
@@ -479,7 +527,7 @@ test('the device that booked can collect its reference again; another device lea
   };
   const mine = 'aaaaaaaa-3333-4333-8333-000000000001';
   const first = await bookingApi.book({ ...payload, clientId: mine });
-  assert.match(first.ref, /^BK-/);
+  assert.match(first.ref, /^SUNR-[ACDEFGHJKLMNPQRTUVWXY2346789]{8}$/);
 
   // the same device retries (a double tap, or a flaky connection) — same reference
   const retry = await bookingApi.book({ ...payload, clientId: mine });
