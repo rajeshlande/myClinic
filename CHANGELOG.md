@@ -103,6 +103,14 @@ date-only spelling anywhere in `src/` or `tests/`. CI also gained a **Windows** 
 suite and the standards scan on `windows-latest` — the platform where the previous two defects were
 invisible — and the test job on every platform now runs in `Asia/Kolkata`.
 
+**Four suites that import `vite` are the fragile ones on Windows.** `chart-a11y`, `mfa-gate`,
+`record-list` and `ui-field` compile the JSX they render through vite, and vite's pipeline is native
+code — rolldown, lightningcss and `@tailwindcss/oxide` ship per-platform binaries as *optional*
+dependencies. When the Windows binary is absent (easy: a lock produced elsewhere, or an interrupted
+`npm ci`), those four take twenty seconds and abort with a Rust allocation failure, reported as a
+bare `test failed`, while every other suite passes. `npm run doctor` now reports which native
+bindings are installed for the current platform and says what to do when none is.
+
 **`npm run doctor`, and a runner that survives a small machine.** Three reports of "npm test fails"
 turned out to be a stale commit, a CRLF checkout and a partial `npm ci` — none of which the suite
 names when it goes red. `npm run doctor` checks the Node version against `package.json`, the commit,

@@ -94,6 +94,44 @@ add('dependencies', declaredDeps.length > 0 && missingDeps.length === 0,
   missingDeps.length === 0 ? '' : 'rm -rf node_modules && npm ci — a partial install makes the rendered-component '
     + 'suites fail for no stated reason, and the message never says "missing package"');
 
+// ---- 4b · the native bindings vite needs
+//
+// Four suites (chart-a11y, mfa-gate, record-list, ui-field) import `vite` to compile the JSX they
+// render, and vite's pipeline is native code: rolldown, lightningcss and @tailwindcss/oxide all ship
+// per-platform binaries. When the binary for *this* platform is missing — easy, because they are
+// optional dependencies and `npm ci` skips them when the lock was produced elsewhere — those four
+// files take twenty seconds and then die with a Rust abort ("memory allocation of N bytes failed",
+// "run with RUST_BACKTRACE=1"), reported as a bare 'test failed'. Every other suite passes, which is
+// what makes it look like the app is broken.
+const platform = process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux';
+const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
+const nativePkgs = [];
+const scanNative = (base) => {
+  if (!existsSync(base)) return;
+  for (const name of readdirSync(base)) {
+    if (name.startsWith('.')) continue;
+    const dir = join(base, name);
+    let stat;
+    try { stat = statSync(dir); } catch { continue; }
+    if (!stat.isDirectory()) continue;
+    if (name === '@tailwindcss' || name.startsWith('@')) {
+      for (const inner of readdirSync(dir)) {
+        const full = join(dir, inner);
+        try { if (statSync(full).isDirectory() && readdirSync(full).some((f) => f.endsWith('.node'))) nativePkgs.push(inner); } catch { /* unreadable */ }
+      }
+    } else if (readdirSync(dir).some((f) => f.endsWith('.node'))) nativePkgs.push(name);
+  }
+};
+scanNative(join(root, 'node_modules'));
+const mine = nativePkgs.filter((name) => name.includes(`-${platform}-`) && (name.includes(arch) || !/-(?:x64|arm64)-/.test(name)));
+const needsNative = existsSync(join(root, 'node_modules', 'vite'));
+add('native-bindings', !needsNative || mine.length > 0,
+  mine.length ? `${mine.length} binding(s) for ${platform}-${arch}: ${mine.slice(0, 3).join(', ')}`
+    : `none for ${platform}-${arch}${publicHint(nativePkgs)}`,
+  !needsNative || mine.length ? ''
+    : 'run `npm ci` again (or `npm install`): the per-platform binaries are optional dependencies, and a lock produced '
+      + 'on another machine leaves them out — the four suites that import vite then abort with a Rust memory error');
+
 // ---- 5 · the date rules, in the clinic's zone. A pre-fix tree fails this in 300 ms.
 try {
   const out = execFileSync(process.execPath, ['--input-type=module', '-e', `
@@ -123,6 +161,12 @@ const roomy = process.platform === 'win32' || process.arch !== 'ia32';
 add('machine', roomy, `${process.platform} ${process.arch} · ${gb(totalmem())} RAM · ${cpus().length} cpus`,
   'the suite runs one process per test file; if it dies with a memory allocation failure, '
   + '`TEST_CONCURRENCY=1 npm test` runs them one at a time');
+
+/** What platforms *did* get installed — enough to say "this lock was built for Linux". */
+function publicHint(names) {
+  const kinds = [...new Set(names.map((n) => /-(win32|linux|darwin)-/.exec(n)?.[1]).filter(Boolean))];
+  return kinds.length ? ` (installed: ${kinds.join(', ')})` : '';
+}
 
 const failed = results.filter((r) => !r.ok);
 if (json) {

@@ -29,7 +29,7 @@ const report = () => JSON.parse(doctor(['--json']).out);
 test('the doctor reports every check it is meant to', () => {
   const { checks } = report();
   const ids = checks.map((c) => c.id);
-  for (const id of ['node', 'checkout', 'line-ending-policy', 'line-endings', 'dependencies', 'clinic-zone', 'pglite', 'machine']) {
+  for (const id of ['node', 'checkout', 'line-ending-policy', 'line-endings', 'dependencies', 'native-bindings', 'clinic-zone', 'pglite', 'machine']) {
     assert.ok(ids.includes(id), `the doctor stopped checking "${id}"`);
   }
 });
@@ -40,6 +40,8 @@ test('the three checks that found real defects still pass in this tree', () => {
   assert.equal(byId['line-ending-policy'].ok, true, '.gitattributes must pin eol=lf');
   assert.equal(byId['line-endings'].ok, true, 'the working tree must be LF — the digest gates compare bytes');
   assert.equal(byId['clinic-zone'].ok, true, '15 days from 2026-11-09 is 2026-11-24 in Asia/Kolkata');
+  assert.equal(byId['native-bindings'].ok, true,
+    'the four suites that import vite need the native bindings for this platform');
 });
 
 test('every failing check carries the command that fixes it', () => {
