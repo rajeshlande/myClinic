@@ -113,10 +113,11 @@ bindings are installed for the current platform and says what to do when none is
 
 **`npm run doctor`, and a runner that survives a small machine.** Three reports of "npm test fails"
 turned out to be a stale commit, a CRLF checkout and a partial `npm ci` — none of which the suite
-names when it goes red. `npm run doctor` checks the Node version against `package.json`, the commit,
-the line-ending policy, the working tree's actual bytes, that every declared dependency resolves, and
-that fifteen days from 9 November is 24 November in `Asia/Kolkata` — then prints the one command that
-fixes what it found. It is a CI step too. `npm test` now runs four files at a time instead of one per
+names when it goes red. `npm run doctor` checks the **Node and npm** versions against `package.json`
+(old npm skips optional dependencies, and that is where vite's native binaries live), the commit, the
+line-ending policy, the working tree's actual bytes, that every declared dependency resolves, that the
+native bindings for *this* platform are present, and that fifteen days from 9 November is 24 November
+in `Asia/Kolkata` — then prints the one command that fixes what it found. It is a CI step too. `npm test` now runs four files at a time instead of one per
 core: the rendered-component suites each hold a React tree, and on a four-core laptop the runner was
 aborting with a memory-allocation failure after twenty seconds inside a file. `TEST_CONCURRENCY=1`
 is there for a machine that needs it.

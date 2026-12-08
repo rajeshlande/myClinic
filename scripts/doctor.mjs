@@ -46,11 +46,10 @@ function walk(dir, out = []) {
 }
 
 // ---- 1 · the platform, against the floor the project declares rather than a number written here
-const declared = (() => {
-  try {
-    return JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).engines?.node ?? '';
-  } catch { return ''; }
+const manifest = (() => {
+  try { return JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')); } catch { return {}; }
 })();
+const declared = manifest.engines?.node ?? '';
 const wanted = /(\d+)(?:\.(\d+))?/.exec(declared.replace(/[^0-9.]/g, ' ')) ?? [];
 const [major, minor = 0] = [Number(wanted[1] ?? 0), Number(wanted[2] ?? 0)];
 const [curMajor, curMinor] = process.versions.node.split('.').map(Number);
@@ -58,6 +57,22 @@ const nodeOk = !declared || curMajor > major || (curMajor === major && curMinor 
 add('node', nodeOk, `Node ${process.versions.node}${declared ? ` (package.json asks for ${declared})` : ''}`,
   nodeOk ? '' : `install Node ${declared || major} — the app is built and tested on it, and an older runtime is the `
     + 'first thing to rule out when a suite dies instead of failing');
+
+// npm is checked separately because the two drift apart in practice: Node 26 with npm 9 is a
+// combination npm itself warns about (EBADENGINE), and old npm skips *optional* dependencies — which
+// is exactly where vite's per-platform native binaries live. A suite that dies with a native
+// allocation failure usually starts here.
+// The engines string is already just a range (">=10.9.0"), so the digits are read from it directly.
+const npmFloor = /([0-9]+)(?:\.([0-9]+))?/.exec(manifest?.engines?.npm ?? '');
+const npmHave = /npm\/(\d+)\.(\d+)\.(\d+)/.exec(process.env.npm_config_user_agent ?? '');
+const npmOk = !npmFloor || !npmHave
+  || Number(npmHave[1]) > Number(npmFloor[1])
+  || (Number(npmHave[1]) === Number(npmFloor[1]) && Number(npmHave[2]) >= Number(npmFloor[2] ?? 0));
+add('npm', npmOk,
+  npmHave ? `npm ${npmHave.slice(1).join('.')}${npmFloor ? ` (package.json asks for ${manifest.engines.npm})` : ''}`
+    : 'npm version unknown (ran outside npm)',
+  npmOk ? '' : 'npm install -g npm@latest, then `rm -rf node_modules && npm ci` — an old npm skips optional '
+    + 'dependencies, and vite\'s native binaries are optional');
 
 // ---- 2 · which commit is checked out, and does it carry the fixes
 const commit = git('log', '-1', '--format=%h %s');
@@ -82,9 +97,6 @@ add('line-endings', crlf.length === 0,
 // Counted against the manifest, not against a directory listing: `node_modules` holds scoped
 // folders and dot-files, so comparing its entry count with the lockfile's package count is a number
 // that means nothing. What matters is whether every declared dependency is actually resolvable.
-const manifest = (() => {
-  try { return JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')); } catch { return {}; }
-})();
 const declaredDeps = Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.devDependencies ?? {}) });
 const missingDeps = declaredDeps.filter((name) => !existsSync(join(root, 'node_modules', ...name.split('/'))));
 add('dependencies', declaredDeps.length > 0 && missingDeps.length === 0,

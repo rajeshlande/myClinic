@@ -29,7 +29,7 @@ const report = () => JSON.parse(doctor(['--json']).out);
 test('the doctor reports every check it is meant to', () => {
   const { checks } = report();
   const ids = checks.map((c) => c.id);
-  for (const id of ['node', 'checkout', 'line-ending-policy', 'line-endings', 'dependencies', 'native-bindings', 'clinic-zone', 'pglite', 'machine']) {
+  for (const id of ['node', 'npm', 'checkout', 'line-ending-policy', 'line-endings', 'dependencies', 'native-bindings', 'clinic-zone', 'pglite', 'machine']) {
     assert.ok(ids.includes(id), `the doctor stopped checking "${id}"`);
   }
 });
