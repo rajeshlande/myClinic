@@ -31,8 +31,13 @@ jobs:
           npm -v
           npm ci --no-audit --no-fund
 
+      # In the clinic's zone, not the runner's. A date built from a UTC round-trip is right in UTC
+      # and a day early at UTC+5:30 — which is where this app is used, and how 1.46.0 shipped a
+      # follow-up date one day short.
       - name: Unit tests
         run: npm test
+        env:
+          TZ: Asia/Kolkata
 
       # The suite greps the schema; this *executes* it. `supabase/schema.sql` ships six
       # levels in 1.46.0 (22 → 28) and nothing in CI had ever run it — the harness existed

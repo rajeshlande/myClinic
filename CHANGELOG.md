@@ -84,7 +84,17 @@ same answer on every platform. The second defect was a real path bug: `new URL(�
 tests (`tests/line-endings.test.mjs`), and a checkout with the wrong endings says how to repair
 itself instead of failing twelve ways.
 
-**Gates.** 1087/1087 unit tests across 85 files, `vite build`, `check:pages`, `check:contributing`
+**A follow-up date was a day early, and CI now runs the suite in the clinic's own zone.** Building
+a calendar date as `new Date('2026-11-09T00:00:00').toISOString().slice(0, 10)` takes local midnight
+through UTC, so east of UTC it returns the previous day: in Panvel, fifteen days from 9 November
+came back as 23 November, and the patient form refused today's date before 05:30 local. Both are
+fixed (`addDays`/`localISO` from `src/lib/dates.mjs`), a third cosmetic instance of the same
+expression is gone from the authenticator label, and `tests/timezone.test.mjs` now runs the date
+helpers in four zones *and* fails the build if that expression reappears anywhere in `src/`. The CI
+test step sets `TZ=Asia/Kolkata`, because a green suite in UTC was hiding a bug in the zone the app
+is sold in.
+
+**Gates.** 1090/1090 unit tests across 86 files, `vite build`, `check:pages`, `check:contributing`
 35/35 (version 1.46.0 / 1.46.0 / 1.46.0 · schema 28), `test:security`, and `qa:central` 51/51 — the
 last of which executes Central's own published schema in PostgreSQL-in-WASM, applies the migration,
 re-runs `schema.sql` on top of it, and rolls it back. The one check that has not run is the live

@@ -9,6 +9,7 @@
  * Demo builds have no `supabase` client at all, so every call reports `live: false` and
  * the UI says two-step verification is a live-clinic feature instead of pretending.
  */
+import { localISO } from './dates.mjs';
 import { supabase, supabaseConfigured, authErrorMessage } from './supabase.js';
 import { noteFault } from './global-errors.mjs';
 
@@ -47,7 +48,7 @@ export async function startEnrolment(friendlyName = '') {
   if (!supabase || !supabaseConfigured) throw new Error('Two-step verification needs a live clinic database.');
   const { data, error } = await supabase.auth.mfa.enroll({
     factorType: 'totp',
-    friendlyName: friendlyName.trim() || `Authenticator ${new Date().toISOString().slice(0, 10)}`,
+    friendlyName: friendlyName.trim() || `Authenticator ${localISO()}`,
   });
   if (error) throw error;
   return {

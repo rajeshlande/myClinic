@@ -1,3 +1,5 @@
+import { addDays, localISO } from './dates.mjs';
+
 /**
  * The path a patient actually walks, in one place.
  *
@@ -109,8 +111,10 @@ export function visitNextActions({ consultation = null, invoice = null, canBill 
 export function followUpDateFor(consultation, { days = 15, today: todayIso } = {}) {
   const planned = String(consultation?.follow_up_on ?? '').trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(planned)) return planned;
-  const base = new Date(`${todayIso ?? new Date().toISOString().slice(0, 10)}T00:00:00`);
+  // This used to be `new Date(...T00:00:00)` (local midnight) plus `toISOString()` (UTC). East of
+  // UTC the day comes back one short: in IST, 2026-11-09 + 15 days rendered as 2026-11-23, so every
+  // Indian clinic was offered a follow-up a day early. `addDays` works at midday and formats the
+  // *local* calendar, which is the rule the rest of the app already follows.
   const span = Number.isFinite(days) && days > 0 ? days : 15;
-  base.setDate(base.getDate() + span);
-  return base.toISOString().slice(0, 10);
+  return addDays(todayIso || localISO(), span);
 }

@@ -17,6 +17,7 @@ import { Card, CardHead, Field, Input } from './ui.jsx';
 import { useKit } from './uikit/KitContext.jsx';
 import { useToast } from './ui.jsx';
 import { useAuth } from '../lib/auth-context.jsx';
+import { localISO } from '../lib/dates.mjs';
 import {
   factorLabel, mfaState, mfaSummary, needsStepUpFor, normaliseTotpCode, totpCodeError, verifiedFactors,
 } from '../lib/mfa-policy.mjs';
@@ -42,7 +43,7 @@ export default function TwoStepCard({ role = 'owner' }) {
     setBusy(true);
     setError('');
     try {
-      setDraft(await startEnrolment(`myClinic ${new Date().toISOString().slice(0, 10)}`));
+      setDraft(await startEnrolment(`myClinic ${localISO()}`));
       setCode('');
     } catch (e) {
       setError(e.message ?? 'Could not start enrolment.');

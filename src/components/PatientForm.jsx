@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useToast } from './ui.jsx';
 import { useKit } from './uikit/KitContext.jsx';
 import { BLOOD_GROUPS, CHRONIC_TAGS, GENDERS, ageLabel, patientCode, validatePatient } from '../lib/logic.mjs';
+import { localISO } from '../lib/dates.mjs';
 
 const blank = {
   full_name: '', phone: '', email: '', gender: 'Female', dob: '', age_years: '',
@@ -120,7 +121,7 @@ export default function PatientForm({ onClose, patient, onCreated }) {
             <Select value={draft.gender} onChange={set('gender')}>{GENDERS.map((g) => <option key={g}>{g}</option>)}</Select>
           </Field>
           <Field label="Date of birth" error={errors.dob} hint={draft.dob ? ageLabel(draft) : 'Age is calculated automatically'}>
-            <Input type="date" value={draft.dob ?? ''} onChange={set('dob')} max={new Date().toISOString().slice(0, 10)} error={errors.dob} />
+            <Input type="date" value={draft.dob ?? ''} onChange={set('dob')} max={localISO()} error={errors.dob} />
           </Field>
           {!draft.dob ? (
             <Field label="Approx. age (years)" error={errors.age_years}>
