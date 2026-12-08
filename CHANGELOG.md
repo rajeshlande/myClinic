@@ -94,7 +94,16 @@ helpers in four zones *and* fails the build if that expression reappears anywher
 test step sets `TZ=Asia/Kolkata`, because a green suite in UTC was hiding a bug in the zone the app
 is sold in.
 
-**Gates.** 1090/1090 unit tests across 86 files, `vite build`, `check:pages`, `check:contributing`
+**Two more zones, and Windows, now run the suite.** Running the same suite under
+`Pacific/Kiritimati` and `America/Los_Angeles` found a second instance of the same class: two date
+fixtures were written as `new Date('2026-04-01')`, which JavaScript parses as **UTC** midnight — so
+west of UTC the prescription series turned over a day late (`RX/25-26/0043` on 1 April in Los
+Angeles). The fixtures build local dates from parts now, and `tests/timezone.test.mjs` refuses the
+date-only spelling anywhere in `src/` or `tests/`. CI also gained a **Windows** job that runs the
+suite and the standards scan on `windows-latest` — the platform where the previous two defects were
+invisible — and the test job on every platform now runs in `Asia/Kolkata`.
+
+**Gates.** 1092/1092 unit tests across 86 files, `vite build`, `check:pages`, `check:contributing`
 35/35 (version 1.46.0 / 1.46.0 / 1.46.0 · schema 28), `test:security`, and `qa:central` 51/51 — the
 last of which executes Central's own published schema in PostgreSQL-in-WASM, applies the migration,
 re-runs `schema.sql` on top of it, and rolls it back. The one check that has not run is the live

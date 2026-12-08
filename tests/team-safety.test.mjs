@@ -47,7 +47,7 @@ test('demo doctor inherits split clinic hours and supplied details; no break slo
   assert.ok(slots.some(s => s.time === '16:00'));
 });
 test('expired invitations are not pending and client live invitation routes remain paused', () => {
-  assert.equal(inviteState({expires_at:'2020-01-01T00:00:00Z'},new Date('2026-01-01')),'expired');
+  assert.equal(inviteState({expires_at:'2020-01-01T00:00:00Z'},new Date(2026, 0, 1)),'expired');
   const store = readFileSync(new URL('../src/lib/store.jsx',import.meta.url),'utf8');
   assert.match(store,/const inviteStaff[\s\S]*?throw new Error\('Live invitations are temporarily disabled/);
   assert.match(store,/const claimPendingInvite[\s\S]*?temporarily paused/);

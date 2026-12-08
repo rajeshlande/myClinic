@@ -289,11 +289,14 @@ test('prescriptions are numbered independently of invoices', () => {
     // A pre-migration row with no number must not reset the series.
     { visited_on: '2026-04-04' },
   ];
-  assert.equal(nextRxNumber(consultations, new Date('2026-11-03')), 'RX/26-27/0008');
-  assert.equal(nextRxNumber([], new Date('2026-11-03')), 'RX/26-27/0001');
+  assert.equal(nextRxNumber(consultations, new Date(2026, 10, 3)), 'RX/26-27/0008');
+  assert.equal(nextRxNumber([], new Date(2026, 10, 3)), 'RX/26-27/0001');
 });
 
 test('a new financial year restarts the prescription series', () => {
   const rows = [{ visited_on: '2026-03-01', rx_number: 'RX/25-26/0042' }];
-  assert.equal(nextRxNumber(rows, new Date('2026-04-01')), 'RX/26-27/0001');
+  // `new Date('2026-04-01')` is parsed as UTC midnight — 31 March, 5 pm in Los Angeles — and the
+  // series restarted a day late there. A local date is built from parts, never from a date-only
+  // string. (tests/timezone.test.mjs refuses the other spelling anywhere in the tree.)
+  assert.equal(nextRxNumber(rows, new Date(2026, 3, 1)), 'RX/26-27/0001');
 });

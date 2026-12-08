@@ -9,6 +9,44 @@ permissions:
   contents: read
 
 jobs:
+  # The job that would have caught the two defects the first Windows checkout found: CRLF rewriting
+  # every text file (a dozen gates compare bytes) and `new URL(...).pathname` not being a filesystem
+  # path (it is `/C:/…`, which resolves to `C:\C:\…`). Both were green on Linux for a release. This
+  # job runs the suite and the standards scan on the platform the clinic actually uses, with git's
+  # own CRLF default left on — the condition that produced the bug.
+  windows-checkout:
+    name: Windows · tests + standards
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Deliberately the default that broke it: if the tree is not LF-pinned, this job says so.
+          fetch-depth: 1
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Line endings as checked out
+        run: |
+          git config --get core.autocrlf || true
+          node -e "const b=require('fs').readFileSync('src/lib/version.js');console.log('CRLF in checkout:', b.includes('\r\n'))"
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Unit tests (the clinic's zone)
+        run: npm test
+        env:
+          TZ: Asia/Kolkata
+
+      - name: Contributing standards
+        run: npm run check:contributing
+
   verify:
     name: Node ${{ matrix.node }} · tests + build
     runs-on: ubuntu-latest

@@ -79,6 +79,53 @@ test('addDays and today() speak the local calendar in every zone', () => {
   }
 });
 
+test('the financial year turns over on 1 April in every zone', () => {
+  for (const tz of ZONES) {
+    const out = inZone(tz, `
+      // 1 April is the turnover. On the 31st of March the old series must still be open.
+      console.log(JSON.stringify({
+        before: dates.financialYear('2026-03-31'),
+        on: dates.financialYear('2026-04-01'),
+        january: dates.financialYear('2027-01-15'),
+        fromLocalDate: dates.financialYear(new Date(2026, 3, 1, 0, 5)),
+      }));`);
+    assert.deepEqual(JSON.parse(out), {
+      before: '25-26',
+      on: '26-27',
+      january: '26-27',
+      fromLocalDate: '26-27',
+    }, `${tz}: the prescription series restarts on 1 April, whatever the offset`);
+  }
+});
+
+test('no calendar date is built from a date-only string', () => {
+  // `new Date('2026-04-01')` is UTC midnight — 31 March in Los Angeles — so a fixture written that
+  // way restarts the prescription series a day late. Build a local date from parts instead.
+  const SKIP = new Set(['node_modules', '.git', 'dist']);
+  const offenders = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      if (SKIP.has(name)) continue;
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (/\.(?:js|jsx|mjs)$/.test(name)) {
+        const code = readFileSync(path, 'utf8');
+        for (const line of code.split('\n')) {
+          const stripped = line.replace(/\/\/.*$/, '');
+          if (/new Date\(\s*['"]\d{4}-\d{2}-\d{2}['"]\s*\)/.test(stripped)) {
+            offenders.push(`${relative(ROOT, path).replace(/\\/g, '/')}: ${line.trim().slice(0, 90)}`);
+          }
+        }
+      }
+    }
+  };
+  walk(join(ROOT, 'src'));
+  walk(join(ROOT, 'tests'));
+  assert.deepEqual(offenders, [],
+    'a date-only string is parsed as UTC midnight, which is the previous day west of UTC. '
+    + 'Use `new Date(y, m - 1, d)` for a local date, or an ISO string with the date helpers.');
+});
+
 test('no source file builds a calendar date from toISOString', () => {
   const SKIP = new Set(['node_modules', '.git', 'dist']);
   const offenders = [];
