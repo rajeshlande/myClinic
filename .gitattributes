@@ -1,0 +1,22 @@
+# Every text file is stored and checked out with LF. This is not style — several gates compare the
+# bytes of committed files: the vendored Central schema is pinned by sha256, the vendored tier
+# contract must be byte-identical to v1, the SBOM and the third-party notices are compared against
+# what the tree generates, and a dozen structural tests match across line breaks in source.
+#
+# Git for Windows defaults to `core.autocrlf=true`, which rewrites those files to CRLF on checkout
+# and turns a green suite red on the only machine the clinic actually uses. Pinning `eol=lf` here is
+# what makes the suite's answer the same on every platform.
+* text=auto eol=lf
+
+# Binary: never converted, never diffed as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
+*.bundle binary
+*.zip binary

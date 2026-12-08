@@ -200,7 +200,9 @@ async function central() {
   if (missing.length) return say('central — the licence check against the real project', 'skip',
     `needs ${missing.join(', ')}`);
   const { spawnSync } = await import('node:child_process');
-  const run = spawnSync(process.execPath, [new URL('./central-migration.mjs', import.meta.url).pathname, '--against-project'],
+  const { fileURLToPath } = await import('node:url');
+  // Not `.pathname`: on Windows that is `/C:/…`, which spawn cannot execute.
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL('./central-migration.mjs', import.meta.url)), '--against-project'],
     { stdio: 'inherit', env: process.env });
   say('central — the licence check against the real project', run.status === 0 ? 'pass' : 'fail',
     run.status === 0 ? 'see the checks above' : `central-migration exited ${run.status}`);

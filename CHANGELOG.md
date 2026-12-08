@@ -73,7 +73,18 @@ fails the build on a destructive statement). Old builds keep working after the p
 `app_schema_version()` stays executable by `anon`; only direct table reads of `app_meta` and
 `schema_migrations` are revoked, and the app never read those directly. `SCHEMA_VERSION` is 28.
 
-**Gates.** 1083/1083 unit tests across 84 files, `vite build`, `check:pages`, `check:contributing`
+**Windows was broken, and this release guards against it.** The first Windows checkout of this
+build went red with eighteen failures that all looked like different bugs — a vendored schema whose
+sha256 no longer matched, notices that had "drifted", list screens that no longer matched their own
+rules. The cause was one thing: Git for Windows checks text out with CRLF, and several gates compare
+the bytes of committed files. `.gitattributes` now pins `* text=auto eol=lf`, so the suite gives the
+same answer on every platform. The second defect was a real path bug: `new URL(…).pathname` returns
+`/C:/Users/…` on Windows, which `readdirSync` resolves as `C:\C:\Users\…` and dies with ENOENT —
+`fileURLToPath` is the conversion, and it is used in the two places that had it wrong. Both are now
+tests (`tests/line-endings.test.mjs`), and a checkout with the wrong endings says how to repair
+itself instead of failing twelve ways.
+
+**Gates.** 1087/1087 unit tests across 85 files, `vite build`, `check:pages`, `check:contributing`
 35/35 (version 1.46.0 / 1.46.0 / 1.46.0 · schema 28), `test:security`, and `qa:central` 51/51 — the
 last of which executes Central's own published schema in PostgreSQL-in-WASM, applies the migration,
 re-runs `schema.sql` on top of it, and rolls it back. The one check that has not run is the live

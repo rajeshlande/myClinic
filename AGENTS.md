@@ -129,6 +129,13 @@ Run these before finishing any task or opening a PR:
 
 CI adds a build from a repository sub-path (`VITE_BASE=/myClinic/`) followed by `check:pages`, a `deno check` of the Edge Function, and `npm audit --audit-level=high`.
 
+## Line endings
+
+Every text file is committed and checked out with **LF** (`.gitattributes`). That is a correctness
+rule, not a style preference: gates compare the bytes of committed files, so a CRLF checkout fails
+them. `tests/line-endings.test.mjs` fails with the repair command if a working tree has CRLF, and
+`npm run test` runs it like any other.
+
 ## Pull Requests & Commits
 
 - Work on a descriptive branch: `feature/…`, `fix/…`, `docs/…`.

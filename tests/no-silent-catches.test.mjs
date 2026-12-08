@@ -15,8 +15,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = new URL('../src/', import.meta.url).pathname;
+// `new URL(...).pathname` is *not* a filesystem path on Windows: it yields `/C:/Users/…`, which
+// readdirSync resolves as `C:\C:\Users\…` and dies with ENOENT. That is exactly how this gate
+// failed on the first Windows checkout of 1.46.0 — a green build on Linux, a red one on the
+// machine the clinic actually uses. `fileURLToPath` is the conversion that respects the platform.
+const ROOT = fileURLToPath(new URL('../src/', import.meta.url));
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
