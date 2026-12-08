@@ -103,7 +103,17 @@ date-only spelling anywhere in `src/` or `tests/`. CI also gained a **Windows** 
 suite and the standards scan on `windows-latest` — the platform where the previous two defects were
 invisible — and the test job on every platform now runs in `Asia/Kolkata`.
 
-**Gates.** 1092/1092 unit tests across 86 files, `vite build`, `check:pages`, `check:contributing`
+**`npm run doctor`, and a runner that survives a small machine.** Three reports of "npm test fails"
+turned out to be a stale commit, a CRLF checkout and a partial `npm ci` — none of which the suite
+names when it goes red. `npm run doctor` checks the Node version against `package.json`, the commit,
+the line-ending policy, the working tree's actual bytes, that every declared dependency resolves, and
+that fifteen days from 9 November is 24 November in `Asia/Kolkata` — then prints the one command that
+fixes what it found. It is a CI step too. `npm test` now runs four files at a time instead of one per
+core: the rendered-component suites each hold a React tree, and on a four-core laptop the runner was
+aborting with a memory-allocation failure after twenty seconds inside a file. `TEST_CONCURRENCY=1`
+is there for a machine that needs it.
+
+**Gates.** 1096/1096 unit tests across 87 files, `vite build`, `check:pages`, `check:contributing`
 35/35 (version 1.46.0 / 1.46.0 / 1.46.0 · schema 28), `test:security`, and `qa:central` 51/51 — the
 last of which executes Central's own published schema in PostgreSQL-in-WASM, applies the migration,
 re-runs `schema.sql` on top of it, and rolls it back. The one check that has not run is the live

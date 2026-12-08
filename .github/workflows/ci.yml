@@ -72,6 +72,9 @@ jobs:
       # In the clinic's zone, not the runner's. A date built from a UTC round-trip is right in UTC
       # and a day early at UTC+5:30 — which is where this app is used, and how 1.46.0 shipped a
       # follow-up date one day short.
+      - name: The checkout is sound (doctor)
+        run: npm run doctor
+
       - name: Unit tests
         run: npm test
         env:

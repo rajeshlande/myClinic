@@ -13,6 +13,7 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test": "node scripts/run-tests.mjs",
+    "doctor": "node scripts/doctor.mjs",
     "check:pages": "node scripts/check-pages.mjs",
     "deploy:function": "node scripts/deploy-licence-function.mjs",
     "verify": "npm test && npm run build && npm run check:pages && npm run check:contributing && npm run qa:central",

@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+/**
+ * Ask the checkout what is wrong with it, before asking the suite.
+ *
+ *   npm run doctor          → a checklist with a verdict and one next step
+ *   npm run doctor -- --json
+ *
+ * Why this exists: three separate reports of "npm test fails" turned out to be three different
+ * things — a tree that predated the fix commit, a checkout with CRLF line endings (Git for Windows
+ * does that by default, and a dozen gates compare bytes), and a partial `npm ci` (178 of 180
+ * packages, which makes the rendered-component suites fail with messages that never say "missing
+ * package"). None of those is visible in the test output, so the first twelve minutes went into
+ * reading the wrong failure.
+ *
+ * Every check here is cheap, reads only, and names the exact command that fixes what it found.
+ */
+import { execFileSync } from 'node:child_process';
+import { cpus, totalmem } from 'node:os';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const json = process.argv.includes('--json');
+
+const results = [];
+const add = (id, ok, detail, fix = '') => results.push({ id, ok, detail, ...(fix ? { fix } : {}) });
+
+const git = (...args) => {
+  try {
+    return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  } catch {
+    return null;
+  }
+};
+
+/** Every file a contributor edits, honouring the same skips as the gates. */
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    if (['node_modules', '.git', 'dist', 'coverage'].includes(name)) continue;
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) walk(path, out);
+    else out.push(path);
+  }
+  return out;
+}
+
+// ---- 1 · the platform, against the floor the project declares rather than a number written here
+const declared = (() => {
+  try {
+    return JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).engines?.node ?? '';
+  } catch { return ''; }
+})();
+const wanted = /(\d+)(?:\.(\d+))?/.exec(declared.replace(/[^0-9.]/g, ' ')) ?? [];
+const [major, minor = 0] = [Number(wanted[1] ?? 0), Number(wanted[2] ?? 0)];
+const [curMajor, curMinor] = process.versions.node.split('.').map(Number);
+const nodeOk = !declared || curMajor > major || (curMajor === major && curMinor >= minor);
+add('node', nodeOk, `Node ${process.versions.node}${declared ? ` (package.json asks for ${declared})` : ''}`,
+  nodeOk ? '' : `install Node ${declared || major} — the app is built and tested on it, and an older runtime is the `
+    + 'first thing to rule out when a suite dies instead of failing');
+
+// ---- 2 · which commit is checked out, and does it carry the fixes
+const commit = git('log', '-1', '--format=%h %s');
+const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
+add('checkout', Boolean(commit), `${branch} · ${commit ?? 'not a git work tree'}`,
+  commit ? '' : 'run this inside the clone, not a copied folder');
+
+const attrs = existsSync(join(root, '.gitattributes')) ? readFileSync(join(root, '.gitattributes'), 'utf8') : '';
+const pinsLf = /^\* text=auto eol=lf$/m.test(attrs);
+add('line-ending-policy', pinsLf,
+  pinsLf ? '.gitattributes pins eol=lf' : 'no .gitattributes pinning eol=lf — this tree predates it',
+  pinsLf ? '' : 'fetch and merge the update bundle: this commit cannot keep a Windows checkout on LF');
+
+// ---- 3 · the working tree's actual bytes
+const files = walk(root).filter((p) => !/\.(?:png|jpe?g|gif|ico|webp|woff2?|pdf|zip|bundle)$/i.test(p));
+const crlf = files.filter((p) => readFileSync(p).includes('\r\n')).map((p) => relative(root, p).replace(/\\/g, '/'));
+add('line-endings', crlf.length === 0,
+  crlf.length === 0 ? `${files.length} files, all LF` : `${crlf.length} file(s) with CRLF, e.g. ${crlf.slice(0, 2).join(', ')}`,
+  crlf.length === 0 ? '' : 'git config core.autocrlf false && git rm --cached -rq . && git reset --hard');
+
+// ---- 4 · the install, counted rather than assumed
+// Counted against the manifest, not against a directory listing: `node_modules` holds scoped
+// folders and dot-files, so comparing its entry count with the lockfile's package count is a number
+// that means nothing. What matters is whether every declared dependency is actually resolvable.
+const manifest = (() => {
+  try { return JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')); } catch { return {}; }
+})();
+const declaredDeps = Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.devDependencies ?? {}) });
+const missingDeps = declaredDeps.filter((name) => !existsSync(join(root, 'node_modules', ...name.split('/'))));
+add('dependencies', declaredDeps.length > 0 && missingDeps.length === 0,
+  missingDeps.length === 0
+    ? `all ${declaredDeps.length} declared packages resolve`
+    : `${missingDeps.length} of ${declaredDeps.length} declared packages are missing: ${missingDeps.slice(0, 4).join(', ')}`,
+  missingDeps.length === 0 ? '' : 'rm -rf node_modules && npm ci — a partial install makes the rendered-component '
+    + 'suites fail for no stated reason, and the message never says "missing package"');
+
+// ---- 5 · the date rules, in the clinic's zone. A pre-fix tree fails this in 300 ms.
+try {
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    const { followUpDateFor } = await import(${JSON.stringify(new URL('../src/lib/visit-flow.mjs', import.meta.url).href)});
+    console.log(followUpDateFor({ follow_up_on: '' }, { days: 15, today: '2026-11-09' }));`], {
+    env: { ...process.env, TZ: 'Asia/Kolkata' },
+    encoding: 'utf8',
+    cwd: root,
+  }).trim();
+  add('clinic-zone', out === '2026-11-24',
+    `Asia/Kolkata · 15 days from 2026-11-09 → ${out}`,
+    out === '2026-11-24' ? '' : 'this tree predates the follow-up-date fix: 2026-11-23 means every clinic is offered a day early');
+} catch (error) {
+  add('clinic-zone', false, `could not run the date helpers — ${error.message.split('\n')[0]}`,
+    'check that src/lib/visit-flow.mjs imports src/lib/dates.mjs, then npm ci');
+}
+
+// ---- 6 · the optional database engine, used by qa:central and the schema harness
+const pglite = existsSync(join(root, 'node_modules', '@electric-sql', 'pglite'));
+// Optional on purpose: the repository does not vendor a database engine, so a missing PGlite is not
+// a broken checkout — it only means `npm run qa:central` cannot run here.
+add('pglite', true, pglite ? 'installed' : 'not installed (optional — only qa:central needs it)');
+
+// ---- 7 · the machine itself
+const gb = (n) => `${Math.round((n / 1024 ** 3) * 10) / 10} GB`;
+const roomy = process.platform === 'win32' || process.arch !== 'ia32';
+add('machine', roomy, `${process.platform} ${process.arch} · ${gb(totalmem())} RAM · ${cpus().length} cpus`,
+  'the suite runs one process per test file; if it dies with a memory allocation failure, '
+  + '`TEST_CONCURRENCY=1 npm test` runs them one at a time');
+
+const failed = results.filter((r) => !r.ok);
+if (json) {
+  console.log(JSON.stringify({ ok: failed.length === 0, checks: results }, null, 2));
+} else {
+  for (const r of results) {
+    console.log(`${r.ok ? '✔' : '✖'} ${r.id.padEnd(20)} ${r.detail}`);
+    if (!r.ok && r.fix) console.log(`  → ${r.fix}`);
+  }
+  console.log(failed.length
+    ? `\n${failed.length} problem(s). Fix the first ✖ above, then run \`npm test\`.`
+    : '\nEvery check passed — the checkout is sound. `npm test` should speak for itself.');
+}
+process.exit(failed.length === 0 ? 0 : 1);
