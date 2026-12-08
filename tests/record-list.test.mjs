@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { createServer } from 'vite';
+import { createServer } from './helpers/vite-server.mjs';
 import { readFileSync } from 'node:fs';
 
 // Load JSX the same way as the application, without adding a browser test dependency.

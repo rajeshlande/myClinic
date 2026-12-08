@@ -111,6 +111,17 @@ dependencies. When the Windows binary is absent (easy: a lock produced elsewhere
 bare `test failed`, while every other suite passes. `npm run doctor` now reports which native
 bindings are installed for the current platform and says what to do when none is.
 
+**`npm run verify` can no longer report green for a gate that never ran.** The Central migration
+harness skips itself when PGlite is absent — right for a laptop, wrong for the release gate, which
+was printing `verify` success while the migration had not been executed at all. `verify` now passes
+`--strict`, so absence is a failure with the install line in it.
+
+**A missing native binding now says so, in one line.** The four suites that compile JSX through vite
+import it through `tests/helpers/vite-server.mjs`, which counts the compiled bindings installed for
+this platform *before* importing vite — so a machine without one gets "vite cannot compile JSX on this
+machine: no native binding for win32-x64", not twenty seconds and a Rust allocation abort reported as
+a bare `test failed`.
+
 **`npm run doctor`, and a runner that survives a small machine.** Three reports of "npm test fails"
 turned out to be a stale commit, a CRLF checkout and a partial `npm ci` — none of which the suite
 names when it goes red. `npm run doctor` checks the **Node and npm** versions against `package.json`
@@ -122,7 +133,7 @@ core: the rendered-component suites each hold a React tree, and on a four-core l
 aborting with a memory-allocation failure after twenty seconds inside a file. `TEST_CONCURRENCY=1`
 is there for a machine that needs it.
 
-**Gates.** 1096/1096 unit tests across 87 files, `vite build`, `check:pages`, `check:contributing`
+**Gates.** 1097/1097 unit tests across 87 files, `vite build`, `check:pages`, `check:contributing`
 35/35 (version 1.46.0 / 1.46.0 / 1.46.0 · schema 28), `test:security`, and `qa:central` 51/51 — the
 last of which executes Central's own published schema in PostgreSQL-in-WASM, applies the migration,
 re-runs `schema.sql` on top of it, and rolls it back. The one check that has not run is the live

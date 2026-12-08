@@ -2,7 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createServer } from 'vite';
+import { createServer } from './helpers/vite-server.mjs';
 
 // Load JSX the same way as the application, without adding a browser test dependency.
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });

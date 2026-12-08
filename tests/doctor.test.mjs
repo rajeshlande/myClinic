@@ -57,3 +57,11 @@ test('the doctor never prints a credential or a body of source', () => {
   assert.doesNotMatch(out, /supabase\.co/, 'no project URL');
   assert.ok(out.length < 4000, 'a diagnostic that needs scrolling is a diagnostic nobody reads');
 });
+
+test('the vite guard reports the bindings it counted, so it cannot disagree with the doctor', async () => {
+  const { bindingsFor } = await import('./helpers/vite-server.mjs');
+  const found = bindingsFor();
+  assert.ok(Array.isArray(found), 'bindingsFor() returns the installed compiled bindings');
+  assert.ok(found.every((n) => typeof n === 'string' && /-(win32|linux|darwin)-/.test(n)),
+    'each one names its platform, which is what the failure message prints');
+});

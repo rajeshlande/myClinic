@@ -86,8 +86,16 @@ async function local() {
       ({ PGlite } = await import(pathToFileURL(require.resolve('@electric-sql/pglite')).href));
       ({ pgcrypto } = await import(pathToFileURL(require.resolve('@electric-sql/pglite/contrib/pgcrypto')).href));
     } catch {
-      console.log('central-migration: skipped — @electric-sql/pglite is not installed.');
-      console.log('  npm i -D @electric-sql/pglite && node scripts/qa/central-migration.mjs');
+      // A skip is honest for a laptop that just wants `npm test` to say something. It is not honest
+      // for the release gate: `npm run verify` passing while the migration was never executed is the
+      // exact shape of "green build, unproven claim". --strict makes the absence a failure.
+      const strict = process.argv.includes('--strict');
+      console.log(`central-migration: ${strict ? 'NOT RUN' : 'skipped'} — @electric-sql/pglite is not installed.`);
+      console.log('  npm i --no-save @electric-sql/pglite && node scripts/qa/central-migration.mjs');
+      if (strict) {
+        console.log('central-migration: --strict was passed, so this is a failure, not a skip.');
+        process.exit(1);
+      }
       process.exit(0);
     }
   }

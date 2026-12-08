@@ -16,7 +16,7 @@
     "doctor": "node scripts/doctor.mjs",
     "check:pages": "node scripts/check-pages.mjs",
     "deploy:function": "node scripts/deploy-licence-function.mjs",
-    "verify": "npm test && npm run build && npm run check:pages && npm run check:contributing && npm run qa:central",
+    "verify": "npm test && npm run build && npm run check:pages && npm run check:contributing && npm run qa:central -- --strict",
     "test:security": "node scripts/security-check.mjs",
     "build:pages": "vite build",
     "check:contributing": "node scripts/check-contributing.mjs",
