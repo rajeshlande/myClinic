@@ -111,6 +111,12 @@ dependencies. When the Windows binary is absent (easy: a lock produced elsewhere
 bare `test failed`, while every other suite passes. `npm run doctor` now reports which native
 bindings are installed for the current platform and says what to do when none is.
 
+**The line-ending check reads committed files, not the owner's laptop.** It walked the directory, so
+it flagged `.env.local` — the clinic owner's own file, holding their project keys, ignored by git and
+written by whatever editor they use — and told them to rewrite it. Tracked files are the ones whose
+bytes a gate compares, so those are the ones it reads now (`git ls-files`, with a walk as the fallback
+for a copied folder).
+
 **`npm run verify` can no longer report green for a gate that never ran.** The Central migration
 harness skips itself when PGlite is absent — right for a laptop, wrong for the release gate, which
 was printing `verify` success while the migration had not been executed at all. `verify` now passes

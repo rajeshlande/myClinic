@@ -17,6 +17,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extname, join, relative } from 'node:path';
@@ -42,10 +43,32 @@ function walk(dir, out = []) {
   return out;
 }
 
-const FILES = walk(ROOT);
+/**
+ * The files that are actually committed — `git ls-files`, when this is a work tree.
+ *
+ * A directory walk also finds `.env.local`: the owner's own file, holding their project keys, ignored
+ * by git, written by whichever editor they use. Failing on its line endings would send a clinic to
+ * rewrite a file this repository has no business touching, and it is not one of the files whose bytes
+ * any gate compares. Tracked files are.
+ */
+function trackedFiles() {
+  try {
+    const out = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const names = out.split('\0').filter(Boolean);
+    if (names.length) return names.map((name) => join(ROOT, name)).filter((p) => !BINARY.has(extname(p).toLowerCase()));
+  } catch {
+    // Not a work tree (a copied folder, a tarball): walk, which is the best answer available.
+  }
+  return walk(ROOT);
+}
+
+const FILES = trackedFiles();
 
 test('the tree this test reads is the tree it meant to read', () => {
   assert.ok(FILES.length > 300, `expected the repository, found ${FILES.length} files`);
+  // Local, ignored files are deliberately out of scope — `.env.local` is the owner's, not ours.
+  assert.equal(FILES.some((p) => /[\\/]\.env\.local$/.test(p)), false,
+    'the scan must cover committed files only, not an ignored .env.local');
 });
 
 test('.gitattributes pins LF, so a Windows clone gets the same bytes as CI', () => {
@@ -65,7 +88,7 @@ test('no file in the working tree has CRLF line endings', () => {
     if (bytes.includes('\r\n')) crlf.push(relative(ROOT, path));
   }
   assert.deepEqual(crlf.slice(0, 5), [],
-    `${crlf.length} file(s) have CRLF line endings, and the digest/notice/SBOM gates compare bytes.\n`
+    `${crlf.length} tracked file(s) have CRLF line endings, and the digest/notice/SBOM gates compare bytes.\n`
     + `Fix this checkout with:\n\n  ${FIX}\n`);
 });
 

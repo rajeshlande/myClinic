@@ -86,11 +86,19 @@ add('line-ending-policy', pinsLf,
   pinsLf ? '.gitattributes pins eol=lf' : 'no .gitattributes pinning eol=lf — this tree predates it',
   pinsLf ? '' : 'fetch and merge the update bundle: this commit cannot keep a Windows checkout on LF');
 
-// ---- 3 · the working tree's actual bytes
-const files = walk(root).filter((p) => !/\.(?:png|jpe?g|gif|ico|webp|woff2?|pdf|zip|bundle)$/i.test(p));
+// ---- 3 · the bytes of the files that are actually committed
+//
+// Tracked files only: `git ls-files`, not a directory walk. A walk picks up `.env.local` — the
+// owner's own file, holding their project keys, ignored by git and written by whatever editor they
+// use — and flagging it tells a clinic to rewrite a file that is none of this repository's business.
+// What matters is the files whose bytes a gate compares, and those are the tracked ones.
+const tracked = git('ls-files');
+const files = (tracked ? tracked.split('\n').filter(Boolean) : walk(root).map((p) => relative(root, p)))
+  .filter((p) => !/\.(?:png|jpe?g|gif|ico|webp|woff2?|pdf|zip|bundle)$/i.test(p))
+  .map((p) => join(root, p));
 const crlf = files.filter((p) => readFileSync(p).includes('\r\n')).map((p) => relative(root, p).replace(/\\/g, '/'));
 add('line-endings', crlf.length === 0,
-  crlf.length === 0 ? `${files.length} files, all LF` : `${crlf.length} file(s) with CRLF, e.g. ${crlf.slice(0, 2).join(', ')}`,
+  crlf.length === 0 ? `${files.length} tracked files, all LF` : `${crlf.length} file(s) with CRLF, e.g. ${crlf.slice(0, 2).join(', ')}`,
   crlf.length === 0 ? '' : 'git config core.autocrlf false && git rm --cached -rq . && git reset --hard');
 
 // ---- 4 · the install, counted rather than assumed
