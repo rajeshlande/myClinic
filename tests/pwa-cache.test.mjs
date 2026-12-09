@@ -32,9 +32,9 @@ test('the safety banner the shop sees comes from one place, and it is current', 
   const layout = read('src/components/AppLayout.jsx');
   const hits = (read('src/components/AppLayout.jsx').match(/A bill written by hand/g) ?? []).length;
   assert.equal(hits, 1, 'one sentence, one owner');
-  assert.match(layout, /Editing a bill that has already been issued is disabled/);
+  assert.match(layout, /Changing a bill is the owner's act/);
   assert.doesNotMatch(layout, /editing or voiding an existing one/, '1.5x wording: voiding is server-confirmed now');
-  assert.doesNotMatch(layout, /A bill written by hand — a new invoice/, '1.54.0 writes one; only the in-place edit refuses');
+  assert.doesNotMatch(layout, /A bill written by hand — a new invoice/);
   // The other notice on the Settings screen is a different refusal and says so.
   const settings = read('src/pages/Settings.jsx');
   assert.match(settings, /Creating branches and changing staff are still paused/);

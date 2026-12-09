@@ -864,10 +864,50 @@ const ownerEdit = (await rows(saveBillSql, [newRequest(),
 check('the owner can still change a draft, and the total follows the lines',
   ownerEdit?.invoice?.status === 'draft' && Number(ownerEdit.invoice.total_paise) === 50000,
   `${ownerEdit?.invoice?.status} ${ownerEdit?.invoice?.total_paise}`);
-const issuedEdit = await refuse(saveBillSql, [newRequest(),
+// ---- schema 37 · the owner corrects an issued bill, and the ledger says what is paid
+const issuedEdit = (await rows(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: issued.invoice.id, patient_id: bill.patient_id, lines: [line({ qty: 1, rate_paise: 70000 })] }]))[0].r;
+check('the owner corrects an issued bill, and the total follows the lines',
+  issuedEdit?.invoice?.number === issued.invoice.number && Number(issuedEdit.invoice.total_paise) === 70000,
+  `${issuedEdit?.invoice?.number} ${issuedEdit?.invoice?.total_paise}`);
+check('what has been taken is re-derived from the ledger, and the status follows it',
+  Number(issuedEdit?.invoice?.paid_paise) === 100 && issuedEdit.invoice.status === 'partial',
+  `${issuedEdit?.invoice?.paid_paise} ${issuedEdit?.invoice?.status}`);
+check('an issued bill keeps its day, even if the screen sends another one',
+  issuedEdit?.invoice?.issued_on === today, String(issuedEdit?.invoice?.issued_on));
+
+const belowPaid = await refuse(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: issued.invoice.id, patient_id: bill.patient_id, lines: [line({ qty: 1, rate_paise: 50 })] }]);
+check('a correction that would leave the bill owing less than was taken is refused, with both numbers',
+  /would come to 50 paise but 100 paise has already been taken/.test(belowPaid) && /reverse a payment first/.test(belowPaid),
+  belowPaid || 'ALLOWED');
+
+// Money out first, then the correction is allowed.
+await signIn(seat.ownerA);
+await rows(reverseSql, [newRequest(), { clinic_id: clinicA, invoice_id: issued.invoice.id, reason: 'part payment was wrong' }]);
+const afterReversal = (await rows(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: issued.invoice.id, patient_id: bill.patient_id, lines: [line({ qty: 1, rate_paise: 50 })] }]))[0].r;
+check('once the money is out, the smaller bill is allowed', Number(afterReversal?.invoice?.total_paise) === 50 && afterReversal.invoice.status === 'unpaid',
+  `${afterReversal?.invoice?.total_paise} ${afterReversal?.invoice?.status}`);
+
+// A correction to a bill whose drawer was already signed is marked, and the sheet is left alone.
+const closedBefore = (await operatorRows('select totals from public.day_closes where id = $1', [reclosed.close.id]))[0].totals;
+const lateCorrection = (await rows(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: issued.invoice.id, patient_id: bill.patient_id, lines: [line({ qty: 1, rate_paise: 90000 })] }]))[0].r;
+check('a correction after the close is stamped against that close',
+  lateCorrection?.invoice?.post_close === true && lateCorrection.invoice.closed_day_id === reclosed.close.id,
+  `${lateCorrection?.invoice?.post_close} ${lateCorrection?.invoice?.closed_day_id}`);
+const closedAfter = (await operatorRows('select totals from public.day_closes where id = $1', [reclosed.close.id]))[0].totals;
+check('and the signed sheet did not change', JSON.stringify(closedAfter) === JSON.stringify(closedBefore));
+const editEntry = entryFor(await logRows(), 'invoices');
+check('the correction is in the audit trail with the totals it moved between',
+  editEntry?.diff?.before?.total_paise === 50 && editEntry?.diff?.after?.total_paise === 90000,
+  `${editEntry?.diff?.before?.total_paise} -> ${editEntry?.diff?.after?.total_paise}`);
+
+await signIn(seat.deskA);
+const deskCorrection = await refuse(saveBillSql, [newRequest(),
   { clinic_id: clinicA, invoice_id: issued.invoice.id, patient_id: bill.patient_id, lines: [line()] }]);
-check('editing an issued bill is refused, and says what to do instead',
-  /already been issued/.test(issuedEdit) && /void it and raise a new one/.test(issuedEdit), issuedEdit || 'ALLOWED');
+check('the front desk still cannot correct an issued bill', /only the clinic owner/.test(deskCorrection), deskCorrection || 'ALLOWED');
 
 // A draft that is thrown away never reached the counter, and is not deleted.
 await signIn(seat.ownerA);

@@ -91,7 +91,7 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
     if (!invoice && payNow && paidAmount > totals.total) { toast.error('The payment cannot exceed the invoice total. Enter the actual amount applied.'); return; }
     if (invoice && !paymentCoverage(invoice).consistent) { toast.error('Payment history is inconsistent. Review this invoice before editing.'); return; }
     if (!invoice && appointment && appointmentInvoiceState(appointment, store.invoices).kind !== 'none') { toast.error('An existing or ambiguous invoice needs review before billing this appointment.'); return; }
-    if (invoice && totals.total < Number(invoice.paid_paise || 0)) { toast.error('The invoice total cannot be less than payments already recorded.'); return; }
+    if (invoice && totals.total < floorPaise) { toast.error(`This bill would come to ${formatMoney(totals.total)} but ${formatMoney(floorPaise)} has already been taken. Reverse a payment first, or raise the total.`); return; }
     savingRef.current = true;
     setSaving(true);
     try {
@@ -116,7 +116,9 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
         allowLeave();
         toast.success(draft
           ? 'Draft saved — it has no bill number and is not counted in the day until you issue it.'
-          : `Invoice ${written.number} saved — ${formatMoney(written.total_paise)}.`);
+          : invoice
+            ? `Corrected — ${written.number} now reads ${formatMoney(written.total_paise)}, and ${formatMoney(written.paid_paise)} of it is paid per the ledger.`
+            : `Invoice ${written.number} saved — ${formatMoney(written.total_paise)}.`);
         onCreated?.(written);
         return;
       }
@@ -165,6 +167,9 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
   // Editing an issued bill is slice 2. The screen says so before a single field is touched, rather than
   // letting somebody retype a whole bill and be refused at the end.
   const editCheck = invoice && store.mode === 'live' ? canEditInvoice(invoice, store.role) : { ok: true, why: '' };
+  // Correcting an issued bill: what has already been taken is the floor, because the database refuses a bill
+  // that owes less than it has been paid.
+  const floorPaise = editCheck.floorPaise ?? 0;
   if (!editCheck.ok) {
     return (
       <div className="page">
@@ -184,9 +189,16 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
     <div className="page consultation-workspace">
       <header className="consultation-workspace-head">
         <Button variant="ghost" icon={ArrowLeft} onClick={onClose} type="button">Back</Button>
-        <div><h1>{invoice ? `Edit ${invoice.number}` : 'New invoice'}</h1><p className="small muted">{invoice?.status === 'draft' ? 'Draft — no number until issued' : invoice ? nextNumber : store.mode === 'live' ? 'The number is allocated by the database when you issue it' : nextNumber} · GST {store.clinic?.gst_enabled ? 'enabled' : 'off'} · all amounts in INR</p></div>
+        <div><h1>{invoice ? `Correct ${invoice.number}` : 'New invoice'}</h1><p className="small muted">{invoice?.status === 'draft' ? 'Draft — no number until issued' : invoice ? nextNumber : store.mode === 'live' ? 'The number is allocated by the database when you issue it' : nextNumber} · GST {store.clinic?.gst_enabled ? 'enabled' : 'off'} · all amounts in INR</p></div>
       </header>
       <div className="consultation-workspace-body card pad stack">
+      {floorPaise > 0 ? (
+        <p className="small muted" role="status">
+          {formatMoney(floorPaise)} has already been taken against this bill. The total cannot come to less than
+          that — reverse a payment first if it must. What is paid is re-derived by the database from the ledger,
+          not retyped here.
+        </p>
+      ) : null}
       {appointment && !canAutoPriceConsultation(appointment.kind) ? <p className="small muted">Review and enter charges for this appointment type; no fee was guessed.</p> : null}
       <div className="stack">
         <div className="form-grid">
@@ -295,7 +307,7 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
         {store.mode === 'live' && !invoice && store.role !== 'doctor' ? (
           <Button variant="subtle" onClick={() => submit(false)} disabled={Boolean(formError) || saving} type="button">Save as draft</Button>
         ) : null}
-        <Button variant="primary" onClick={() => submit(true)} loading={saving} disabled={Boolean(formError)} type="button" icon={Receipt}>{invoice ? 'Save draft' : formError ? 'Review invoice' : `Save & issue · ${formatMoney(totals.total)}`}</Button>
+        <Button variant="primary" onClick={() => submit(true)} loading={saving} disabled={Boolean(formError)} type="button" icon={Receipt}>{invoice ? (invoice.status === 'draft' ? 'Save draft' : 'Save correction') : formError ? 'Review invoice' : `Save & issue · ${formatMoney(totals.total)}`}</Button>
       </div>
     </div>
   );

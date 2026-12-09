@@ -39,7 +39,7 @@ test('issuing is the bill and nothing else', () => {
 test('the refusals name what was not done', () => {
   assert.match(describeInvoiceWriteError({ code: 'PGRST202', message: 'Could not find the function' }), /schema 36[\s\S]*nothing was saved/);
   assert.match(describeInvoiceWriteError({ message: 'unknown bill field(s): total_paise - the number, the totals and the status are the database\'s' }), /nothing was saved/);
-  assert.match(describeInvoiceWriteError({ message: 'this bill has already been issued - editing an issued bill is not built yet, so void it and raise a new one' }), /Void it and raise a new one/);
+  assert.match(describeInvoiceWriteError({ message: 'this bill would come to 50 paise but 100 paise has already been taken against it - reverse a payment first, or raise the total' }), /₹0\.50[\s\S]*₹1\.00[\s\S]*Reverse a payment first, or raise the total/);
   assert.match(describeInvoiceWriteError({ message: 'only the clinic owner can change a bill that has been saved' }), /Only the clinic owner/);
   assert.match(describeInvoiceWriteError({ message: 'a bill needs at least one line' }), /at least one charge/);
   assert.match(describeInvoiceWriteError({ message: 'this bill is still a draft - issue it before taking money against it' }), /Issue it first/);
@@ -60,7 +60,12 @@ test('a draft is not a bill, and says so', () => {
 test('the screen knows who may change, and who may issue', () => {
   assert.equal(canEditInvoice({ status: 'draft' }, 'owner').ok, true);
   assert.match(canEditInvoice({ status: 'draft' }, 'frontdesk').why, /Only the clinic owner/);
-  assert.match(canEditInvoice({ status: 'unpaid', number: 'INV/26-27/0001' }, 'owner').why, /Void it and raise a new one/);
+  // 1.55.0: the owner may correct an issued bill, and the floor is what has been taken.
+  const issuedEdit = canEditInvoice({ status: 'unpaid', number: 'INV/26-27/0001', paid_paise: 25000 }, 'owner');
+  assert.equal(issuedEdit.ok, true);
+  assert.equal(issuedEdit.issued, true);
+  assert.equal(issuedEdit.floorPaise, 25000);
+  assert.match(canEditInvoice({ status: 'unpaid' }, 'frontdesk').why, /Only the clinic owner can correct/);
   assert.match(canEditInvoice({ status: 'void' }, 'owner').why, /void/);
   assert.equal(canIssueInvoice({ status: 'draft', total_paise: 100 }, 'frontdesk').ok, true);
   assert.match(canIssueInvoice({ status: 'draft', total_paise: 0 }, 'owner').why, /nothing on it/);
@@ -92,4 +97,27 @@ test('schema 36 prices the bill, allocates the number, and hides a draft from mo
   assert.match(block, /i\.status not in \('void', 'draft'\)/, 'a draft is not billed');
   assert.match(block, /this bill is still a draft - issue it before taking money/);
   assert.match(block, /revoke execute on function public\.next_invoice_number/, 'the racy allocator leaves the browser');
+});
+
+test('correcting an issued bill shows the floor before anything is typed', () => {
+  const form = source('src/components/InvoiceForm.jsx');
+  assert.match(form, /const floorPaise = editCheck\.floorPaise \?\? 0;/);
+  assert.match(form, /has already been taken against this bill\. The total cannot come to less than/);
+  assert.match(form, /totals\.total < floorPaise/);
+  assert.match(form, /'Save correction'/);
+  // The correction is still the database's arithmetic: the screen sends lines, not totals.
+  assert.match(form, /store\.saveInvoice\(\{/);
+});
+
+test('schema 37 corrects an issued bill without retyping the money', () => {
+  const sql = source('supabase/schema.sql');
+  const start = sql.indexOf('§37 · CORRECTING A BILL THAT HAS BEEN ISSUED');
+  assert.ok(start > 0);
+  const block = sql.slice(start);
+  assert.match(block, /v_paid := greatest\(coalesce\(v_existing\.paid_paise, 0\), public\.invoice_paid_total\(v_existing\.id\)\)/);
+  assert.match(block, /would come to % paise but % paise has already been taken/);
+  assert.match(block, /v_status := case/);
+  assert.match(block, /post_close = \(v_existing\.post_close or v_close is not null\)/);
+  assert.match(block, /if v_existing\.status = 'draft' then/, 'a draft stays a draft');
+  assert.doesNotMatch(block, /delete from public\.invoices/);
 });

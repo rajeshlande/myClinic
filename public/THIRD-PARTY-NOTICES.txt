@@ -1,4 +1,4 @@
-myclinic 1.54.0 — third-party notices
+myclinic 1.55.0 — third-party notices
 ==============================================================================
 
 This file accompanies the application. Every package whose code can reach a browser is

@@ -120,7 +120,11 @@ export default function InvoiceView() {
             } finally { setIssuing(false); }
           }}>Issue bill</Button>
         ) : null}
-        {isDraft ? null : can(store.role ?? 'owner', 'invoice:create') && invoice.status !== 'void' ? <Button size="sm" variant="ghost" icon={Pencil} onClick={() => editInvoice(invoice.id)}>Edit invoice</Button> : null}
+        {can(store.role ?? 'owner', 'invoice:create') && invoice.status !== 'void' ? (
+          <Button size="sm" variant="ghost" icon={Pencil} onClick={() => editInvoice(invoice.id)}>
+            {isDraft ? 'Edit draft' : 'Correct bill'}
+          </Button>
+        ) : null}
         {!isVoid && !isDraft ? <Button size="sm" variant="ghost" icon={MessageSquare} onClick={() => setMsgOpen(true)}>WhatsApp</Button> : null}
         <Button size="sm" variant="subtle" icon={Download} onClick={exportCsv}>CSV</Button>
         <Button size="sm" variant="primary" icon={Printer} onClick={printSheet}>Print / PDF</Button>

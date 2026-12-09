@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.54.0';
-export const SCHEMA_VERSION = 36;
+export const APP_VERSION = '1.55.0';
+export const SCHEMA_VERSION = 37;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.55.0', date: '2026-12-10', schema: 37,
+    highlights: [
+      'The owner can correct a bill that has already been issued — the last billing act that was refused.',
+      'What has been paid is re-derived from the payment ledger, never retyped, and the status follows it.',
+      'A correction that would leave the bill owing less than has been taken is refused, and names both figures.',
+      'A correction to a bill whose drawer was already signed is marked as late — the signed sheet is untouched.',
+    ],
+  },
   {
     version: '1.54.0', date: '2026-12-10', schema: 36,
     highlights: [

@@ -3,6 +3,28 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.55.0] — 2026-12-10 · schema 37
+
+**The owner can correct a bill that has been issued.** Schema 36 let a bill be written and issued but refused
+every change afterwards; the answer to "what may an edit do once money is on the bill" was *allow it, and let
+the ledger re-derive what is paid*. So an edit is not a rewrite of the money:
+
+- the lines are **re-priced** by the same arithmetic as 36, and the screen still cannot state a total;
+- `paid_paise` is `greatest(invoices.paid_paise, invoice_paid_total(id))` — the ledger's sum, never a typed
+  number — and the status is recomputed from it;
+- a total **below** what has been taken is refused, with both figures in the message: reverse a payment first,
+  or raise the total;
+- a correction to a bill whose drawer was **already closed** is stamped `post_close` with that close. The stored
+  sheet is verified byte-identical; the day screen already shows late changes as their own line;
+- an issued bill keeps its day, and the front desk still cannot change one — this is the owner's act.
+
+`invoice_guard` continues to refuse an ordinary seat touching a paid bill, and the audit trigger records
+before → after on the money fields — proven in PGlite (`50 → 90000`).
+
+**Paste `supabase/schema.sql` once.** Schema 37 re-creates `save_invoice()` and nothing else. Still **6 of 7**:
+staff/settings is row 7, and it still refuses. With this, **no billing write is refused** — the yellow strip no
+longer names one, and whether it stays at all is the owner's call (slice 3).
+
 ## [1.54.0] — 2026-12-10 · schema 36
 
 **A bill can be written by hand.** It was the last billing shape the safety banner named: a bill with no visit

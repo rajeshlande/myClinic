@@ -72,8 +72,12 @@ export function describeInvoiceWriteError(error) {
   if (/unknown bill field/i.test(message)) {
     return `${message.replace(/^.*unknown bill field\(s\)/i, 'This screen sent a field the database does not accept')}. The number, the totals and the status are the database’s — nothing was saved.`;
   }
+  if (/would come to (\d+) paise but (\d+) paise has already been taken/i.test(message)) {
+    const [, total, taken] = message.match(/would come to (\d+) paise but (\d+) paise has already been taken/i);
+    return `This bill would come to ${rupees(total)} but ${rupees(taken)} has already been taken against it. Reverse a payment first, or raise the total — nothing was changed.`;
+  }
   if (/already been issued/i.test(message)) {
-    return 'This bill has already been issued, so its lines can no longer change. Void it and raise a new one — nothing was changed.';
+    return 'This bill has already been issued. Nothing was changed.';
   }
   if (/only the clinic owner can change a bill/i.test(message)) {
     return 'Only the clinic owner can change a saved bill. Ask the owner to correct it — nothing was changed.';
@@ -111,6 +115,15 @@ export function describeInvoiceWriteError(error) {
   return message ? `${message} — nothing was saved.` : 'Could not save the bill. Nothing was saved.';
 }
 
+function rupees(paise) {
+  try {
+    return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 })
+      .format(Number(paise) / 100);
+  } catch {
+    return `${Number(paise) / 100}`;
+  }
+}
+
 /** Read the RPC's answer: the bill the database wrote. A response without an id is not a bill. */
 export function readInvoiceResponse(data) {
   const payload = Array.isArray(data) ? data[0] : data;
@@ -122,14 +135,33 @@ export function readInvoiceResponse(data) {
   return { row, draft, number: draft ? null : (row.number ?? null) };
 }
 
-/** Whether this screen may still change the bill: a draft, and the owner. */
+/**
+ * Whether this screen may change the bill.
+ *
+ * A draft is the owner's working copy. An **issued** bill can be corrected too (schema 37), but only by the
+ * owner, and never below what has been taken — the database refuses that and names both numbers, so this
+ * only decides whether the door opens, not what happens inside.
+ */
 export function canEditInvoice(invoice, role) {
   if (!invoice) return { ok: false, why: '' };
   if (invoice.status === 'void') return { ok: false, why: 'This bill is void — raise a new one instead.' };
-  if (invoice.status !== 'draft') {
-    return { ok: false, why: 'This bill has already been issued, so its lines cannot be changed. Void it and raise a new one.' };
+  if (role !== 'owner') {
+    return {
+      ok: false,
+      why: invoice.status === 'draft'
+        ? 'Only the clinic owner can change a saved bill.'
+        : 'Only the clinic owner can correct a bill that has been issued.',
+    };
   }
-  if (role !== 'owner') return { ok: false, why: 'Only the clinic owner can change a saved bill.' };
+  if (invoice.status !== 'draft') {
+    return {
+      ok: true,
+      why: '',
+      issued: true,
+      // What a correction must not fall below, in the words the person editing needs.
+      floorPaise: Math.max(0, Number(invoice.paid_paise || 0)),
+    };
+  }
   return { ok: true, why: '' };
 }
 

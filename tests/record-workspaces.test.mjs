@@ -24,7 +24,7 @@ test('patient and invoice editors are routed and capability guarded, not dialogs
 
 test('invoice editing keeps recorded payments and refuses totals below them', () => {
   const form = read('src/components/InvoiceForm.jsx');
-  assert.match(form, /totals\.total < Number\(invoice\.paid_paise/);
+  assert.match(form, /totals\.total < floorPaise/);
   assert.match(form, /const \{ paid_paise: _paid, \.\.\.editPayload \} = payload/);
   assert.match(form, /store\.update\('invoices', invoice\.id, editPayload\)/);
   assert.match(read('src/pages/InvoiceWorkspace.jsx'), /invoice\.status === 'void'/);

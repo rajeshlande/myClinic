@@ -87,6 +87,7 @@
 --    34  server-confirmed day close     v1.52.0
 --    35  server-confirmed void          v1.53.0
 --    36  server-confirmed bills         v1.54.0
+--    37  server-confirmed bill edit     v1.55.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -9582,6 +9583,333 @@ create or replace function public.close_day(p_request_id uuid, p_close jsonb)
     notes = 'server-confirmed writes (6/7) - a bill can be written by hand: the database prices the lines, saves it as a draft that counts nowhere, and issues it into the same number series a visit bill uses. Editing an issued bill is still refused, and so is staff/settings'
    where schema_version < 36;
 end $migration36$;
+
+-- §37 · CORRECTING A BILL THAT HAS BEEN ISSUED (schema 37)
+--
+-- Slice 2 of `PLAN-HAND-TYPED-BILL.md`, and the last billing act. Schema 36 let a bill be written and issued
+-- but refused every change afterwards; the owner's answer was explicit: **allow the edit, and let the ledger
+-- re-derive what is paid.**
+--
+-- So an edit is not a rewrite of the money. The lines are re-priced by the same arithmetic as 36 (the screen
+-- still cannot state a total), and then:
+--
+--   what has been taken   = greatest(invoices.paid_paise, invoice_paid_total(id)) — the ledger's sum
+--   the status            = paid / partial / unpaid, recomputed from that number and the new total
+--   a total below it      = refused, because a bill cannot owe less than it has been paid. Reverse a payment
+--                           first, or raise the total — the message says both.
+--   a signed day          = the bill is stamped `post_close` with the drawer it was corrected after. The stored
+--                           sheet does not change; the day screen already shows late corrections as their own
+--                           line.
+--
+-- `invoice_guard` still refuses an ordinary seat changing a paid bill, and the audit trigger still records
+-- before → after on the money fields. Nothing here deletes or renumbers.
+do $migration37$
+begin
+  if public.app_schema_version() >= 37 then
+    return;
+  end if;
+
+  execute $sql37a$
+create or replace function public.save_invoice(p_request_id uuid, p_invoice jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_clinic_row public.clinics;
+    v_id uuid;
+    v_new_id uuid;
+    v_patient uuid;
+    v_doctor uuid;
+    v_appt uuid;
+    v_issued date;
+    v_notes text;
+    v_discount bigint;
+    v_want_issue boolean;
+    v_rows jsonb;
+    v_clean jsonb := '[]'::jsonb;
+    v_line jsonb;
+    v_qty int;
+    v_rate bigint;
+    v_line_disc bigint;
+    v_tax_rate numeric;
+    v_gross bigint;
+    v_discount_line bigint;
+    v_taxable bigint;
+    v_line_tax bigint;
+    v_subtotal bigint := 0;
+    v_line_discounts bigint := 0;
+    v_taxable_total bigint := 0;
+    v_tax_total bigint := 0;
+    v_bill_discount bigint;
+    v_total bigint;
+    v_branch uuid;
+    v_number text;
+    v_status text;
+    v_prior jsonb;
+    v_unknown text;
+    v_gst boolean;
+    v_existing public.invoices;
+    v_row public.invoices;
+    v_paid bigint;
+    v_close uuid;
+    v_keys text[] := array['clinic_id', 'invoice_id', 'patient_id', 'doctor_id', 'appointment_id',
+                           'issued_on', 'lines', 'discount_paise', 'notes', 'issue'];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_invoice is null or jsonb_typeof(p_invoice) <> 'object' then
+      raise exception 'a bill payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_invoice->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+
+    if not public.has_role(v_clinic, array['owner', 'frontdesk']) then
+      raise exception 'only the clinic owner or the front desk can write a bill' using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before writing a bill'
+        using errcode = '42501';
+    end if;
+
+    -- A payload that names a number, a total or a status is refused rather than quietly ignored: the whole
+    -- point of this function is that those are the database's to decide.
+    select string_agg(k, ', ' order by k) into v_unknown
+      from jsonb_object_keys(p_invoice) k
+     where not (k = any (v_keys));
+    if v_unknown is not null then
+      raise exception 'unknown bill field(s): % - the number, the totals and the status are the database''s',
+        v_unknown using errcode = '22023';
+    end if;
+
+    select * into v_clinic_row from public.clinics c where c.id = v_clinic;
+    v_gst := coalesce(v_clinic_row.gst_enabled, true);
+
+    v_id := nullif(btrim(coalesce(p_invoice->>'invoice_id', '')), '')::uuid;
+    v_want_issue := coalesce((p_invoice->>'issue')::boolean, false);
+
+    -- ------------------------------------------------------------------ the lines, priced by the server
+    v_rows := p_invoice->'lines';
+    if v_rows is null or jsonb_typeof(v_rows) <> 'array' or jsonb_array_length(v_rows) = 0 then
+      raise exception 'a bill needs at least one line' using errcode = '22023';
+    end if;
+    if jsonb_array_length(v_rows) > 60 then
+      raise exception 'a bill can have at most 60 lines' using errcode = '22023';
+    end if;
+
+    for v_line in select value from jsonb_array_elements(v_rows) loop
+      if jsonb_typeof(v_line) <> 'object' then
+        raise exception 'every line must be an object' using errcode = '22023';
+      end if;
+      if btrim(coalesce(v_line->>'name', '')) = '' then
+        raise exception 'every line needs a description' using errcode = '22023';
+      end if;
+
+      -- Typed by a person, so parsed by hand: a malformed number is a refusal, not a 22P02 from the cast.
+      if btrim(coalesce(v_line->>'qty', '1')) !~ '^[0-9]{1,3}$' then
+        raise exception 'a line quantity must be a whole number between 1 and 999' using errcode = '22023';
+      end if;
+      if btrim(coalesce(v_line->>'rate_paise', '0')) !~ '^[0-9]{1,8}$' then
+        raise exception 'a line rate must be a whole number of paise' using errcode = '22023';
+      end if;
+      if btrim(coalesce(v_line->>'discount', '0')) !~ '^[0-9]{1,9}$' then
+        raise exception 'a line discount must be a whole number of paise' using errcode = '22023';
+      end if;
+      if btrim(coalesce(v_line->>'tax_rate', '0')) !~ '^[0-9]{1,2}(\.[0-9]{1,3})?$' then
+        raise exception 'a tax rate must be a percentage between 0 and 28' using errcode = '22023';
+      end if;
+
+      v_qty := btrim(coalesce(v_line->>'qty', '1'))::int;
+      v_rate := btrim(coalesce(v_line->>'rate_paise', '0'))::bigint;
+      v_line_disc := btrim(coalesce(v_line->>'discount', '0'))::bigint;
+      v_tax_rate := case when v_gst then btrim(coalesce(v_line->>'tax_rate', '0'))::numeric else 0 end;
+
+      if v_qty < 1 then
+        raise exception 'a line quantity must be at least 1' using errcode = '22023';
+      end if;
+      if v_tax_rate < 0 or v_tax_rate > 28 then
+        raise exception 'a tax rate must be between 0 and 28 percent' using errcode = '22023';
+      end if;
+
+      -- Exactly the arithmetic in src/lib/invoicing.mjs `computeLine`, so the preview and the row agree.
+      v_gross := v_qty::bigint * v_rate;
+      v_discount_line := least(v_gross, v_line_disc);
+      v_taxable := v_gross - v_discount_line;
+      v_line_tax := round(v_taxable * v_tax_rate / 100);
+
+      v_subtotal := v_subtotal + v_gross;
+      v_line_discounts := v_line_discounts + v_discount_line;
+      v_taxable_total := v_taxable_total + v_taxable;
+      v_tax_total := v_tax_total + v_line_tax;
+
+      v_clean := v_clean || jsonb_build_object(
+        'service_id', left(coalesce(v_line->>'service_id', ''), 64),
+        'name', left(btrim(v_line->>'name'), 120),
+        'category', left(coalesce(nullif(btrim(v_line->>'category'), ''), 'Service'), 40),
+        'qty', v_qty,
+        'rate_paise', v_rate,
+        'discount', v_discount_line,
+        'tax_rate', v_tax_rate,
+        'total', v_taxable + v_line_tax);
+    end loop;
+
+    if btrim(coalesce(p_invoice->>'discount_paise', '0')) !~ '^[0-9]{1,9}$' then
+      raise exception 'the bill discount must be a whole number of paise' using errcode = '22023';
+    end if;
+    v_discount := btrim(coalesce(p_invoice->>'discount_paise', '0'))::bigint;
+    v_bill_discount := least(greatest(v_subtotal - v_line_discounts, 0), v_discount);
+    v_total := (v_taxable_total - v_bill_discount) + v_tax_total;
+    if v_total < 0 then
+      raise exception 'a bill cannot come to a negative amount' using errcode = '22023';
+    end if;
+
+    v_notes := left(btrim(coalesce(p_invoice->>'notes', '')), 500);
+    v_issued := coalesce(nullif(btrim(coalesce(p_invoice->>'issued_on', '')), '')::date, current_date);
+    if v_issued > current_date then
+      raise exception 'a bill cannot be dated in the future' using errcode = '22023';
+    end if;
+
+    -- ------------------------------------------------------------------ edit, or create?
+    if v_id is not null then
+      select * into v_existing from public.invoices i
+       where i.id = v_id and i.clinic_id = v_clinic
+       for update;
+      if v_existing.id is null then
+        raise exception 'that bill is not in this clinic' using errcode = 'P0002';
+      end if;
+      if not public.has_role(v_clinic, array['owner']) then
+        raise exception 'only the clinic owner can change a bill that has been saved' using errcode = '42501';
+      end if;
+      if v_existing.status = 'void' then
+        raise exception 'this bill is void - raise a new one instead' using errcode = '22023';
+      end if;
+      -- A draft can be re-dated while it is still a draft; an issued bill's day is part of its identity.
+      if v_existing.status <> 'draft' then
+        v_issued := v_existing.issued_on;
+      end if;
+      if v_existing.status = 'draft' then
+        -- A draft is the owner's working copy: no money can be on it, and it stays a draft until issued.
+        v_paid := 0;
+        v_status := 'draft';
+      else
+        -- An issued bill can be corrected (schema 37). What has been taken is never re-typed: it is the
+        -- ledger's sum, the same `greatest()` rule `record_payment()` uses, and the status follows from it.
+        v_paid := greatest(coalesce(v_existing.paid_paise, 0), public.invoice_paid_total(v_existing.id));
+        if v_total < v_paid then
+          raise exception 'this bill would come to % paise but % paise has already been taken against it - reverse a payment first, or raise the total',
+            v_total, v_paid using errcode = '22023';
+        end if;
+
+        -- A bill from a drawer that has already been closed is a correction to history: mark it, never re-sign.
+        select d.id into v_close from public.day_closes d
+         where d.clinic_id = v_clinic and d.branch_id = v_existing.branch_id
+           and d.closed_on = v_existing.issued_on and d.status = 'closed'
+         order by d.closed_at desc limit 1;
+
+        v_status := case
+          when v_paid >= v_total then 'paid'
+          when v_paid > 0 then 'partial'
+          else 'unpaid'
+        end;
+      end if;
+
+      update public.invoices i
+         set patient_id = v_existing.patient_id,
+             doctor_id = v_existing.doctor_id,
+             lines = v_clean,
+             subtotal_paise = v_subtotal,
+             discount_paise = v_bill_discount,
+             tax_paise = v_tax_total,
+             total_paise = v_total,
+             paid_paise = v_paid,
+             status = v_status,
+             notes = v_notes,
+             post_close = (v_existing.post_close or v_close is not null),
+             closed_day_id = coalesce(v_existing.closed_day_id, v_close),
+             updated_at = now()
+       where i.id = v_existing.id
+      returning * into v_row;
+
+      insert into public.write_requests (clinic_id, request_id, rpc, result)
+      values (v_clinic, p_request_id, 'save_invoice', jsonb_build_object('invoice', to_jsonb(v_row)))
+      on conflict (clinic_id, request_id) do nothing;
+      return jsonb_build_object('invoice', to_jsonb(v_row));
+    end if;
+
+    -- ------------------------------------------------------------------ create
+    v_patient := nullif(btrim(coalesce(p_invoice->>'patient_id', '')), '')::uuid;
+    if v_patient is null or not exists (
+      select 1 from public.patients p where p.id = v_patient and p.clinic_id = v_clinic) then
+      raise exception 'that patient is not in this clinic' using errcode = 'P0002';
+    end if;
+
+    v_doctor := nullif(btrim(coalesce(p_invoice->>'doctor_id', '')), '')::uuid;
+    if v_doctor is not null and not exists (
+      select 1 from public.staff s where s.id = v_doctor and s.clinic_id = v_clinic) then
+      raise exception 'that doctor is not on this clinic''s staff' using errcode = 'P0002';
+    end if;
+
+    v_appt := nullif(btrim(coalesce(p_invoice->>'appointment_id', '')), '')::uuid;
+    if v_appt is not null then
+      if not exists (select 1 from public.appointments a
+                      where a.id = v_appt and a.clinic_id = v_clinic) then
+        raise exception 'that appointment is not in this clinic' using errcode = 'P0002';
+      end if;
+      if exists (select 1 from public.invoices i
+                  where i.clinic_id = v_clinic and i.appointment_id = v_appt) then
+        raise exception 'that appointment already has a bill' using errcode = '22023';
+      end if;
+    end if;
+
+    v_branch := coalesce(public.current_branch_id(v_clinic),
+      (select b.id from public.branches b where b.clinic_id = v_clinic order by b.created_at, b.id limit 1));
+
+    v_new_id := gen_random_uuid();
+    if v_want_issue then
+      v_number := public.allocate_invoice_number(v_clinic, v_issued);
+      v_status := 'unpaid';
+    else
+      -- Not a bill number: a marker, so the column stays usable and nothing can mistake a draft for a bill.
+      v_number := 'DRAFT/' || left(replace(v_new_id::text, '-', ''), 8);
+      v_status := 'draft';
+    end if;
+
+    insert into public.invoices
+      (id, clinic_id, number, patient_id, doctor_id, appointment_id, issued_on, lines,
+       subtotal_paise, discount_paise, tax_paise, total_paise, paid_paise, method, status, notes, branch_id)
+    values (v_new_id, v_clinic, v_number, v_patient, v_doctor, v_appt, v_issued, v_clean,
+            v_subtotal, v_bill_discount, v_tax_total, v_total, 0, 'cash', v_status, v_notes, v_branch)
+    returning * into v_row;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'save_invoice', jsonb_build_object('invoice', to_jsonb(v_row)))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return jsonb_build_object('invoice', to_jsonb(v_row));
+  end $fn$;
+  $sql37a$;
+
+  revoke all on function public.save_invoice(uuid, jsonb) from public, anon;
+  grant execute on function public.save_invoice(uuid, jsonb) to authenticated;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (37, 'server-confirmed-bill-edit', '1.55.0',
+          'save_invoice() now corrects an issued bill for the owner: the lines are re-priced by the same arithmetic as schema 36, paid_paise is re-derived from the ledger (greatest of the cached total and invoice_paid_total), the status is recomputed from it, a total below what has been taken is refused with both numbers in the message, and a bill whose drawer was already closed is stamped post_close with that close instead of changing a signed sheet. A draft still re-dates freely, an issued bill keeps its day')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 37, applied_at = now(),
+    notes = 'server-confirmed writes (6/7) - the owner can correct a bill that has already been issued: the database re-prices the lines, re-derives what has been paid from the ledger, refuses a total below it, and marks a correction to a closed drawer as late. Only staff/settings is still refused'
+   where schema_version < 37;
+end $migration37$;
 
 
 commit;
