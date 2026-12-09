@@ -305,7 +305,7 @@ export default function AppLayout() {
 
         <div className="page-wrap" style={{ padding: '0 20px' }}>
           <LicenseBanner />
-          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>Clinical and billing actions are temporarily disabled.</strong> Server-confirmed, transaction-safe saving is not yet available. Forms are not saved drafts; do not use this build for patient care or billing.</div> : null}
+          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>Appointments, consultations, invoices and day closes are disabled.</strong> They still need server-confirmed, transaction-safe saving, which is not built yet — nothing is queued and no form is kept as a draft. Patient records, clinic settings and your account <strong>are</strong> saved by the server. Do not use this build for patient care or billing until those four are done.</div> : null}
         </div>
 
         <Outlet />

@@ -127,7 +127,14 @@ test('the stop still holds on the queue-backed path for patients', () => {
   const offline = source('src/lib/offline.js');
   assert.match(offline, /'patients', 'appointments', 'consultations', 'invoices', 'day_closes', 'staff', 'clinics'/);
   const layout = source('src/components/AppLayout.jsx');
-  // The banner no longer claims patient records are disabled — they are written, by the server.
+  // The banner has to be true in both directions: it names what is still closed, and it no
+  // longer implies that a patient record cannot be saved — that would send the desk looking
+  // for a workaround to a problem that no longer exists.
+  assert.doesNotMatch(layout, /Clinical and billing actions are temporarily disabled/);
   assert.doesNotMatch(layout, /patient-record and billing actions are temporarily disabled/);
-  assert.match(layout, /Clinical and billing actions are temporarily disabled/);
+  assert.match(layout, /Appointments, consultations, invoices and day closes are disabled/);
+  assert.match(layout, /Patient records, clinic settings and your account <strong>are<\/strong> saved by the server/);
+  assert.match(layout, /Do not use this build for patient care or billing/);
+  // ...and it must not claim a safety property for the four that are still closed.
+  assert.match(layout, /nothing is queued and no form is kept as a draft/);
 });

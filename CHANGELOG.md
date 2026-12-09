@@ -3,6 +3,18 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.47.2] — 2026-12-09 · schema 29
+
+**The banner told the truth and nothing else.** After patient records moved onto the server it still
+said "clinical and billing actions are temporarily disabled", which was now wrong in a way that costs
+something: a front desk reading it reasonably concludes that registering a patient cannot work, and goes
+looking for a workaround. It now names the four that are genuinely closed — appointments, consultations,
+invoices and day closes — says why (transaction-safe saving is not built yet), and states that patient
+records, clinic settings and your account *are* saved by the server. The sentence about not using the
+build for care or billing stays, because it is still true: a clinic cannot document a visit yet.
+
+No behaviour changes; the wording and a test that pins it.
+
 ## [1.47.1] — 2026-12-09 · schema 29
 
 **The patient screen now uses the write path schema 29 built for it.** Registering or editing a patient
