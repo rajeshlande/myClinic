@@ -36,11 +36,15 @@ test('replay merge keeps operations enqueued during an in-flight flush', () => {
 });
 
 test('guarded live writes fail closed and legacy queued actions are detected', () => {
-  for (const table of ['appointments','consultations','invoices','day_closes','staff']) {
+  for (const table of ['patients','appointments','consultations','invoices','day_closes','staff']) {
     assert.throws(() => assertFinalWriteAvailable('live', table), /temporarily disabled/);
     assert.doesNotThrow(() => assertFinalWriteAvailable('demo', table));
     assert.equal(containsGuardedWrites([{table}]), true);
   }
-  assert.doesNotThrow(() => assertFinalWriteAvailable('live', 'patients'));
-  assert.equal(containsGuardedWrites([{table:'patients'}]), false);
+  // A patient row is a clinical record too: unconfirmed patient writes are not a lesser risk.
+  assert.throws(() => assertFinalWriteAvailable('live', 'patients'), /temporarily disabled/);
+  assert.equal(containsGuardedWrites([{table:'patients'}]), true);
+  // Reminders stay unguarded: they are staff-owned message logs, not clinical or financial records.
+  assert.doesNotThrow(() => assertFinalWriteAvailable('live', 'reminders'));
+  assert.equal(containsGuardedWrites([{table:'reminders'}]), false);
 });

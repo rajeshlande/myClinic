@@ -11,6 +11,14 @@ it was not told about, and the licence check stops carrying the owner's email ad
 project. It also adds six schema levels in one go, so — for the first time since 1.42.0 — **paste
 `supabase/schema.sql` once** after deploying.
 
+**Added after the deploy.** Patient records joined the live write stop, where they belonged from
+the start: `patients` was the one clinical table still queueing unconfirmed rows into a live
+workspace. A clinic owner entered real records into the deployed build and learned the rule from the
+banner — after the fact. The guard now covers patient rows with appointments, consultations, invoices,
+day closes, staff and clinic settings. Unconfirmed patient writes are not a lesser risk: a queued row
+is a record the operator believes exists, and a patient code allocated on the client can collide.
+Viewing, demo mode and the public booking page are unaffected, and nothing already saved is touched.
+
 **Signing in, and staying signed in.** Settings gains a two-step card: a verified authenticator
 factor is enrolled with TOTP, and the app shell is a wall a session that holds one cannot pass
 without presenting it. An idle session locks itself, the lock screen covers the full viewport at

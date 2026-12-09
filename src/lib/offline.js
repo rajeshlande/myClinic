@@ -483,10 +483,14 @@ export function readConflicts(userId) { return readWorkList(CONFLICT_KEY(userId)
 export function writeConflicts(userId, conflicts) { writeWorkList(CONFLICT_KEY(userId), conflicts); }
 
 // These legacy writes cannot provide atomic clinical/financial finalization or safe numbering.
-export const GUARDED_FINAL_TABLES = Object.freeze(['appointments', 'consultations', 'invoices', 'day_closes', 'staff', 'clinics']);
+/** `patients` joined this list after a clinic owner reported entering real patient records into a
+ *  live build: a patient row queued to the outbox is a record the operator believes exists and the
+ *  server may never have confirmed. A patient code allocated on the client can also collide. Viewing,
+ *  demo mode and every un-numbered table are unaffected. */
+export const GUARDED_FINAL_TABLES = Object.freeze(['patients', 'appointments', 'consultations', 'invoices', 'day_closes', 'staff', 'clinics']);
 export function assertFinalWriteAvailable(mode, table) {
   if (mode === 'live' && GUARDED_FINAL_TABLES.includes(table)) {
-    throw new Error('This live clinical, billing, staff or clinic-settings action is temporarily disabled: server-confirmed, transaction-safe finalization is not yet available. No change was saved.');
+    throw new Error('This live clinical, billing, patient-record, staff or clinic-settings action is temporarily disabled: server-confirmed, transaction-safe finalization is not yet available. No change was saved.');
   }
 }
 export function containsGuardedWrites(ops) { return ops.some((op) => GUARDED_FINAL_TABLES.includes(op.table)); }
