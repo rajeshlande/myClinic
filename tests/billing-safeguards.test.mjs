@@ -64,7 +64,13 @@ test('void invoice requests no payment, QR or WhatsApp', () => {
   const view=read('src/pages/InvoiceView.jsx');assert.match(view,/!isVoid && !settled/);assert.match(view,/open=\{msgOpen && !isVoid\}/);
 });
 
-test('live day-close writes join the guarded financial actions', () => {
+test('a live day close goes to the database, and the direct write stays guarded', () => {
+  // The guard is still the backstop for any build that writes the row itself (schema 34 revokes the
+  // grant as well), but the screen no longer refuses: it asks close_day().
   assert.throws(() => assertFinalWriteAvailable('live', 'day_closes'), /temporarily disabled/);
-  assert.match(read('src/pages/DayClose.jsx'),/store\.mode === 'live' \|\| !money\.complete/);
+  const page = read('src/pages/DayClose.jsx');
+  assert.match(page, /store\.closeDay\(\{/);
+  assert.doesNotMatch(page, /Day close is unavailable until payment history is complete and server-confirmed/);
+  // The demo workspace still computes its own sheet, and still needs complete history to do it.
+  assert.match(page, /if \(!money\.complete\)/);
 });

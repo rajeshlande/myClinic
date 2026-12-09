@@ -1,6 +1,6 @@
 /**
- * The five writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
- * payments (33).
+ * The six writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
+ * payments (33), the day close (34).
  *
  * These lived in the provider until 1.49.0, and the line-budget ratchet in the test suite stopped it:
  * `store.jsx` must stay under 1300 lines, because a provider that absorbs every feature is how a
@@ -24,6 +24,7 @@ import {
 import {
   describePaymentWriteError, paymentPayload, readPaymentResponse, reversalPayload,
 } from './payment-write.mjs';
+import { dayClosePayload, describeDayCloseWriteError, readDayCloseResponse } from './dayclose-write.mjs';
 import { today } from './logic.mjs';
 
 /**
@@ -364,5 +365,43 @@ export function createConfirmedWrites({
     return invoice;
   }
 
-  return { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice };
+  /**
+   * Close one drawer (schema 34).
+   *
+   * The desk sends the cash it counted and, if the drawer does not match, why. Everything else — billed,
+   * collected, the method split, late money, visits — is computed by the database from the ledger under a
+   * per-(clinic, branch, day) lock. The screen shows what came back, not what it calculated.
+   */
+  async function closeDay({ branchId, closedOn, countedCashPaise = null, note = '' } = {}) {
+    if (mode !== 'live') {
+      // The demo workspace computes its own sheet: it has no ledger to ask.
+      return null;
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so the day cannot be closed.');
+    if (!clinicId()) throw new Error('Open a clinic before closing a day.');
+    if (!isOnline()) {
+      throw new Error('Day closes are confirmed by the server, so nothing was closed while you are offline. Nothing was queued.');
+    }
+    if (readOnly()) {
+      throw new Error('Nothing was closed: this clinic’s licence is read-only. Renew the subscription first.');
+    }
+
+    const { data, error } = await supabase.rpc('close_day', {
+      p_request_id: newClientId(),
+      p_close: dayClosePayload({ clinicId: clinicId(), branchId, closedOn, countedCashPaise, note }),
+    });
+    if (error) throw new Error(describeDayCloseWriteError(error));
+
+    const { row } = readDayCloseResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      day_closes: [row, ...(prev.day_closes ?? []).filter((d) => d.id !== row.id)],
+    }));
+    return row;
+  }
+
+  return {
+    savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone,
+    recordPayment, reversePayment, raiseVisitInvoice, closeDay,
+  };
 }

@@ -84,6 +84,7 @@
 --    31  server-confirmed bookings      v1.49.0
 --    32  server-confirmed visits        v1.50.0
 --    33  server-confirmed payments      v1.51.0
+--    34  server-confirmed day close     v1.52.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -8034,6 +8035,582 @@ begin
     notes = 'server-confirmed writes (5/7) - a payment is an append-only ledger row taken under the invoice lock, an invoice''s paid total is the ledger''s sum, and a reversal is an owner-only row with a reason'
    where schema_version < 33;
 end $migration33$;
+
+
+
+-- =============================================================================
+-- §34 · SERVER-CONFIRMED DAY CLOSE (schema 34)
+--
+-- Row 6 of `docs/SERVER-CONFIRMED-WRITES.md`, and the row that only became possible in schema 33: a day
+-- close is a *statement about money*, and until a payment was a ledger row there was nothing to state.
+-- The screen used to compute every figure itself and write the whole snapshot into `day_closes`, which
+-- meant the totals were the browser's opinion — and in live mode the write stop refused it outright, so a
+-- clinic could take money all day and never close the drawer.
+--
+-- The clinic owner made three decisions before this was written:
+--
+--   1. **One drawer, one branch.** A close is per branch per day, not per clinic: two branches keep two
+--      cash boxes and two counts. `day_closes` gains `branch_id`, the old clinic-wide uniqueness is
+--      replaced by (clinic, branch, day), and every existing row is backfilled to the clinic's first
+--      branch — the same "Main branch" schema 20 created and filled in.
+--   2. **Money that lands after the close is allowed, and marked.** The counter must never be told
+--      "the day is closed, the patient cannot pay". A payment dated into a day that already has a close
+--      is written with `post_close = true` and its own closed-day id, so the sheet can show *"taken after
+--      close"* as a separate line instead of quietly changing a figure somebody already signed.
+--   3. **The desk may close its own drawer; a difference must be explained.** Owner and front desk both
+--      close. A variance of any size needs a note — a mismatch with no explanation is exactly the record a
+--      clinic needs months later, and exactly the one nobody writes afterwards.
+--
+-- What the server computes and what the screen sends is the whole point of this migration:
+--
+--   the screen sends   { clinic, branch, day, counted cash, note }
+--   the database says   billed · collected · cash · by method · taken after close · visits · tokens
+--
+-- The totals are read from `invoices`, `invoice_payments` and `consultations` inside the transaction, under
+-- a per-(clinic, branch, day) advisory lock, so two people pressing Close at the same moment cannot write
+-- two different versions of one drawer. They are stored as `totals` with `snapshotVersion: 3` and
+-- `source: "ledger"`, so an old snapshot (version 2, computed by a browser) can never be mistaken for one
+-- the database produced.
+-- =============================================================================
+do $migration34$
+begin
+  if public.app_schema_version() >= 34 then
+    raise notice 'schema 34 (server-confirmed day close) already applied - skipping';
+    return;
+  end if;
+
+  execute $sql34a$
+  -- Per branch, per day.
+  alter table public.day_closes add column if not exists branch_id uuid references public.branches(id) on delete restrict;
+
+  -- Backfill before the column earns its NOT NULL: the clinic's first branch is the "Main branch" schema 20
+  -- created, and every clinic has one.
+  update public.day_closes d
+     set branch_id = coalesce(d.branch_id,
+           (select b.id from public.branches b where b.clinic_id = d.clinic_id order by b.created_at, b.id limit 1))
+   where d.branch_id is null;
+
+  -- Re-running on a database whose clinics already have branches must also work, and a clinic with no
+  -- branch at all would leave a NULL — so the unique index below is created on the coalesced pair and the
+  -- NOT NULL arrives only when every row has one.
+  do $inner$
+  begin
+    if not exists (select 1 from public.day_closes where branch_id is null) then
+      alter table public.day_closes alter column branch_id set not null;
+    end if;
+  end $inner$;
+
+  alter table public.day_closes drop constraint if exists day_closes_clinic_id_closed_on_key;
+  create unique index if not exists day_closes_one_per_branch_day
+    on public.day_closes(clinic_id, branch_id, closed_on);
+
+  -- The payment gains a drawer and a post-close marker, so cash can be summed per branch and late money
+  -- can be shown as late.
+  alter table public.invoice_payments add column if not exists branch_id uuid references public.branches(id) on delete restrict;
+  alter table public.invoice_payments add column if not exists post_close boolean not null default false;
+  alter table public.invoice_payments add column if not exists closed_day_id uuid references public.day_closes(id) on delete set null;
+
+  update public.invoice_payments p
+     set branch_id = coalesce(p.branch_id, i.branch_id,
+           (select b.id from public.branches b where b.clinic_id = p.clinic_id order by b.created_at, b.id limit 1))
+    from public.invoices i
+   where i.id = p.invoice_id and p.branch_id is null;
+
+  create index if not exists invoice_payments_branch_day_idx
+    on public.invoice_payments(clinic_id, branch_id, paid_on);
+  $sql34a$;
+
+  execute $sql34b$
+  -- record_payment, again: same contract, two more columns. A payment now carries the drawer it belongs to
+  -- and whether that drawer had already been closed when it landed.
+  create or replace function public.record_payment(p_request_id uuid, p_payment jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_invoice_id uuid;
+    v_amount bigint;
+    v_method text;
+    v_reference text;
+    v_paid_on date;
+    v_invoice public.invoices;
+    v_branch uuid;
+    v_close uuid;
+    v_paid bigint;
+    v_status text;
+    v_pay public.invoice_payments;
+    v_staff uuid;
+    v_prior jsonb;
+    v_unknown text;
+    v_keys text[] := array['clinic_id', 'invoice_id', 'amount_paise', 'method', 'reference', 'paid_on'];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_payment is null or jsonb_typeof(p_payment) <> 'object' then
+      raise exception 'a payment payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_payment->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+
+    if not public.has_role(v_clinic, array['owner', 'frontdesk']) then
+      raise exception 'only the clinic owner or the front desk can record a payment'
+        using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before taking a payment'
+        using errcode = '42501';
+    end if;
+
+    select string_agg(k, ', ' order by k) into v_unknown
+      from jsonb_object_keys(p_payment) k
+     where not (k = any (v_keys));
+    if v_unknown is not null then
+      raise exception 'unknown payment field(s): % - refusing rather than dropping them',
+        v_unknown using errcode = '22023';
+    end if;
+
+    v_invoice_id := nullif(btrim(coalesce(p_payment->>'invoice_id', '')), '')::uuid;
+    v_amount := coalesce(nullif(btrim(coalesce(p_payment->>'amount_paise', '')), '')::bigint, 0);
+    v_method := lower(coalesce(nullif(btrim(coalesce(p_payment->>'method', '')), ''), 'cash'));
+    v_reference := btrim(coalesce(p_payment->>'reference', ''));
+    v_paid_on := coalesce(nullif(btrim(coalesce(p_payment->>'paid_on', '')), '')::date, current_date);
+
+    if v_invoice_id is null then
+      raise exception 'the invoice is required' using errcode = '22023';
+    end if;
+    if v_amount <= 0 then
+      raise exception 'a payment must be more than zero' using errcode = '22023';
+    end if;
+    if v_method not in ('cash','upi','card','insurance','credit') then
+      raise exception '% is not a payment method this clinic accepts', v_method using errcode = '22023';
+    end if;
+    if v_paid_on > current_date then
+      raise exception 'a payment cannot be dated in the future' using errcode = '22023';
+    end if;
+
+    select * into v_invoice from public.invoices i
+     where i.id = v_invoice_id and i.clinic_id = v_clinic
+     for update;
+    if v_invoice.id is null then
+      raise exception 'that invoice is not in this clinic' using errcode = 'P0002';
+    end if;
+    if v_invoice.status = 'void' then
+      raise exception 'this invoice is void, so no payment can be taken against it' using errcode = '22023';
+    end if;
+
+    v_paid := greatest(coalesce(v_invoice.paid_paise, 0), public.invoice_paid_total(v_invoice.id));
+    if v_paid + v_amount > v_invoice.total_paise then
+      raise exception 'the payment is more than the balance (% due)',
+        to_char((v_invoice.total_paise - v_paid) / 100.0, 'FM999999990.00')
+        using errcode = '22023';
+    end if;
+
+    -- Which drawer this money goes into. A bill knows its branch; one that predates branches falls back to
+    -- the clinic's first.
+    v_branch := coalesce(v_invoice.branch_id,
+      (select b.id from public.branches b where b.clinic_id = v_clinic order by b.created_at, b.id limit 1));
+
+    -- Late money is allowed and marked: the counter is never told "the day is closed". The closed row is
+    -- recorded so the sheet can show it as its own line rather than change a signed figure.
+    select d.id into v_close from public.day_closes d
+     where d.clinic_id = v_clinic and d.branch_id = v_branch
+       and d.closed_on = v_paid_on and d.status = 'closed'
+     order by d.closed_at desc limit 1;
+
+    select s.id into v_staff from public.staff s
+     where s.clinic_id = v_clinic and s.user_id = auth.uid() and s.active;
+
+    insert into public.invoice_payments
+      (clinic_id, invoice_id, kind, amount_paise, method, reference, paid_on, taken_by,
+       branch_id, post_close, closed_day_id)
+    values (v_clinic, v_invoice.id, 'payment', v_amount, v_method, left(v_reference, 60), v_paid_on, v_staff,
+            v_branch, v_close is not null, v_close)
+    returning * into v_pay;
+
+    v_paid := v_paid + v_amount;
+    v_status := case
+      when v_paid >= v_invoice.total_paise then 'paid'
+      when v_paid > 0 then 'partial'
+      else 'unpaid'
+    end;
+
+    update public.invoices i set
+      paid_paise = v_paid,
+      status = v_status,
+      method = v_method,
+      paid_on = v_paid_on,
+      payment_ref = left(v_reference, 60)
+    where i.id = v_invoice.id;
+
+    select * into v_invoice from public.invoices i where i.id = v_invoice.id;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'record_payment',
+            jsonb_build_object('invoice', to_jsonb(v_invoice), 'payment', to_jsonb(v_pay)))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return jsonb_build_object('invoice', to_jsonb(v_invoice), 'payment', to_jsonb(v_pay));
+  end $fn$;
+  $sql34b$;
+
+  execute $sql34c$
+  -- A reversal carries the drawer too, so a refund of yesterday's cash lands in today's close.
+  create or replace function public.reverse_payment(p_request_id uuid, p_reversal jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_invoice_id uuid;
+    v_payment_id uuid;
+    v_reason text;
+    v_invoice public.invoices;
+    v_branch uuid;
+    v_close uuid;
+    v_pay public.invoice_payments;
+    v_rev public.invoice_payments;
+    v_paid bigint;
+    v_status text;
+    v_staff uuid;
+    v_prior jsonb;
+    v_unknown text;
+    v_keys text[] := array['clinic_id', 'invoice_id', 'payment_id', 'reason'];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_reversal is null or jsonb_typeof(p_reversal) <> 'object' then
+      raise exception 'a reversal payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_reversal->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+
+    if not public.has_role(v_clinic, array['owner']) then
+      raise exception 'only the clinic owner can reverse a payment' using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before reversing a payment'
+        using errcode = '42501';
+    end if;
+
+    select string_agg(k, ', ' order by k) into v_unknown
+      from jsonb_object_keys(p_reversal) k
+     where not (k = any (v_keys));
+    if v_unknown is not null then
+      raise exception 'unknown reversal field(s): % - refusing rather than dropping them',
+        v_unknown using errcode = '22023';
+    end if;
+
+    v_invoice_id := nullif(btrim(coalesce(p_reversal->>'invoice_id', '')), '')::uuid;
+    v_payment_id := nullif(btrim(coalesce(p_reversal->>'payment_id', '')), '')::uuid;
+    v_reason := btrim(coalesce(p_reversal->>'reason', ''));
+    if v_reason = '' then
+      raise exception 'a reversal needs a reason' using errcode = '22023';
+    end if;
+    if v_invoice_id is null then
+      raise exception 'the invoice is required' using errcode = '22023';
+    end if;
+
+    select * into v_invoice from public.invoices i
+     where i.id = v_invoice_id and i.clinic_id = v_clinic
+     for update;
+    if v_invoice.id is null then
+      raise exception 'that invoice is not in this clinic' using errcode = 'P0002';
+    end if;
+
+    if v_payment_id is null then
+      select p.* into v_pay from public.invoice_payments p
+       where p.invoice_id = v_invoice.id and p.kind = 'payment'
+         and not exists (select 1 from public.invoice_payments r
+                          where r.reverses_id = p.id and r.kind = 'reversal')
+       order by p.created_at desc, p.id desc limit 1;
+    else
+      select p.* into v_pay from public.invoice_payments p
+       where p.id = v_payment_id and p.invoice_id = v_invoice.id and p.kind = 'payment';
+    end if;
+    if v_pay.id is null then
+      raise exception 'there is no payment to reverse on this invoice' using errcode = 'P0002';
+    end if;
+    if exists (select 1 from public.invoice_payments r where r.reverses_id = v_pay.id) then
+      raise exception 'that payment has already been reversed' using errcode = '22023';
+    end if;
+
+    v_branch := coalesce(v_pay.branch_id, v_invoice.branch_id,
+      (select b.id from public.branches b where b.clinic_id = v_clinic order by b.created_at, b.id limit 1));
+
+    select d.id into v_close from public.day_closes d
+     where d.clinic_id = v_clinic and d.branch_id = v_branch
+       and d.closed_on = current_date and d.status = 'closed'
+     order by d.closed_at desc limit 1;
+
+    select s.id into v_staff from public.staff s
+     where s.clinic_id = v_clinic and s.user_id = auth.uid() and s.active;
+
+    insert into public.invoice_payments
+      (clinic_id, invoice_id, kind, amount_paise, method, reference, reason, reverses_id, paid_on, taken_by,
+       branch_id, post_close, closed_day_id)
+    values (v_clinic, v_invoice.id, 'reversal', v_pay.amount_paise, v_pay.method, v_pay.reference,
+            left(v_reason, 200), v_pay.id, current_date, v_staff,
+            v_branch, v_close is not null, v_close)
+    returning * into v_rev;
+
+    v_paid := greatest(coalesce(v_invoice.paid_paise, 0) - v_pay.amount_paise, 0);
+    v_status := case
+      when v_paid >= v_invoice.total_paise then 'paid'
+      when v_paid > 0 then 'partial'
+      else 'unpaid'
+    end;
+
+    update public.invoices i set paid_paise = v_paid, status = v_status
+     where i.id = v_invoice.id;
+    select * into v_invoice from public.invoices i where i.id = v_invoice.id;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'reverse_payment',
+            jsonb_build_object('invoice', to_jsonb(v_invoice), 'reversal', to_jsonb(v_rev)))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return jsonb_build_object('invoice', to_jsonb(v_invoice), 'reversal', to_jsonb(v_rev));
+  end $fn$;
+  $sql34c$;
+
+  execute $sql34d$
+  create or replace function public.close_day(p_request_id uuid, p_close jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_branch uuid;
+    v_day date;
+    v_counted bigint;
+    v_note text;
+    v_staff uuid;
+    v_prior jsonb;
+    v_unknown text;
+    v_billed bigint;
+    v_invoices int;
+    v_collected bigint;
+    v_cash bigint;
+    v_post_close bigint;
+    v_reversed bigint;
+    v_visits int;
+    v_appointments int;
+    v_no_shows int;
+    v_new_patients int;
+    v_by_method jsonb;
+    v_variance bigint;
+    v_row public.day_closes;
+    v_totals jsonb;
+    v_keys text[] := array['clinic_id', 'branch_id', 'closed_on', 'counted_cash_paise', 'note'];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_close is null or jsonb_typeof(p_close) <> 'object' then
+      raise exception 'a close payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_close->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+
+    -- The desk that holds the cash closes its drawer. It is the same two seats that take the money.
+    if not public.has_role(v_clinic, array['owner', 'frontdesk']) then
+      raise exception 'only the clinic owner or the front desk can close a day'
+        using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before closing a day'
+        using errcode = '42501';
+    end if;
+
+    select string_agg(k, ', ' order by k) into v_unknown
+      from jsonb_object_keys(p_close) k
+     where not (k = any (v_keys));
+    if v_unknown is not null then
+      raise exception 'unknown day-close field(s): % - refusing rather than dropping them',
+        v_unknown using errcode = '22023';
+    end if;
+
+    v_day := coalesce(nullif(btrim(coalesce(p_close->>'closed_on', '')), '')::date, current_date);
+    v_branch := nullif(btrim(coalesce(p_close->>'branch_id', '')), '')::uuid;
+    if v_branch is null then
+      select b.id into v_branch from public.branches b
+       where b.clinic_id = v_clinic order by b.created_at, b.id limit 1;
+    end if;
+    if v_branch is null or not exists (
+      select 1 from public.branches b where b.id = v_branch and b.clinic_id = v_clinic) then
+      raise exception 'that branch is not in this clinic' using errcode = '42501';
+    end if;
+    if v_day > current_date then
+      raise exception 'a day cannot be closed before it has happened' using errcode = '22023';
+    end if;
+
+    v_counted := nullif(btrim(coalesce(p_close->>'counted_cash_paise', '')), '')::bigint;
+    if v_counted is not null and v_counted < 0 then
+      raise exception 'cash counted cannot be negative' using errcode = '22023';
+    end if;
+    v_note := btrim(coalesce(p_close->>'note', ''));
+    if char_length(v_note) > 500 then
+      raise exception 'the note is longer than 500 characters' using errcode = '22023';
+    end if;
+
+    -- One drawer, one close at a time: two people pressing Close at the same instant queue here, and the
+    -- second one recomputes after the first has committed.
+    perform pg_advisory_xact_lock(hashtextextended(
+      'day-close|' || v_clinic::text || '|' || v_branch::text || '|' || v_day::text, 0));
+
+    -- The figures, from the tables that own them. Nothing here comes from the screen.
+    select count(*)::int, coalesce(sum(i.total_paise), 0)
+      into v_invoices, v_billed
+      from public.invoices i
+     where i.clinic_id = v_clinic
+       and coalesce(i.branch_id, v_branch) = v_branch
+       and i.issued_on = v_day
+       and i.status <> 'void';
+
+    select
+      coalesce(sum(case p.kind when 'payment' then p.amount_paise else -p.amount_paise end), 0),
+      coalesce(sum(case when p.kind = 'payment' and p.method = 'cash' then p.amount_paise
+                        when p.kind = 'reversal' and p.method = 'cash' then -p.amount_paise else 0 end), 0),
+      coalesce(sum(case when p.kind = 'payment' and p.post_close then p.amount_paise else 0 end), 0),
+      coalesce(sum(case when p.kind = 'reversal' then p.amount_paise else 0 end), 0)
+      into v_collected, v_cash, v_post_close, v_reversed
+      from public.invoice_payments p
+     where p.clinic_id = v_clinic and p.branch_id = v_branch and p.paid_on = v_day;
+
+    select coalesce(jsonb_agg(jsonb_build_object('method', m.method, 'count', m.n, 'amount', m.amount)
+                              order by m.amount desc), '[]'::jsonb)
+      into v_by_method
+      from (
+        select p.method,
+               count(*)::int as n,
+               sum(case p.kind when 'payment' then p.amount_paise else -p.amount_paise end) as amount
+          from public.invoice_payments p
+         where p.clinic_id = v_clinic and p.branch_id = v_branch and p.paid_on = v_day
+         group by p.method
+        having sum(case p.kind when 'payment' then p.amount_paise else -p.amount_paise end) <> 0
+      ) m;
+
+    select count(*)::int into v_visits
+      from public.consultations c
+     where c.clinic_id = v_clinic and c.visited_on = v_day
+       and coalesce(c.branch_id, v_branch) = v_branch;
+
+    select count(*)::int,
+           count(*) filter (where a.status = 'no-show')::int
+      into v_appointments, v_no_shows
+      from public.appointments a
+     where a.clinic_id = v_clinic and a.scheduled_on = v_day
+       and coalesce(a.branch_id, v_branch) = v_branch
+       and a.token_no is null;
+
+    -- Patients are clinic-wide records, not branch ones: the register is shared, so this count is the
+    -- clinic's new patients that day. Nothing else on the sheet is shared.
+    select count(*)::int into v_new_patients
+      from public.patients p
+     where p.clinic_id = v_clinic and p.created_at::date = v_day;
+
+    -- Money that arrived after this drawer was already closed is not folded into the figure: it is its own
+    -- line, so a sheet somebody signed stays the sheet they signed.
+    v_totals := jsonb_build_object(
+      'snapshotVersion', 3,
+      'source', 'ledger',
+      'iso', v_day,
+      'branchId', v_branch,
+      'invoices', v_invoices,
+      'billed', v_billed,
+      'collected', v_collected,
+      'cash', v_cash,
+      'reversed', v_reversed,
+      'collectedAfterClose', v_post_close,
+      'byMethod', v_by_method,
+      'visits', v_visits,
+      'appointments', v_appointments,
+      'noShows', v_no_shows,
+      'newPatients', v_new_patients);
+
+    v_variance := case when v_counted is null then null else v_counted - v_cash end;
+    if v_variance is not null and v_variance <> 0 and v_note = '' then
+      raise exception 'the drawer is % - a cash difference needs a note',
+        case when v_variance < 0 then 'short' else 'over' end
+        using errcode = '22023';
+    end if;
+
+    select s.id into v_staff from public.staff s
+     where s.clinic_id = v_clinic and s.user_id = auth.uid() and s.active;
+
+    insert into public.day_closes
+      (clinic_id, branch_id, closed_on, totals, expected_cash_paise, counted_cash_paise, variance_paise,
+       note, status, closed_by, closed_at)
+    values (v_clinic, v_branch, v_day, v_totals, v_cash, v_counted, v_variance,
+            left(v_note, 500), 'closed', v_staff, now())
+    on conflict (clinic_id, branch_id, closed_on) do update set
+      totals = excluded.totals,
+      expected_cash_paise = excluded.expected_cash_paise,
+      counted_cash_paise = excluded.counted_cash_paise,
+      variance_paise = excluded.variance_paise,
+      note = excluded.note,
+      status = 'closed',
+      closed_by = excluded.closed_by,
+      closed_at = excluded.closed_at
+    returning * into v_row;
+
+    -- Payments that landed after the earlier close of this same drawer are marked now, so the next sheet
+    -- shows them as late rather than as an unexplained difference.
+    update public.invoice_payments p
+       set post_close = true, closed_day_id = v_row.id
+     where p.clinic_id = v_clinic and p.branch_id = v_branch and p.paid_on = v_day
+       and p.post_close = false and p.created_at > v_row.closed_at;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'close_day', jsonb_build_object('close', to_jsonb(v_row)))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return jsonb_build_object('close', to_jsonb(v_row));
+  end $fn$;
+  $sql34d$;
+
+  revoke all on function public.close_day(uuid, jsonb) from public, anon;
+  grant execute on function public.close_day(uuid, jsonb) to authenticated;
+
+  -- A close is written by the function, never by a browser: the totals have to be the database's.
+  revoke insert, update, delete on public.day_closes from anon, authenticated;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (34, 'server-confirmed-day-close', '1.52.0',
+          'close_day() computes billed, collected, cash, method split, post-close money, visits and appointments from invoices/invoice_payments/consultations under a per-(clinic,branch,day) advisory lock; day_closes is per branch per day with the clinic-wide uniqueness replaced, a variance needs a note, and money that lands after a close is marked post_close instead of changing a signed figure')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 34, applied_at = now(),
+    notes = 'server-confirmed writes (6/7) - a day close is computed by the database from the payment ledger, per branch, under a lock, and money taken after a close is marked as late instead of changing the figure'
+   where schema_version < 34;
+end $migration34$;
 
 
 commit;

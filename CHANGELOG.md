@@ -3,6 +3,34 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.52.0] — 2026-12-10 · schema 34
+
+**The day close was the screen's opinion.** `DayClose` computed billed, collected, cash, the method split,
+visits and no-shows itself, then wrote that snapshot into `day_closes` — so the figures were the browser's
+arithmetic, and in live mode the write stop refused the close entirely. A clinic could bill, take money,
+and never close the drawer.
+
+`close_day(p_request_id, p_close)` computes the sheet from `invoices`, `invoice_payments` and
+`consultations` inside the transaction, under a per-(clinic, branch, day) advisory lock, and stores it as
+`totals` with `snapshotVersion: 3` and `source: "ledger"` — so a snapshot a browser produced (version 2)
+can never be mistaken for one the database produced. This slice only became possible after 1.51.0: a day
+close is a statement about money, and before the ledger there was nothing to state.
+
+The owner's three decisions, as built:
+
+- **One drawer, one branch.** `day_closes` gains `branch_id`; the old clinic-wide uniqueness is replaced
+  by (clinic, branch, day), and every existing row is backfilled to the clinic's first branch.
+- **Money after the close is allowed, and marked.** The counter is never told "the day is closed": a
+  payment dated into a closed day is written with `post_close = true` and the id of the close it landed
+  after, so the sheet shows *taken after close* as its own line instead of quietly changing a figure
+  somebody signed.
+- **Owner and front desk close; a difference needs a note.** `counted_cash_paise` is the one number the
+  desk owns. A variance of any size is refused until it has a note.
+
+**Paste `supabase/schema.sql` once.** Schema 34 adds one column pair to `day_closes`, three columns to
+`invoice_payments`, a re-created `record_payment`/`reverse_payment` (a payment now carries its drawer and
+whether it arrived late) and `close_day()`. That is **6 of 7**; staff and settings remain.
+
 ## [1.51.0] — 2026-12-10 · schema 33
 
 **Money had nowhere to go.** `CollectPayment` recorded a payment by writing `paid_paise` back over the

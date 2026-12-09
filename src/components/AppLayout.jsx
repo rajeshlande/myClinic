@@ -305,7 +305,7 @@ export default function AppLayout() {
 
         <div className="page-wrap" style={{ padding: '0 20px' }}>
           <LicenseBanner />
-          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>A bill written by hand — a new invoice, or editing an existing one — and day closes are disabled.</strong> They still need server-confirmed, transaction-safe saving, which is not built yet — nothing is queued and no form is kept as a draft. Patient records, tokens, bookings, visits, the bill a visit raises, payments against it, clinic settings and your account <strong>are</strong> saved by the server. Do not use this build for patient care or billing until those two are done.</div> : null}
+          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>A bill written by hand — a new invoice, or editing or voiding an existing one — is disabled.</strong> It still needs a server-confirmed, transaction-safe path, and none is built yet — nothing is queued and no form is kept as a draft. Patient records, tokens, bookings, visits, the bill a visit raises, payments and the day close, clinic settings and your account <strong>are</strong> saved by the server. Do not use this build for patient care or billing until a bill can be written by hand safely.</div> : null}
         </div>
 
         <Outlet />

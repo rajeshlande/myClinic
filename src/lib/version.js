@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.51.0';
-export const SCHEMA_VERSION = 33;
+export const APP_VERSION = '1.52.0';
+export const SCHEMA_VERSION = 34;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.52.0', date: '2026-12-10', schema: 34,
+    highlights: [
+      'The day close is computed by the database from the payment ledger — billed, collected, cash, the method split, late money, visits — under a per-branch, per-day lock.',
+      'One drawer per branch: two branches keep two counts, and the close is a row each.',
+      'Money taken after a drawer is closed is still accepted and marked as late, so a figure somebody signed never changes underneath them.',
+      'Owner and front desk close the day; a cash difference is refused until it has a note.',
+    ],
+  },
   {
     version: '1.51.0', date: '2026-12-10', schema: 33,
     highlights: [

@@ -663,6 +663,57 @@ const ledgerSeen = (await rows('select kind, amount_paise, reverses_id from publ
 check('the front desk can read every row taken against the bill',
   ledgerSeen.length === 3 && ledgerSeen.filter((r) => r.kind === 'reversal').length === 1, `${ledgerSeen.length} rows`);
 
+// ---- schema 34 · the day close: numbered by the database, per branch, late money marked
+const closeSql = 'select public.close_day($1::uuid, $2::jsonb) as r';
+const today = (await operatorRows('select current_date::text as d'))[0].d;
+const branchA = (await operatorRows('select id from public.branches where clinic_id = $1 order by created_at limit 1', [clinicA]))[0].id;
+const cashToday = (await operatorRows(
+  "select coalesce(sum(case kind when 'payment' then amount_paise else -amount_paise end), 0)::bigint as cash from public.invoice_payments where clinic_id = $1 and paid_on = current_date and method = 'cash'",
+  [clinicA]))[0].cash;
+
+await signIn(seat.doctorA);
+const doctorClose = await refuse(closeSql, [newRequest(), { clinic_id: clinicA, branch_id: branchA, closed_on: today }]);
+check('a doctor cannot close the drawer', /only the clinic owner or the front desk/.test(doctorClose), doctorClose || 'ALLOWED');
+
+await signIn(seat.deskA);
+const closedDay = (await rows(closeSql, [newRequest(), { clinic_id: clinicA, branch_id: branchA, closed_on: today }]))[0].r;
+check('the desk closes its own drawer, and the database computes the figures',
+  closedDay?.close?.status === 'closed' && closedDay.close.totals?.source === 'ledger',
+  `${closedDay?.close?.status} ${closedDay?.close?.totals?.source}`);
+check('the cash expectation is the ledger\'s cash, not the screen\'s arithmetic',
+  Number(closedDay?.close?.expected_cash_paise) === Number(cashToday), `${closedDay?.close?.expected_cash_paise} vs ${cashToday}`);
+check('and the method split is stored with it',
+  Array.isArray(closedDay?.close?.totals?.byMethod) && closedDay.close.totals.byMethod.length > 0,
+  JSON.stringify(closedDay?.close?.totals?.byMethod ?? []));
+
+// A difference must be explained.
+const overBy = Number(cashToday) + 500;
+const noNote = await refuse(closeSql, [newRequest(), { clinic_id: clinicA, branch_id: branchA, closed_on: today, counted_cash_paise: overBy }]);
+check('a drawer that does not match cannot be closed without a note', /needs a note/.test(noNote), noNote || 'ALLOWED');
+const withNote = (await rows(closeSql, [newRequest(), { clinic_id: clinicA, branch_id: branchA, closed_on: today, counted_cash_paise: overBy, note: 'Rs 5 over - tea money' }]))[0].r;
+check('with the note it closes, and the variance is recorded',
+  Number(withNote?.close?.variance_paise) === 500 && /tea money/.test(withNote?.close?.note ?? ''), String(withNote?.close?.variance_paise));
+
+// Money after the close is allowed, and marked.
+const late = (await rows(paySql, [newRequest(), { clinic_id: clinicA, invoice_id: bill.id, amount_paise: 100, method: 'cash' }]))[0].r;
+check('a payment taken after the close is still taken', late?.invoice?.paid_paise === 100 + half, String(late?.invoice?.paid_paise));
+check('and it is marked as post-close, against the closed day it landed on',
+  late?.payment?.post_close === true && late.payment.closed_day_id === withNote.close.id);
+const reclosed = (await rows(closeSql, [newRequest(), { clinic_id: clinicA, branch_id: branchA, closed_on: today }]))[0].r;
+check('the next sheet shows it as its own line rather than changing the figure',
+  Number(reclosed?.close?.totals?.collectedAfterClose) === 100, String(reclosed?.close?.totals?.collectedAfterClose));
+
+// Two branches, two drawers.
+// Created as the operator: a second branch is an owner-only settings write, and that is still refused.
+await db.exec('reset role');
+await db.exec(`insert into public.branches (clinic_id, name, code) values ('${clinicA}', 'QA Second', 'QA2') on conflict do nothing`);
+const branchB = (await rows("select id from public.branches where clinic_id = $1 and code = 'QA2'", [clinicA]))[0].id;
+await signIn(seat.deskA);
+const otherDrawer = (await rows(closeSql, [newRequest(), { clinic_id: clinicA, branch_id: branchB, closed_on: today }]))[0].r;
+check('a second branch closes its own drawer, empty and separate',
+  otherDrawer?.close?.branch_id === branchB && Number(otherDrawer.close.totals?.collected) === 0 && otherDrawer.close.id !== reclosed.close.id,
+  `${otherDrawer?.close?.branch_id === branchB} ${otherDrawer?.close?.totals?.collected}`);
+
 // Clinical notes are the doctor's: the front desk cannot write them.
 await signIn(seat.deskA);
 const deskVisit = await refuse(saveVisitSql, [newRequest(), visitPayload({ patient_id: bookPatient2.id, appointment_id: null })]);

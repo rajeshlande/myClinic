@@ -88,7 +88,26 @@ export default function DayClose() {
   async function closeDay() {
     if (historicalOpen) { toast.error('A historical day cannot be closed from current records; its as-of history is unavailable.'); return; }
     if (cashInput.error) { toast.error(cashInput.error); return; }
-    if (!canClose || store.mode === 'live' || !money.complete) { toast.error('Day close is unavailable until payment history is complete and server-confirmed.'); return; }
+    if (!canClose) { toast.error('Only the clinic owner or the front desk can close a day.'); return; }
+    if (store.mode === 'live') {
+      // The database computes the sheet from the payment ledger; the desk sends only what it counted.
+      setBusy(true);
+      try {
+        const closed = await store.closeDay({
+          branchId: store.activeBranchId ?? null,
+          closedOn: iso,
+          countedCashPaise: countedPaise,
+          note,
+        });
+        toast.success(`${formatDate(iso, { weekday: true })} closed — ${amount(closed?.totals?.collected ?? 0)} collected, computed by the database.`);
+      } catch (e) {
+        toast.error(e.message ?? 'Could not close the day.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (!money.complete) { toast.error('Day close is unavailable until payment history is complete.'); return; }
     setBusy(true);
     const snapshot = closeSnapshot({
       totals, variance, note, closedBy: store.currentStaff?.id ?? null,

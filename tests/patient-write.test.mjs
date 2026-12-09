@@ -141,9 +141,11 @@ test('the stop still holds on the queue-backed path for patients', () => {
   // "consultations" left in 1.50.0 when `save_consultation()` took over ConsultationForm (schema 32),
   // and "payments" left in 1.51.0 when `record_payment()` took over CollectPayment (schema 33). What stays
   // in the banner is what neither covers: a bill typed by hand, and the day close.
-  assert.match(layout, /A bill written by hand — a new invoice, or editing an existing one — and day closes are disabled/);
-  assert.match(layout, /Patient records, tokens, bookings, visits, the bill a visit raises, payments against it, clinic settings and your account <strong>are<\/strong> saved by the server/);
-  assert.doesNotMatch(layout, /Standalone invoices, payments against an existing bill, and day closes are disabled/);
+  // "day closes" left in 1.52.0 when `close_day()` took over the day sheet (schema 34). What stays is the
+  // one billing shape no slice has covered: a bill typed by hand.
+  assert.match(layout, /A bill written by hand — a new invoice, or editing or voiding an existing one — is disabled/);
+  assert.match(layout, /Patient records, tokens, bookings, visits, the bill a visit raises, payments and the day close, clinic settings and your account <strong>are<\/strong> saved by the server/);
+  assert.doesNotMatch(layout, /and day closes are disabled/);
   assert.match(layout, /Do not use this build for patient care or billing/);
   // ...and it must not claim a safety property for the four that are still closed.
   assert.match(layout, /nothing is queued and no form is kept as a draft/);
