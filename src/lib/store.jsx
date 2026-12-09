@@ -930,8 +930,9 @@ export function StoreProvider({ children, session }) {
 
   const gate = useMemo(() => reconcileWriteGate({ gate: clientGate, serverCanWrite }), [clientGate, serverCanWrite]);
   const writable = gate.writable;
-  const licenceNotice = useMemo(() => licenceDisagreement({ licenseStatus: license?.status, serverCanWrite }),
-    [license?.status, serverCanWrite]);
+  const licenceNotice = useMemo(() => licenceDisagreement({
+    licenseStatus: license?.status, serverCanWrite, daysLeft: license?.daysLeft ?? null,
+  }), [license?.status, license?.daysLeft, serverCanWrite]);
   const assertWritable = useCallback(() => {
     const currentLicense = resolveLicense({ ...licenseInputRef.current, now: new Date() });
     assertCanWrite({ readOnly: writeGate({ mode: 'live', license: currentLicense }).readOnly });

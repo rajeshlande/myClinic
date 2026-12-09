@@ -155,11 +155,22 @@ export function reconcileWriteGate({ gate, serverCanWrite = null }) {
  * Only the disagreement needs saying: the ordinary states already have their own copy
  * (`LicenseBanner`), and repeating them here would be two places to keep in step.
  */
-export function licenceDisagreement({ licenseStatus, serverCanWrite = null } = {}) {
+export function licenceDisagreement({ licenseStatus, serverCanWrite = null, daysLeft = null } = {}) {
   if (serverCanWrite !== false) return null;
   if (licenseStatus === 'read_only' || licenseStatus === 'expired') return null; // already honest
+
+  // The case this was written for: the plan is live in Central with time left on it, and the
+  // clinic's own database is refusing every write because its copy of that plan has lapsed.
+  // Nothing here is a payment problem, and telling the clinic to "renew" would be wrong.
+  const left = Number.isFinite(daysLeft) ? `${daysLeft} day${daysLeft === 1 ? '' : 's'}` : null;
   return {
-    title: 'Read-only until the licence is renewed',
-    body: 'This clinic\u2019s database is refusing new records because the subscription has lapsed, even though the plan shown here still looks current. Renew, then reload.',
+    title: 'Read-only: this database has not been told about your plan',
+    body: [
+      left
+        ? `Your plan is live and has ${left} left, but this clinic\u2019s own database is refusing new records.`
+        : 'Your plan looks live here, but this clinic\u2019s own database is refusing new records.',
+      'These two copies of the licence have drifted apart — renewing a payment will not change this one.',
+      'The database\u2019s copy has to be updated before anything can be saved; nothing has been lost.',
+    ].join(' '),
   };
 }

@@ -3,6 +3,23 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.47.5] — 2026-12-09 · schema 29
+
+**"Renew" was the wrong instruction.** A clinic with days left on its plan was refused every write,
+because the plan lives in Central and the refusal comes from the clinic's own `clinic_subscriptions` row
+— and nothing has written that row since the keyless Central sync replaced the signed-token licence
+function. The banner now says what is actually true: the plan is live, this database has not been told
+about it, and the two copies have drifted apart. Renewing a payment will not change it.
+
+`docs/LICENCE-LOOP.md` writes the whole thing down: which copy each side reads, why the Edge Function
+that would close the loop belongs to the retired RS256 design, the two pieces needed to close it (a
+`service_role` caller of the existing `apply_authority_license()`, and a schedule or an owner-triggered
+button), and the two things that must not be built — an owner-callable RPC that writes its own licence,
+and trusting an unsigned lease in the browser to write the enforcing table.
+
+No behaviour change beyond the sentence: the refusal itself is correct, and the fix is to update the
+copy the database enforces.
+
 ## [1.47.4] — 2026-12-09 · schema 29
 
 **Two licence views, and the clinic saw the wrong one.** Central is the vendor's record of a

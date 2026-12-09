@@ -214,8 +214,14 @@ test('the server’s answer wins over the client’s view of the licence', async
   assert.equal(reconcileWriteGate({ gate: { writable: false, readOnly: true }, serverCanWrite: true }).writable, false);
 
   // The banner line appears only for the disagreement.
-  assert.equal(licenceDisagreement({ licenseStatus: 'active', serverCanWrite: false }).title,
-    'Read-only until the licence is renewed');
+  const notice = licenceDisagreement({ licenseStatus: 'active', serverCanWrite: false, daysLeft: 2 });
+  assert.equal(notice.title, 'Read-only: this database has not been told about your plan');
+  // It must not tell a clinic with time left on its plan to renew — that is the wrong fix, and the
+  // reason this wording exists at all.
+  assert.match(notice.body, /2 days left/);
+  assert.match(notice.body, /two copies of the licence have drifted apart/);
+  assert.doesNotMatch(notice.body, /^Renew\b/);
+  assert.equal(licenceDisagreement({ licenseStatus: 'active', serverCanWrite: false }).title, notice.title);
   assert.equal(licenceDisagreement({ licenseStatus: 'read_only', serverCanWrite: false }), null);
   assert.equal(licenceDisagreement({ licenseStatus: 'active', serverCanWrite: true }), null);
   assert.equal(licenceDisagreement({ licenseStatus: 'trial', serverCanWrite: null }), null);
