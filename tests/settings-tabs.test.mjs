@@ -158,15 +158,22 @@ test('every panel reads its controls from the kit, so a pilot needs no second co
 });
 
 
-test('About & version shows only the app version', () => {
+test('About & version shows the app version and the two facts support needs', () => {
   const about = uiOnly(component('AboutTab'));
   assert.match(about, /<MiniStat label="App version" value=\{`v\$\{APP_VERSION\}`\} tone="brand" \/>/);
   assert.equal((about.match(/<MiniStat/g) ?? []).length, 1, 'exactly one stat tile');
-  assert.match(about, /import \{ APP_VERSION \} from '\.\.\/\.\.\/lib\/version\.js'/);
+  assert.match(about, /import \{ APP_VERSION[^}]*\} from '\.\.\/\.\.\/lib\/version\.js'/);
+  // Since schema 29 two facts were added back on purpose, because they answer the two questions a
+  // support call starts with: which schema the server reports, and whether a patient can be written
+  // at all. Everything the clinic asked to have removed stays removed.
+  assert.equal((about.match(/<MiniStat/g) ?? []).length, 1, 'still exactly one stat tile');
+  assert.match(about, /Database/);
+  assert.match(about, /Patient records/);
+  assert.match(about, /Copy diagnostics/);
   for (const hidden of [
-    'Schema', 'Build', 'Recent problems', "What's new", 'Release notes for this workspace',
-    'Your access', 'You are up to date', 'Reload this build', 'CHANGELOG', 'BUILD_LABEL',
-    'SCHEMA_VERSION', 'copyDiagnostics', 'problems', 'useStore', 'ROLE_BLURB', 'ROLE_LABEL',
+    'Recent problems', "What's new", 'Release notes for this workspace',
+    'Your access', 'You are up to date', 'Reload this build', 'CHANGELOG',
+    'ROLE_BLURB', 'ROLE_LABEL',
   ]) {
     assert.ok(!about.includes(hidden), `AboutTab still mentions ${hidden}`);
   }

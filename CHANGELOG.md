@@ -3,6 +3,24 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.47.3] — 2026-12-09 · schema 29
+
+**About & version now answers the two questions a support call starts with.** It said one thing — the
+app version — and that is the one fact that never explains a failure. Since writes moved into the
+database, two failures look identical from the desk and need opposite fixes: *the database has not been
+upgraded* (paste `supabase/schema.sql`) and *the licence is read-only* (renew). Both are now read from
+the server rather than assumed: the schema from `app_schema_version()`, and the patient-write path from
+a probe that calls `upsert_patient()` with a null request id — which the function refuses **before**
+writing anything (`22023`, "a request id is required"), while a missing function answers `PGRST202`.
+
+**Copy diagnostics** puts one line on the clipboard: app version, build, schema state, write state. No
+clinic name, no patient, no email — a support string with a patient's name in it is a data leak with a
+copy button.
+
+The tab keeps the clinic's v1.35.5 decision intact: one stat tile, no role matrix, no release notes, no
+build tile, no "What's new". Two read-only facts and a copy button are what was added, and the test that
+polices that decision was updated to say exactly that.
+
 ## [1.47.2] — 2026-12-09 · schema 29
 
 **The banner told the truth and nothing else.** After patient records moved onto the server it still
