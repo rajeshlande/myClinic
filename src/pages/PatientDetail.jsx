@@ -442,7 +442,7 @@ export default function PatientDetail() {
                 {visit.follow_up_on ? (
                   <div className="row small" style={{ gap: 8 }}>
                     <Badge tone={visit.follow_up_done ? 'success' : 'warn'}>Follow-up {formatDate(visit.follow_up_on, { withYear: false })}</Badge>
-                    {!visit.follow_up_done ? <Button size="sm" variant="ghost" onClick={async () => { await store.update('consultations', visit.id, { follow_up_done: true }); toast.success('Follow-up marked done.'); }}>Mark done</Button> : null}
+                    {!visit.follow_up_done ? <Button size="sm" variant="ghost" onClick={async () => { try { await store.setFollowUpDone(visit.id); toast.success('Follow-up marked done.'); } catch (e) { toast.error(e.message ?? 'Could not close the follow-up.'); } }}>Mark done</Button> : null}
                   </div>
                 ) : null}
               </div>

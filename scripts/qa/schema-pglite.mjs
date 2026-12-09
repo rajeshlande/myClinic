@@ -553,6 +553,64 @@ const r1 = (await rows(bookSql, [replay, bookPayload({ patient_id: bookPatient2.
 const r2 = (await rows(bookSql, [replay, bookPayload({ patient_id: bookPatient2.id, scheduled_at: '12:00' })]))[0].r;
 check('a replayed booking returns the appointment it committed', r1.appointment.id === r2.appointment.id, `${r1.appointment.id === r2.appointment.id}`);
 
+// ---- schema 32 · visits: chart + prescription number + status + draft invoice, or none of them
+const saveVisitSql = 'select public.save_consultation($1::uuid, $2::jsonb) as r';
+const visitPayload = (extra = {}) => ({ clinic_id: clinicA, patient_id: bookPatient.id, doctor_id: doctorA, appointment_id: booked.appointment.id, visited_on: tomorrow, complaint: 'fever 3 days', diagnoses: ['Viral fever'], advice: 'rest', prescription: [{ drug: 'Paracetamol' }], investigations: ['CBC'], follow_up_on: null, create_invoice: true, ...extra });
+
+await signIn(seat.doctorA);
+const visit = (await rows(saveVisitSql, [newRequest(), visitPayload()]))[0].r;
+check('a visit commits a chart entry with a server-allocated prescription number',
+  /^RX\/\d{2}-\d{2}\/\d{4}$/.test(visit?.consultation?.rx_number ?? ''), visit?.consultation?.rx_number);
+check('and raises the bill in the same transaction',
+  visit?.invoice?.total_paise > 0 && visit.invoice.status === 'unpaid', `${visit?.invoice?.number} ${visit?.invoice?.total_paise}`);
+check('and finishes the appointment it belongs to',
+  (await operatorRows('select status from public.appointments where id = $1', [booked.appointment.id]))[0].status === 'completed');
+check('the investigations the doctor advised are stored, not dropped',
+  (visit?.consultation?.investigations ?? []).includes('CBC'), JSON.stringify(visit?.consultation?.investigations));
+
+// Saving the same appointment again edits the visit: no second chart entry, no second bill, version up.
+const edited = (await rows(saveVisitSql, [newRequest(), visitPayload({ advice: 'rest and fluids', create_invoice: true })]))[0].r;
+const visitsForAppt = (await operatorRows('select count(*)::int as n from public.consultations where appointment_id = $1', [booked.appointment.id]))[0].n;
+const invoicesForAppt = (await operatorRows('select count(*)::int as n from public.invoices where appointment_id = $1', [booked.appointment.id]))[0].n;
+check('re-saving the visit edits it rather than adding a second one', visitsForAppt === 1, `${visitsForAppt} visits`);
+check('and the prescription number is kept, with the version bumped',
+  edited.consultation.id === visit.consultation.id && edited.consultation.rx_number === visit.consultation.rx_number && edited.consultation.rx_version === 2,
+  `${edited.consultation.rx_number} v${edited.consultation.rx_version}`);
+check('and the patient is not billed twice', invoicesForAppt === 1 && edited.invoice.id === visit.invoice.id, `${invoicesForAppt} invoices`);
+
+// A replayed request id answers with the visit it committed, and performs nothing.
+const replayId = newRequest();
+const firstSave = (await rows(saveVisitSql, [replayId, visitPayload({ advice: 'replay check', create_invoice: true })]))[0].r;
+const replayedVisit = (await rows(saveVisitSql, [replayId, visitPayload({ advice: 'replay check', create_invoice: true })]))[0].r;
+check('a replayed visit returns the row it committed, prescription number and all',
+  replayedVisit?.consultation?.id === firstSave.consultation.id && replayedVisit.consultation.rx_number === firstSave.consultation.rx_number,
+  `${replayedVisit?.consultation?.rx_number}`);
+
+// A field the function does not know must not be silently dropped.
+const unknownField = await refuse(saveVisitSql, [newRequest(), visitPayload({ surgical_history: 'appendix 2019' })]);
+check('a payload field the database does not know is refused, not dropped', /unknown consultation field/.test(unknownField), unknownField || 'ALLOWED');
+
+// A follow-up is recorded only when a date is given.
+const withRecall = (await rows(saveVisitSql, [newRequest(), visitPayload({ patient_id: bookPatient2.id, appointment_id: null, follow_up_on: tomorrow, create_invoice: false })]))[0].r;
+check('a follow-up date is recorded when the doctor sets one', withRecall?.consultation?.follow_up_on === tomorrow, JSON.stringify(withRecall?.consultation?.follow_up_on));
+check('and no bill is raised when the desk did not ask for one', withRecall?.invoice === null);
+
+// The recall tick is the same function, one field: it closes the follow-up without touching the notes.
+await signIn(seat.doctorA);
+const ticked = (await rows(saveVisitSql, [newRequest(), { clinic_id: clinicA, id: withRecall.consultation.id, follow_up_done: true }]))[0].r;
+check('a recall tick closes the follow-up through the same transaction',
+  ticked?.consultation?.follow_up_done === true && ticked.consultation.id === withRecall.consultation.id);
+check('and it does not move the prescription version the printed slip carries',
+  ticked?.consultation?.rx_version === withRecall.consultation.rx_version && ticked.consultation.rx_number === withRecall.consultation.rx_number,
+  `v${ticked?.consultation?.rx_version} ${ticked?.consultation?.rx_number}`);
+const editedNotes = (await rows(saveVisitSql, [newRequest(), { clinic_id: clinicA, id: withRecall.consultation.id, advice: 'review in 3 days' }]))[0].r;
+check('while a change to the notes does move it',
+  editedNotes?.consultation?.rx_version === withRecall.consultation.rx_version + 1, `v${editedNotes?.consultation?.rx_version}`);
+
+// Clinical notes are the doctor's: the front desk cannot write them.
+await signIn(seat.deskA);
+const deskVisit = await refuse(saveVisitSql, [newRequest(), visitPayload({ patient_id: bookPatient2.id, appointment_id: null })]);
+check('a front desk seat cannot write clinical notes', /only a doctor or the clinic owner/.test(deskVisit), deskVisit || 'ALLOWED');
 await signIn(seat.deskA);
 const countersVisible = await refuse('select * from public.clinic_counters');
 const requestsVisible = await refuse('select * from public.write_requests');

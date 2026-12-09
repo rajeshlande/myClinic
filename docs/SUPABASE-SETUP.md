@@ -117,6 +117,7 @@ For this branch, the expected installed version is `22`, with a migration ledger
 | 29 | §29 | `patients` is written only by `upsert_patient()`: `clinic_counters` allocates the code under a row lock, `write_requests` makes a retry idempotent, and the direct insert/update/delete grants **and** policies on `patients` are revoked so no build — old or new — can bypass the safety stop |
 | 30 | §30 | A token number is allocated by the database, not the browser: `issue_token_confirmed()` takes it from `clinic_counters` under a row lock, one token per patient per day is enforced there, the licence gate now covers token issuance, and `appointments.insert` is revoked from signed-in callers |
 | 31 | §31 | An appointment is booked or rescheduled by `book_appointment()`: the patient and doctor are re-authorised against the clinic, the doctor's day is locked, an overlap with another **booked** appointment is refused (`23P01`), walk-in tokens are exempt because a queue is not a calendar, and the call is idempotent on its request id |
+| 32 | §32 | A visit is saved by `save_consultation()`: the chart entry, the prescription number, the appointment status and — when the desk bills it — the draft invoice are committed in one transaction, both numbers come from `clinic_counters` under a row lock, an edit keeps the number and bumps `rx_version`, a follow-up is stored only when dated, and a payload field the function does not know is **refused rather than dropped** |
 
 Confirm the licensing and branding objects exist:
 

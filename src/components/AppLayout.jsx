@@ -305,7 +305,7 @@ export default function AppLayout() {
 
         <div className="page-wrap" style={{ padding: '0 20px' }}>
           <LicenseBanner />
-          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>Consultations, invoices and day closes are disabled.</strong> They still need server-confirmed, transaction-safe saving, which is not built yet — nothing is queued and no form is kept as a draft. Patient records, tokens, bookings, clinic settings and your account <strong>are</strong> saved by the server. Do not use this build for patient care or billing until those three are done.</div> : null}
+          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>Standalone invoices, payments against an existing bill, and day closes are disabled.</strong> They still need server-confirmed, transaction-safe saving, which is not built yet — nothing is queued and no form is kept as a draft. Patient records, tokens, bookings, visits (with the draft bill a visit raises), clinic settings and your account <strong>are</strong> saved by the server. Do not use this build for patient care or billing until those three are done.</div> : null}
         </div>
 
         <Outlet />

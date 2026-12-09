@@ -176,6 +176,8 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
     setSaving(true);
     try {
       const vitals = Object.fromEntries(Object.entries(draft.vitals).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, Number(v)]));
+      // Neither number is minted here any more: `rx_number` and the invoice number are allocated by the
+      // database under a row lock, because a count of the rows this browser can see is not a series.
       const payload = {
         patient_id: activePatient?.id,
         doctor_id: doctor?.id,
@@ -196,9 +198,6 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
             return { ...rx, pattern: slots ? formatDosePattern(slots) : '' };
           }),
         rx_language: draft.rx_language,
-        // The prescription gets its own numbered series, independent of the invoice.
-        rx_number: nextRxNumber(store.consultations),
-        rx_version: 1,
         // What the safety engine said, and which findings the doctor accepted.
         rx_safety: {
           formulary: FORMULARY_VERSION,
@@ -209,27 +208,49 @@ export default function ConsultationForm({ onClose, appointment, patient, onSave
         follow_up_on: draft.follow_up_on || null,
         follow_up_done: false,
       };
-      const saved = await store.create('consultations', payload);
-      if (appointment) await store.update('appointments', appointment.id, { status: 'completed' });
-
+      let saved;
       let raised = null;
-      if (createInvoice && canBill) {
-        const fee = feeForVisit({ doctor, clinic: store.clinic, kind: appointment?.kind });
-        const count = store.invoices.length + 1;
-        raised = await store.create('invoices', {
-          number: invoiceNumber(count, today()),
-          patient_id: activePatient?.id,
-          doctor_id: doctor?.id ?? null,
-          appointment_id: appointment?.id ?? null,
-          ...(store.mode === 'demo' ? { consultation_id: saved.id } : {}),
-          issued_on: today(),
-          lines: [{ service_id: 'svc-consult', name: 'Consultation', category: 'Consultation', qty: 1, rate_paise: fee, discount: 0, tax_rate: 0, total: fee }],
-          subtotal_paise: fee, discount_paise: 0, tax_paise: 0, total_paise: fee, paid_paise: 0,
-          method: 'cash', status: 'unpaid', notes: '',
+      if (store.mode === 'live') {
+        // One transaction, or none of it: the chart entry, the prescription number, the appointment
+        // status, and — when the desk asked and the visit can be priced — the draft invoice. The
+        // server answers with the rows it committed, and the screen shows those, not the draft.
+        const answer = await store.saveConsultation(payload, {
+          patientId: activePatient?.id,
+          doctorId: doctor?.id,
+          appointmentId: appointment?.id ?? null,
+          createInvoice: createInvoice && canBill,
         });
-        toast.success('Consultation saved and an invoice was raised.');
+        saved = answer.row;
+        raised = answer.invoice;
+        toast.success(raised
+          ? `Consultation saved and invoice ${raised.number} raised.`
+          : 'Consultation saved to the patient chart.');
       } else {
-        toast.success('Consultation saved to the patient chart.');
+        // The demo workspace is fictional and has no server to confirm anything, so the local paths stay.
+        saved = await store.create('consultations', {
+          ...payload,
+          rx_number: nextRxNumber(store.consultations),
+          rx_version: 1,
+        });
+        if (appointment) await store.update('appointments', appointment.id, { status: 'completed' });
+        if (createInvoice && canBill) {
+          const fee = feeForVisit({ doctor, clinic: store.clinic, kind: appointment?.kind });
+          const count = store.invoices.length + 1;
+          raised = await store.create('invoices', {
+            number: invoiceNumber(count, today()),
+            patient_id: activePatient?.id,
+            doctor_id: doctor?.id ?? null,
+            appointment_id: appointment?.id ?? null,
+            consultation_id: saved.id,
+            issued_on: today(),
+            lines: [{ service_id: 'svc-consult', name: 'Consultation', category: 'Consultation', qty: 1, rate_paise: fee, discount: 0, tax_rate: 0, total: fee }],
+            subtotal_paise: fee, discount_paise: 0, tax_paise: 0, total_paise: fee, paid_paise: 0,
+            method: 'cash', status: 'unpaid', notes: '',
+          });
+          toast.success('Consultation saved and an invoice was raised.');
+        } else {
+          toast.success('Consultation saved to the patient chart.');
+        }
       }
       dirtyRef.current = false;
       // The caller gets both records: the chart shows the consultation, the

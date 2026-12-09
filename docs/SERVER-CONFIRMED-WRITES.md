@@ -1,11 +1,10 @@
 # Server-confirmed writes — the path out of the safety stop
 
-**Status:** schema **31** implements steps 1–3 of the rollout below: `patients` via `upsert_patient()`, tokens via
-`issue_token_confirmed()`, and bookings via `book_appointment()`. Schema 29 implements step 1 (`patients`) —
-`clinic_counters`, `write_requests`, `upsert_patient()` and the revocation of direct patient writes are
-shipped and exercised against a real PostgreSQL in `scripts/qa/schema-pglite.mjs`. The **screen that
-writes a patient** is not repointed yet, so the live stop on patient writes is still on: the database is
-ready, the app has not been told. Steps 2–6 are design only.
+**Status:** schema **32** implements steps 1, 2, 3 and 5 of the rollout below: `patients` via
+`upsert_patient()`, tokens via `issue_token_confirmed()`, bookings via `book_appointment()`, and visits via
+`save_consultation()`. Each is exercised against a real PostgreSQL in `scripts/qa/schema-pglite.mjs`, and
+each screen was repointed in the same commit that shipped its RPC. Remaining: **invoices/payments** (step
+4), **day closes** (6) and **staff/clinics** (7).
 
 The live write stop stays on until each row of the rollout table is ticked, and it is lifted **one
 table at a time**, never in one commit.
@@ -107,7 +106,7 @@ lookup: `public.write_status(p_request_id)` returns `pending | committed | absen
 | `upsert_patient(p_request_id, p_patient)` | `patients` | allocates the patient code on first insert |
 | `book_appointment(p_request_id, p_appt)` | `appointments` | doctor session, closure and overlap checks inside the transaction; issues the token when the appointment is today |
 | `issue_token(p_request_id, p_appointment)` | token callback | serialised per doctor per day |
-| `save_consultation(p_request_id, p_consult, p_invoice?, p_recall?)` | consultations | **one** transaction: consultation + appointment status + invoice + recall |
+| `save_consultation(p_request_id, p_consultation)` | consultations (+ invoices) | **one** transaction: consultation + appointment status + draft invoice + follow-up date; both numbers from `clinic_counters`; an unknown payload field is refused |
 | `record_payment(p_request_id, p_invoice, p_amount_paise, p_mode)` | invoices | append-only ledger row; never updates `paid_paise` in place |
 | `void_invoice(p_request_id, p_invoice, p_reason)` | invoices | reversal ledger entry, not a delete |
 | `close_day(p_request_id, p_date)` | day_closes | recomputes from the ledger inside the transaction |
@@ -119,13 +118,18 @@ lookup: `public.write_status(p_request_id)` returns `pending | committed | absen
 Each row is a separate, deployable step. The guard entry for that table is removed **in the same
 commit** that repoints the UI at its RPC, and never before its tests pass.
 
+The rows were taken out of order once: **step 5 before step 4**. A visit is what the clinic does all day,
+and `save_consultation()` raises the draft invoice itself, so the screen needed a *transaction*, not a
+payment ledger. `record_payment`, `void_invoice` and `close_day` are still absent — which is why the
+banner still names them, and why a visit can be saved but the day cannot be closed.
+
 | # | table | what must be proven first | stop lifted when |
 |---|---|---|---|
 | 1 | `patients` | code allocation under concurrent inserts, plus duplicate-code detection on legacy rows | **done in 1.47.1** — `upsert_patient` + counters + idempotency, grants revoked, the screen repointed, PGlite-verified |
 | 2 | `appointments` / tokens | two desks issuing tokens for one doctor at the same instant never collide | **done in 1.48.0** — `issue_token_confirmed` + counters + idempotency + one-per-patient-per-day + the licence gate |
 | 3 | `appointments` / bookings | two desks booking one doctor at 10:00 never both win — and **overlap**, not only equal start times | **done in 1.49.0** — `book_appointment` create+reschedule, per-doctor advisory lock, overlap refused (`23P01`), walk-in tokens exempt, idempotent, licence-gated; `appointments.insert` revoked. The optional exclusion constraint is at the end of this file |
 | 4 | `invoices` / payments | lost response → `write_status` says committed, no second payment | `record_payment`, `void_invoice` |
-| 5 | `consultations` | one transaction covers consultation + status + invoice + recall, or none of them | `save_consultation` |
+| 5 | `consultations` | one transaction covers consultation + status + invoice + follow-up, or none of them | **done in 1.50.0** — `save_consultation` writes the chart entry, its prescription number, the appointment status and (at the desk's request) the draft invoice in one transaction; `rx_number` and the invoice number come from `clinic_counters` under a row lock; edits keep the number and bump `rx_version`; a follow-up is stored only when dated; a recall tick is the same call with the visit id and one field (and does not bump the version); an unknown payload field is refused. Steps 4 and 6 are unchanged by this |
 | 6 | `day_closes` | recomputed totals equal the ledger, under a concurrent payment | `close_day` |
 | 7 | `staff` / `clinics` | seat limits and role escalation rejected server-side | `save_staff`, `save_clinic_settings` |
 
@@ -145,6 +149,23 @@ Run against an **isolated** Supabase project (never the clinic's), with syntheti
 6. The legacy migration reports zero duplicate invoice/token numbers, and every existing row keeps its
    number.
 7. `audit_trail()` shows who wrote each row, from the RPC, with the request id for support.
+
+### What `schema-pglite.mjs` proves today (steps 1, 2, 3, 5)
+
+Against a real PostgreSQL engine with the shipped `supabase/schema.sql`, as signed-in seats rather than as
+`postgres`: the patient code, the token number and both visit numbers are allocated by the server; a
+replayed `p_request_id` returns the committed row and performs nothing; two bookings of one doctor's
+10:00 leave exactly one row (and the walk-in queue still works); a visit commits its chart entry, its
+prescription number, `status = 'completed'` and its draft invoice **together**, and re-saving the same
+appointment edits the visit, keeps the prescription number, bumps `rx_version` and does not bill twice; a
+payload field the function does not know about is **refused, not dropped**; a recall tick closes a
+follow-up without moving the version the printed slip carries, while a change to the notes does move it;
+a front-desk seat is refused the clinical write; and no seat can read `clinic_counters` or
+`write_requests`.
+
+What it cannot prove, and the reason the banner still exists: a live click-through on the clinic's own
+deployment, a response lost mid-flight (the transaction is either committed or absent, but somebody has
+to watch it happen), and concurrency between two real browsers rather than two SQL sessions.
 
 ## What this design still will not give you
 

@@ -82,6 +82,7 @@
 --    29  server-confirmed patients      v1.47.0
 --    30  server-confirmed tokens        v1.48.0
 --    31  server-confirmed bookings      v1.49.0
+--    32  server-confirmed visits        v1.50.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -7331,6 +7332,350 @@ begin
     notes = 'server-confirmed writes (3/6) - an appointment is booked or rescheduled by the database, overlaps are refused under a per-doctor lock, and walk-in tokens are exempt because a queue is not a calendar'
    where schema_version < 31;
 end $migration31$;
+
+
+
+-- =============================================================================
+-- §32 · SERVER-CONFIRMED VISITS (schema 32)
+--
+-- Row 5 of `docs/SERVER-CONFIRMED-WRITES.md`: the consultation. This is the one where a half-save is
+-- not a duplicate but a *wrong record* — notes with no bill, a bill for a visit nobody wrote down, or a
+-- prescription number that two devices both believe they own.
+--
+-- Three decisions were taken by the clinic owner before this was written, and they are the contract:
+--
+--   1. **The invoice is raised in the same transaction.** Finishing a visit that is billable commits the
+--      chart entry *and* the bill, or neither. `create_invoice` is the desk's choice; when it is false
+--      the visit is chart-only and the desk bills later.
+--   2. **Notes stay editable, and every version is audited.** `consultations_audit` (schema 21) already
+--      writes an `audit_events` row on every insert, update and delete with the actor and the diff, so
+--      editability costs nothing and loses nothing. `rx_version` increments on each edit, which is the
+--      number the printout and the audit trail share.
+--   3. **A follow-up is recorded only when a date is given.** No phantom recall rows: `follow_up_on`
+--      stays null unless the doctor set one.
+--
+-- Editing is the same function, twice over. `id` present and the clinical fields supplied = the doctor
+-- changed the notes: the prescription number is kept and `rx_version` increments. `id` present with only
+-- `follow_up_done` = the desk ticked a recall off: the version does **not** move (the slip still matches
+-- the notes), while `consultations_audit` still records who ticked it and when.
+--
+-- Two numbers are allocated here, both from `clinic_counters` under a row lock:
+--
+--   * `rx_number` — `RX/<fy>/<seq>`, unique per clinic, which the client used to mint with
+--     `nextRxNumber(store.consultations)`: a count of the rows *this browser* could see. The unique
+--     index §16 added would have turned that collision into a failed save; it now cannot happen.
+--   * the invoice `number` — `<prefix>/<fy>/<seq>`. `next_invoice_number()` (schema 3) computes
+--     `count(*) + 1`, which re-issues the number of any invoice that was ever deleted. This path does
+--     not use it; the legacy function stays for the legacy caller.
+--
+-- **Unknown fields are refused, not ignored.** The payload is checked against the exact key list below.
+-- A client that starts sending a field this function does not know about gets a loud refusal instead of
+-- a saved visit with a doctor's note silently missing, which is the failure mode that would not be
+-- noticed until somebody read the chart.
+-- =============================================================================
+do $migration32$
+begin
+  if public.app_schema_version() >= 32 then
+    raise notice 'schema 32 (server-confirmed visits) already applied - skipping';
+    return;
+  end if;
+
+  -- The allocator gains a fourth kind. Every row in `clinic_counters` is already scoped and locked by
+  -- (clinic, kind, scope), so a prescription series is one more scope, not one more mechanism.
+  alter table public.clinic_counters drop constraint if exists clinic_counters_kind_check;
+  alter table public.clinic_counters add constraint clinic_counters_kind_check
+    check (kind in ('patient', 'invoice', 'token', 'rx'));
+
+  execute $sql32a$
+  create or replace function public.save_consultation(p_request_id uuid, p_consultation jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_id uuid;
+    v_appointment uuid;
+    v_patient uuid;
+    v_doctor uuid;
+    v_visited date;
+    v_kind text;
+    v_staff public.staff;
+    v_clinic_row public.clinics;
+    v_current public.consultations;
+    v_row public.consultations;
+    v_appt public.appointments;
+    v_prior jsonb;
+    v_unknown text;
+    v_fy text;
+    v_scope text;
+    v_n bigint;
+    v_rx text;
+    v_invoice public.invoices;
+    v_fee bigint;
+    v_want_invoice boolean;
+    v_out jsonb;
+    v_keys text[] := array[
+      'clinic_id', 'id', 'appointment_id', 'patient_id', 'doctor_id', 'visited_on', 'branch_id',
+      'vitals', 'complaint', 'examination', 'diagnoses', 'advice', 'prescription', 'investigations',
+      'rx_language', 'rx_number', 'rx_version', 'rx_safety', 'follow_up_on', 'follow_up_done',
+      'create_invoice'];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_consultation is null or jsonb_typeof(p_consultation) <> 'object' then
+      raise exception 'a consultation payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_consultation->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+
+    -- Clinical notes are the doctor's and the owner's, exactly as the RLS policy says: a front desk
+    -- seat may bill a visit, but it may not write what the doctor found.
+    if not public.has_role(v_clinic, array['owner', 'doctor']) then
+      raise exception 'only a doctor or the clinic owner can write a consultation'
+        using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before saving a consultation'
+        using errcode = '42501';
+    end if;
+
+    select string_agg(k, ', ' order by k) into v_unknown
+      from jsonb_object_keys(p_consultation) k
+     where not (k = any (v_keys));
+    if v_unknown is not null then
+      raise exception 'unknown consultation field(s): % - refusing rather than dropping them',
+        v_unknown using errcode = '22023';
+    end if;
+
+    v_id := nullif(btrim(coalesce(p_consultation->>'id', '')), '')::uuid;
+    v_appointment := nullif(btrim(coalesce(p_consultation->>'appointment_id', '')), '')::uuid;
+    v_patient := nullif(btrim(coalesce(p_consultation->>'patient_id', '')), '')::uuid;
+    v_doctor := nullif(btrim(coalesce(p_consultation->>'doctor_id', '')), '')::uuid;
+    v_visited := coalesce(nullif(btrim(coalesce(p_consultation->>'visited_on', '')), '')::date, current_date);
+    v_want_invoice := lower(coalesce(p_consultation->>'create_invoice', 'false')) in ('true', 't', '1');
+
+    -- The appointment, when there is one, is the anchor: it decides the patient, the doctor and the fee.
+    if v_appointment is not null then
+      select * into v_appt from public.appointments a
+       where a.id = v_appointment and a.clinic_id = v_clinic;
+      if v_appt.id is null then
+        raise exception 'that appointment is not in this clinic' using errcode = 'P0002';
+      end if;
+      v_patient := coalesce(v_patient, v_appt.patient_id);
+      v_doctor := coalesce(v_doctor, v_appt.doctor_id);
+    end if;
+
+    -- A patch names the visit and nothing else: the patient and doctor are the visit's own, and a
+    -- follow-up tick must not be refused for not repeating them.
+    if v_id is not null then
+      select * into v_current from public.consultations c
+       where c.id = v_id and c.clinic_id = v_clinic;
+      if v_current.id is null then
+        raise exception 'that consultation is not in this clinic' using errcode = 'P0002';
+      end if;
+      v_patient := coalesce(v_patient, v_current.patient_id);
+      v_doctor := coalesce(v_doctor, v_current.doctor_id);
+    end if;
+
+    if v_patient is null or v_doctor is null then
+      raise exception 'a patient and a doctor are required' using errcode = '22023';
+    end if;
+    if not exists (select 1 from public.patients p where p.id = v_patient and p.clinic_id = v_clinic) then
+      raise exception 'patient does not belong to this clinic' using errcode = '42501';
+    end if;
+    select * into v_staff from public.staff s
+      where s.id = v_doctor and s.clinic_id = v_clinic and s.active;
+    -- Ticking a recall off an old visit must still work after the doctor has left: the visit row already
+    -- proves the pairing, and refusing it would strand the recall on a screen nobody can clear. A new
+    -- visit, or a payload that names a different doctor, needs a seat that is active today.
+    if v_staff.id is null then
+      if v_id is null or v_current.doctor_id is distinct from v_doctor then
+        raise exception 'doctor does not belong to this clinic' using errcode = '42501';
+      end if;
+      select * into v_staff from public.staff s where s.id = v_doctor and s.clinic_id = v_clinic;
+    end if;
+    select * into v_clinic_row from public.clinics c where c.id = v_clinic;
+
+    -- One live visit per appointment. Saving twice from two tabs must edit the visit, not create a
+    -- second chart entry with its own prescription number.
+    if v_id is null and v_appointment is not null then
+      select * into v_current from public.consultations c
+       where c.clinic_id = v_clinic and c.appointment_id = v_appointment
+       order by c.created_at limit 1;
+      v_id := v_current.id;
+    end if;
+
+    -- The financial year the numbers belong to: April to March, as the printed series says.
+    v_fy := case when extract(month from current_date) >= 4
+                 then to_char(current_date, 'YY') || '-' || to_char(current_date + interval '1 year', 'YY')
+                 else to_char(current_date - interval '1 year', 'YY') || '-' || to_char(current_date, 'YY')
+            end;
+
+    if v_id is null then
+      -- Prescription number: one series per clinic per financial year, seeded after whatever the old
+      -- client-side minting already printed.
+      v_scope := 'rx:' || v_fy;
+      insert into public.clinic_counters (clinic_id, kind, scope, next_value)
+      select v_clinic, 'rx', v_scope,
+             coalesce((select max(nullif(regexp_replace(c.rx_number, '^.*/', ''), '')::bigint)
+                         from public.consultations c
+                        where c.clinic_id = v_clinic and c.rx_number like 'RX/' || v_fy || '/%'), 0) + 1
+      on conflict (clinic_id, kind, scope) do nothing;
+      update public.clinic_counters c
+         set next_value = c.next_value + 1
+       where c.clinic_id = v_clinic and c.kind = 'rx' and c.scope = v_scope
+      returning c.next_value - 1 into v_n;
+      v_rx := 'RX/' || v_fy || '/' || lpad(v_n::text, 4, '0');
+
+      insert into public.consultations
+        (clinic_id, patient_id, doctor_id, appointment_id, visited_on, branch_id,
+         vitals, complaint, examination, diagnoses, advice, prescription, investigations,
+         rx_language, rx_number, rx_version, rx_safety, follow_up_on, follow_up_done)
+      values (
+        v_clinic, v_patient, v_doctor, v_appointment, v_visited,
+        coalesce(nullif(btrim(coalesce(p_consultation->>'branch_id', '')), '')::uuid, v_appt.branch_id),
+        coalesce(p_consultation->'vitals', '{}'::jsonb),
+        coalesce(p_consultation->>'complaint', ''),
+        coalesce(p_consultation->>'examination', ''),
+        coalesce((select array_agg(value) from jsonb_array_elements_text(coalesce(p_consultation->'diagnoses', '[]'::jsonb)) as value), '{}'),
+        coalesce(p_consultation->>'advice', ''),
+        coalesce(p_consultation->'prescription', '[]'::jsonb),
+        coalesce((select array_agg(value) from jsonb_array_elements_text(coalesce(p_consultation->'investigations', '[]'::jsonb)) as value), '{}'),
+        coalesce(nullif(btrim(coalesce(p_consultation->>'rx_language', '')), ''), 'en'),
+        coalesce(nullif(btrim(coalesce(p_consultation->>'rx_number', '')), ''), v_rx),
+        1,
+        coalesce(p_consultation->'rx_safety', '{}'::jsonb),
+        nullif(btrim(coalesce(p_consultation->>'follow_up_on', '')), '')::date,
+        coalesce((p_consultation->>'follow_up_done')::boolean, false))
+      returning * into v_row;
+    else
+      -- An edit keeps the prescription number (it is on a printed slip) and bumps the version, which is
+      -- the number the audit trail and the printout share. Every field the payload did not mention keeps
+      -- its value: a save that only changed the advice must not blank the vitals.
+      update public.consultations c set
+        patient_id = v_patient,
+        doctor_id = v_doctor,
+        appointment_id = coalesce(v_appointment, c.appointment_id),
+        visited_on = case when p_consultation ? 'visited_on' then v_visited else c.visited_on end,
+        branch_id = case when p_consultation ? 'branch_id'
+                         then nullif(btrim(coalesce(p_consultation->>'branch_id', '')), '')::uuid
+                         else c.branch_id end,
+        vitals = case when p_consultation ? 'vitals' then coalesce(p_consultation->'vitals', '{}'::jsonb) else c.vitals end,
+        complaint = case when p_consultation ? 'complaint' then coalesce(p_consultation->>'complaint', '') else c.complaint end,
+        examination = case when p_consultation ? 'examination' then coalesce(p_consultation->>'examination', '') else c.examination end,
+        diagnoses = case when p_consultation ? 'diagnoses'
+                         then coalesce((select array_agg(value) from jsonb_array_elements_text(coalesce(p_consultation->'diagnoses', '[]'::jsonb)) as value), '{}')
+                         else c.diagnoses end,
+        advice = case when p_consultation ? 'advice' then coalesce(p_consultation->>'advice', '') else c.advice end,
+        prescription = case when p_consultation ? 'prescription' then coalesce(p_consultation->'prescription', '[]'::jsonb) else c.prescription end,
+        investigations = case when p_consultation ? 'investigations'
+                              then coalesce((select array_agg(value) from jsonb_array_elements_text(coalesce(p_consultation->'investigations', '[]'::jsonb)) as value), '{}')
+                              else c.investigations end,
+        rx_language = case when p_consultation ? 'rx_language' then coalesce(nullif(btrim(coalesce(p_consultation->>'rx_language', '')), ''), 'en') else c.rx_language end,
+        rx_safety = case when p_consultation ? 'rx_safety' then coalesce(p_consultation->'rx_safety', '{}'::jsonb) else c.rx_safety end,
+        follow_up_on = case when p_consultation ? 'follow_up_on'
+                            then nullif(btrim(coalesce(p_consultation->>'follow_up_on', '')), '')::date
+                            else c.follow_up_on end,
+        follow_up_done = case when p_consultation ? 'follow_up_done'
+                              then coalesce((p_consultation->>'follow_up_done')::boolean, c.follow_up_done)
+                              else c.follow_up_done end,
+        -- The printed slip carries this number. Ticking a recall off does not change the notes, so it
+        -- does not move the version, while changing anything clinical does.
+        rx_version = case when p_consultation ?| array[
+                           'visited_on', 'vitals', 'complaint', 'examination', 'diagnoses', 'advice',
+                           'prescription', 'investigations', 'rx_language', 'rx_safety', 'follow_up_on']
+                         then c.rx_version + 1 else c.rx_version end
+       where c.id = v_id and c.clinic_id = v_clinic
+      returning * into v_row;
+    end if;
+
+    -- The visit is finished, so the appointment is too. A cancelled appointment stays cancelled: the
+    -- desk made a decision that a chart entry must not quietly reverse.
+    if v_row.appointment_id is not null then
+      update public.appointments a
+         set status = 'completed'
+       where a.id = v_row.appointment_id and a.clinic_id = v_clinic
+         and coalesce(a.status, '') in ('booked', 'checked-in', 'in-consult');
+    end if;
+
+    -- The bill, in this transaction or not at all. One invoice per appointment: saving the same visit
+    -- twice must not bill the patient twice.
+    if v_want_invoice then
+      select * into v_invoice from public.invoices i
+       where i.clinic_id = v_clinic
+         and ((v_row.appointment_id is not null and i.appointment_id = v_row.appointment_id)
+              or (v_row.appointment_id is null and i.patient_id = v_row.patient_id
+                  and i.issued_on = v_row.visited_on and i.doctor_id is not distinct from v_row.doctor_id))
+       order by i.created_at limit 1;
+
+      if v_invoice.id is null then
+        v_kind := coalesce(v_appt.kind, 'New consultation');
+        v_fee := case when v_kind = 'Follow-up'
+                      then coalesce(v_staff.follow_up_fee_paise, v_clinic_row.follow_up_fee_paise)
+                      else coalesce(v_staff.fee_paise, v_clinic_row.consultation_fee_paise)
+                 end;
+
+        v_scope := 'invoice:' || v_fy;
+        insert into public.clinic_counters (clinic_id, kind, scope, next_value)
+        select v_clinic, 'invoice', v_scope,
+               coalesce((select max(nullif(regexp_replace(i.number, '^.*/', ''), '')::bigint)
+                           from public.invoices i
+                          where i.clinic_id = v_clinic and i.number like '%/' || v_fy || '/%'), 0) + 1
+        on conflict (clinic_id, kind, scope) do nothing;
+        update public.clinic_counters c
+           set next_value = c.next_value + 1
+         where c.clinic_id = v_clinic and c.kind = 'invoice' and c.scope = v_scope
+        returning c.next_value - 1 into v_n;
+
+        insert into public.invoices
+          (clinic_id, number, patient_id, doctor_id, appointment_id, issued_on, lines,
+           subtotal_paise, discount_paise, tax_paise, total_paise, paid_paise, method, status, branch_id)
+        values (
+          v_clinic,
+          coalesce(nullif(btrim(v_clinic_row.invoice_prefix), ''), 'INV') || '/' || v_fy || '/' || lpad(v_n::text, 4, '0'),
+          v_row.patient_id, v_row.doctor_id, v_row.appointment_id, v_row.visited_on,
+          jsonb_build_array(jsonb_build_object(
+            'service_id', 'svc-consult', 'name', v_kind, 'category', 'Consultation',
+            'qty', 1, 'rate_paise', v_fee, 'discount', 0, 'tax_rate', 0, 'total', v_fee)),
+          v_fee, 0, 0, v_fee, 0, 'cash', 'unpaid', v_row.branch_id)
+        returning * into v_invoice;
+      end if;
+    end if;
+
+    v_out := jsonb_build_object(
+      'consultation', to_jsonb(v_row),
+      'invoice', case when v_invoice.id is null then null else to_jsonb(v_invoice) end);
+    -- The committed rows, whole: a replayed request id has to answer with the visit the clinic can
+    -- already see, including the prescription number, not with a pair of ids the screen cannot print.
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'save_consultation', v_out)
+    on conflict (clinic_id, request_id) do nothing;
+
+    return v_out;
+  end $fn$;
+  $sql32a$;
+
+  revoke all on function public.save_consultation(uuid, jsonb) from public, anon;
+  grant execute on function public.save_consultation(uuid, jsonb) to authenticated;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (32, 'server-confirmed-visits', '1.50.0',
+          'save_consultation() commits the chart entry, the prescription number, the appointment status and (when the desk asked for it) the draft invoice in one transaction: rx_number and the invoice number come from clinic_counters under a row lock, edits bump rx_version and are audited by consultations_audit, and unknown payload fields are refused rather than dropped')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 32, applied_at = now(),
+    notes = 'server-confirmed writes (4/7) - a consultation commits its chart entry, prescription number, appointment status and draft invoice together, and a payload field this function does not know is refused, not dropped'
+   where schema_version < 32;
+end $migration32$;
 
 
 commit;

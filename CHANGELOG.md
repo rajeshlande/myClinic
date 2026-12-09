@@ -3,6 +3,47 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.50.0] — 2026-12-10 · schema 32
+
+**The visit now commits once, or not at all.** `ConsultationForm` saved a visit as three separate queued
+writes — the chart entry, then the appointment's status, then the invoice — so any one of them could fail
+alone: a visit in the chart with no bill, or a bill for a visit nobody wrote down. It also minted the
+prescription number with `nextRxNumber(store.consultations)`, a count of the rows *this browser* could
+see, so two doctors finishing their mornings at the same moment minted the same `RX/…` number and the
+unique index turned that into a failed save.
+
+`save_consultation(p_request_id, p_consultation)` does it in one transaction: it authorises the doctor,
+allocates `rx_number` and the invoice number from `clinic_counters` **under a row lock**, writes the chart
+entry, closes the appointment, records a follow-up only when the doctor gave a date, and — when the desk
+ticked "bill this visit" — raises the draft invoice. The screen shows the rows the server committed, or
+the reason it did not.
+
+Three details worth knowing:
+
+- **Edits are allowed and audited.** Re-saving the same appointment edits the visit rather than adding a
+  second one: the prescription number is kept (it is on a printed slip), `rx_version` increments, and
+  `consultations_audit` (schema 21) records who changed what. A visit is clinical work in progress, not an
+  immutable receipt.
+- **An unknown field is refused, not dropped.** The payload is checked against an exact key list. A build
+  that sends a field this function does not know gets a loud refusal instead of a saved visit with a
+  doctor's note silently missing.
+- **The recall tick goes through the same call.** "Mark done" on the follow-up list, the visit list and
+  the patient chart used to be a direct `consultations` update, which the live stop refuses — a doctor
+  could save a visit and then be told its follow-up could not be closed. It is now the same RPC with the
+  visit id and one field: confirmed, audited, and it does **not** bump `rx_version`, because ticking a
+  recall off does not change what the printed slip says.
+- **`investigations` is written as its own column.** Schema 16 added it; the client has been sending it
+  since; this path stores it as a `text[]` on the visit so the slip prints it under its own heading.
+
+The banner moves with it — "Standalone invoices, payments against an existing bill, and day closes are
+disabled", with visits added to what the server saves. It still ends "Do not use this build for patient
+care or billing": a visit can be saved, but the day still cannot be closed and a payment still cannot be
+recorded.
+
+**Paste `supabase/schema.sql` once.** Schema 32 is additive (a fourth `clinic_counters` kind and one
+function), so re-running the whole file is the whole upgrade. No hand-run SQL this time. That is 4 of 7
+write paths live; invoices/payments, day closes, and staff/settings remain.
+
 ## [1.49.2] — 2026-12-09 · schema 31
 
 **The banner was a release behind.** 1.49.0 gave bookings a server path and repointed `AppointmentForm`

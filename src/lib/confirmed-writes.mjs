@@ -1,5 +1,5 @@
 /**
- * The three writes the database confirms — patients (29), tokens (30), bookings (31).
+ * The four writes the database confirms — patients (29), tokens (30), bookings (31), visits (32).
  *
  * These lived in the provider until 1.49.0, and the line-budget ratchet in the test suite stopped it:
  * `store.jsx` must stay under 1300 lines, because a provider that absorbs every feature is how a
@@ -16,6 +16,9 @@
 import { describePatientWriteError, patientPayload } from './patient-write.mjs';
 import { describeTokenWriteError, readTokenResponse, tokenPayload } from './token-write.mjs';
 import { appointmentPayload, describeAppointmentWriteError, readAppointmentResponse } from './appointment-write.mjs';
+import {
+  consultationPayload, describeConsultationWriteError, followUpPayload, readConsultationResponse,
+} from './consultation-write.mjs';
 import { today } from './logic.mjs';
 
 /**
@@ -160,5 +163,86 @@ export function createConfirmedWrites({
     return { rescheduled, row };
   }
 
-  return { savePatient, issueToken, bookAppointment };
+  /**
+   * Save one visit — chart entry, prescription number, appointment status and, when the desk asked for
+   * it, the draft invoice (schema 32).
+   *
+   * One call, one transaction. The three-round-trip version this replaces could leave a visit with no
+   * bill or a bill with no visit, and it minted the prescription number from a count of the rows this
+   * browser could see. The server allocates both numbers under a row lock and answers with the row it
+   * committed, so what the chart shows is what the database holds.
+   */
+  async function saveConsultation(draft, { patientId, doctorId, appointmentId, createInvoice = false } = {}) {
+    if (mode !== 'live') {
+      const row = await create('consultations', draft);
+      if (appointmentId) await update('appointments', appointmentId, { status: 'completed' });
+      return { row, invoice: null, localInvoice: createInvoice };
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so a consultation cannot be saved.');
+    if (!clinicId()) throw new Error('Open a clinic before saving a consultation.');
+    if (!isOnline()) {
+      throw new Error('Consultations are confirmed by the server, so nothing was saved while you are offline. Nothing was queued.');
+    }
+    if (readOnly()) {
+      throw new Error('Nothing was saved: this clinic’s licence is read-only. Renew the subscription first.');
+    }
+
+    const { data, error } = await supabase.rpc('save_consultation', {
+      p_request_id: newClientId(),
+      p_consultation: consultationPayload(draft, {
+        clinicId: clinicId(), patientId, doctorId, appointmentId, createInvoice,
+      }),
+    });
+    if (error) throw new Error(describeConsultationWriteError(error));
+
+    const { row, invoice } = readConsultationResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      consultations: [row, ...(prev.consultations ?? []).filter((c) => c.id !== row.id)],
+      // The visit closes its appointment; mirror that here so the day view agrees with the chart.
+      appointments: (prev.appointments ?? []).map((a) => (a.id === row.appointment_id && ['booked', 'checked-in', 'in-consult'].includes(a.status)
+        ? { ...a, status: 'completed' } : a)),
+      invoices: invoice
+        ? [invoice, ...(prev.invoices ?? []).filter((i) => i.id !== invoice.id)]
+        : prev.invoices,
+    }));
+    return { row, invoice };
+  }
+
+  /**
+   * Tick a follow-up off (or back on) — the same RPC, one field (schema 32).
+   *
+   * This was the loose end of the visit: notes saved by the server, and the recall they created still
+   * refused by the write stop. It is the same transaction-safe call, so the tick is confirmed, audited
+   * (the audit trigger records who ticked it) and cannot quietly disagree with the chart.
+   */
+  async function setFollowUpDone(id, done = true) {
+    if (mode !== 'live') {
+      await update('consultations', id, { follow_up_done: done });
+      return { ...(getState().consultations ?? []).find((c) => c.id === id), follow_up_done: done };
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so a follow-up cannot be closed.');
+    if (!clinicId()) throw new Error('Open a clinic before closing a follow-up.');
+    if (!isOnline()) {
+      throw new Error('Follow-ups are confirmed by the server, so none was closed while you are offline. Nothing was queued.');
+    }
+    if (readOnly()) {
+      throw new Error('Nothing was changed: this clinic’s licence is read-only. Renew the subscription first.');
+    }
+
+    const { data, error } = await supabase.rpc('save_consultation', {
+      p_request_id: newClientId(),
+      p_consultation: followUpPayload({ clinicId: clinicId(), id, done }),
+    });
+    if (error) throw new Error(describeConsultationWriteError(error));
+
+    const { row } = readConsultationResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      consultations: [row, ...(prev.consultations ?? []).filter((c) => c.id !== row.id)],
+    }));
+    return row;
+  }
+
+  return { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone };
 }

@@ -163,7 +163,7 @@ export default function FollowUps() {
 
   async function markDone(consultation) {
     try {
-      await store.update('consultations', consultation.id, { follow_up_done: true });
+      await store.setFollowUpDone(consultation.id);
       toast.success('Follow-up closed.');
     } catch (e) { toast.error(e.message ?? 'Could not update.'); }
   }

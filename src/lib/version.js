@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.49.2';
-export const SCHEMA_VERSION = 31;
+export const APP_VERSION = '1.50.0';
+export const SCHEMA_VERSION = 32;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.50.0', date: '2026-12-10', schema: 32,
+    highlights: [
+      'Visits work in live mode: the chart entry, the prescription number, the appointment status and — when the desk bills it — the draft invoice are committed in one transaction, or none of them.',
+      'The prescription number and the invoice number now come from a locked counter, so two doctors finishing at the same time cannot mint the same number.',
+      'Editing a visit keeps the prescription number printed on the slip and bumps its version, and every version is audited. Closing a follow-up goes through the same call.',
+      'A field this build sends that the database does not know about is refused loudly instead of being dropped from the chart.',
+    ],
+  },
   {
     version: '1.49.2', date: '2026-12-09', schema: 31,
     highlights: [
