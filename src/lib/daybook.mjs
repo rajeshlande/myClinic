@@ -342,6 +342,42 @@ export function closeSnapshot({ totals, variance, note = '', closedBy = null }) 
 export function savedCloseView(row) {
   const t = row?.totals;
   const nonnegative = (n) => Number.isSafeInteger(n) && n >= 0;
+  // A close the database computed (schema 34) is a different sheet from the one this browser used to build
+  // (v2). It has no `dues`, because the ledger knows what was billed and taken on the day but a live
+  // balance is a later question; it has `reversed` and `collectedAfterClose` instead. Refusing it would
+  // tell an operator their own closed day is corrupt, which is how a screen loses trust it cannot win back.
+  if (row && t && t.snapshotVersion === 3) {
+    const ledgerFields = ['billed', 'collected', 'cash', 'reversed', 'collectedAfterClose', 'invoices',
+      'visits', 'appointments', 'noShows', 'newPatients'];
+    if (t.source !== 'ledger' || t.iso !== row.closed_on || !ledgerFields.every((key) => nonnegative(t[key]))
+        || !Array.isArray(t.byMethod) || !nonnegative(row.expected_cash_paise)
+        || row.expected_cash_paise !== t.cash) return null;
+    const methods = [];
+    const seen = new Set();
+    for (const method of t.byMethod) {
+      if (!method || typeof method.method !== 'string'
+          || !nonnegative(method.count) || !Number.isSafeInteger(method.amount) || seen.has(method.method)) return null;
+      seen.add(method.method);
+      methods.push({ ...method, label: PAYMENT_METHODS.find((m) => m.id === method.method)?.label ?? method.method });
+    }
+    if (methods.reduce((sum, r) => sum + r.amount, 0) !== t.collected) return null;
+    if (methods.filter((r) => r.method === 'cash').reduce((sum, r) => sum + r.amount, 0) !== t.cash) return null;
+    const ledgerRows = PAYMENT_METHODS.map((method) => methods.find((r) => r.method === method.id)
+      ?? { method: method.id, label: method.label, count: 0, amount: 0 });
+    ledgerRows.push(...methods.filter((r) => !PAYMENT_METHODS.some((m) => m.id === r.method)));
+    const ledgerCount = ledgerRows.reduce((sum, r) => sum + r.count, 0);
+    const ledgerMoney = { rows: ledgerRows, used: ledgerRows.filter((r) => r.count > 0), count: ledgerCount,
+      total: t.collected, cash: t.cash, average: ledgerCount ? Math.round(t.collected / ledgerCount) : 0, complete: true };
+    return {
+      totals: { ...t, byMethod: ledgerMoney, dues: null, duesCount: null },
+      money: ledgerMoney,
+      variance: closeVariance({ expectedPaise: row.expected_cash_paise, countedPaise: row.counted_cash_paise }),
+      note: typeof row.note === 'string' ? row.note : '',
+      verifiedFormat: true,
+      ledger: true,
+    };
+  }
+
   const fields = ['billed', 'collected', 'collectedOnIssued', 'balanceToday', 'openToday',
     'invoices', 'cash', 'dues', 'duesCount', 'visits', 'newPatients', 'appointments', 'seen', 'noShows'];
   if (!row || !t || t.iso !== row.closed_on || !fields.every((key) => nonnegative(t[key]))

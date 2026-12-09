@@ -143,8 +143,9 @@ test('the stop still holds on the queue-backed path for patients', () => {
   // in the banner is what neither covers: a bill typed by hand, and the day close.
   // "day closes" left in 1.52.0 when `close_day()` took over the day sheet (schema 34). What stays is the
   // one billing shape no slice has covered: a bill typed by hand.
-  assert.match(layout, /A bill written by hand — a new invoice, or editing or voiding an existing one — is disabled/);
-  assert.match(layout, /Patient records, tokens, bookings, visits, the bill a visit raises, payments and the day close, clinic settings and your account <strong>are<\/strong> saved by the server/);
+  assert.match(layout, /A bill written by hand — a new invoice, or editing an existing one — is disabled/);
+  assert.match(layout, /Patient records, tokens, bookings, visits, the bill a visit raises, payments, the day close and voiding a bill, clinic settings and your account <strong>are<\/strong> saved by the server/);
+  assert.doesNotMatch(layout, /or voiding an existing one/);
   assert.doesNotMatch(layout, /and day closes are disabled/);
   assert.match(layout, /Do not use this build for patient care or billing/);
   // ...and it must not claim a safety property for the four that are still closed.

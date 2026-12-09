@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.52.0';
-export const SCHEMA_VERSION = 34;
+export const APP_VERSION = '1.53.0';
+export const SCHEMA_VERSION = 35;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.53.0', date: '2026-12-10', schema: 35,
+    highlights: [
+      'A bill can be voided — by the owner only, with a reason, and only after every payment against it has been reversed one by one.',
+      'Nothing is deleted: the bill keeps its number, its lines and its ledger rows, and gains the reason, the person and the time.',
+      'A void that lands after its day was closed is marked as voided after that close — the signed sheet is untouched.',
+      'A live closed day now reads its own snapshot: the day sheet understands the ledger totals the database wrote in 1.52.0.',
+    ],
+  },
   {
     version: '1.52.0', date: '2026-12-10', schema: 34,
     highlights: [

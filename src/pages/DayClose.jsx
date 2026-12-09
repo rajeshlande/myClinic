@@ -83,6 +83,12 @@ export default function DayClose() {
   const variance = saved?.variance ?? closeVariance({ expectedPaise: currentTotals.cash, countedPaise });
   const sheetNote = closed ? saved?.note ?? '' : note;
   const historicalOpen = iso < t && !closed;
+  // Bills from this day that were voided after its drawer was signed. This is a read of the stamps the
+  // database put on the rows (`post_close`, `voided_at`), not a second attempt at the sheet's figures.
+  const branchOf = (row) => row.branch_id ?? null;
+  const lateVoids = (store.invoices ?? []).filter((row) => row.post_close && row.voided_at
+    && String(row.voided_at).slice(0, 10) === iso
+    && (!store.activeBranchId || !branchOf(row) || branchOf(row) === store.activeBranchId));
   const canShare = store.mode !== 'live' && !historicalOpen && (closed ? Boolean(saved?.verifiedFormat) : money.complete);
 
   async function closeDay() {
@@ -180,6 +186,8 @@ export default function DayClose() {
       `Cash expected,${(variance.expected / 100).toFixed(2)}`,
       `Cash counted,${variance.counted === null ? '' : (variance.counted / 100).toFixed(2)}`,
       `Variance,${variance.variance === null ? '' : (variance.variance / 100).toFixed(2)}`,
+      `Taken after close,${(Number(totals.collectedAfterClose || 0) / 100).toFixed(2)}`,
+      `Bills voided after close,${lateVoids.length}`,
       `Note,${toCSV([{ note: sheetNote }], [{ label: 'Note', key: 'note' }]).split('\n').slice(1).join('\n')}`,
     ].join('\n');
     downloadFile(`myclinic-day-close-${iso}.csv`, `${csv}\n${footer}`);
@@ -283,12 +291,29 @@ export default function DayClose() {
       {closed && iso < t ? <Card className="pad"><p className="small">Historical reopen is disabled until as-of accounting is supported.</p></Card> : null}
       {historicalOpen ? <Card className="pad"><p role="alert">Historical figures are reconstructed from current records, not an as-of-day ledger. Later payments, changes or voids can affect them. Closing, copying and export are disabled for this open historical day.</p></Card> : null}
       {closed && !saved.verifiedFormat ? <Card className="pad"><p role="alert">Legacy snapshot: its original payment-history completeness cannot be verified. Review the original records; copy and export are disabled.</p></Card> : null}
-      {(!money.complete || store.mode === 'live') ? <Card className="pad"><p role="alert" className="small">{store.mode === 'live' ? 'Live day close is temporarily disabled until server-confirmed accounting is available. ' : ''}{!money.complete ? 'Payment history is incomplete or a void invoice had payments. Figures below include tracked payments only and cannot be used for reconciliation.' : ''}</p></Card> : null}
+      {/* The live-refusal sentence that used to sit here went in 1.52.0, when close_day() took over. What is
+          left is the one real caveat: a workspace whose payment history is incomplete cannot be reconciled. */}
+      {!money.complete ? <Card className="pad"><p role="alert" className="small">Payment history is incomplete. Figures below include tracked payments only and cannot be used for reconciliation.</p></Card> : null}
+      {closed && (Number(totals.collectedAfterClose || 0) > 0 || lateVoids.length > 0) ? (
+        <Card className="pad">
+          <p className="small" style={{ margin: 0 }}>
+            <strong>Since this drawer was signed.</strong>{' '}
+            {Number(totals.collectedAfterClose || 0) > 0
+              ? `${amount(totals.collectedAfterClose)} was taken after the close — it is counted on its own line, not folded into the figures above. `
+              : ''}
+            {lateVoids.length > 0
+              ? `${lateVoids.length} bill${lateVoids.length === 1 ? '' : 's'} from this day ${lateVoids.length === 1 ? 'was' : 'were'} voided after the close — the signed sheet is unchanged; the void is recorded against the bill.`
+              : ''}
+          </p>
+        </Card>
+      ) : null}
       <div className="grid kpis kpi-compactable">
         <Kpi label={money.complete ? 'Collected' : 'Tracked payments'} value={amount(totals.collected)} icon={IndianRupee} meta={`${money.count} payments · ${money.average ? `${amount(money.average)} average` : 'none yet'}`} accent />
         <Kpi label={money.complete ? 'Cash in drawer' : 'Tracked cash'} value={amount(totals.cash)} icon={Banknote} meta={variance.state === 'uncounted' ? 'not counted yet' : variance.label} />
         <Kpi label="Billed" value={amount(totals.billed)} icon={Receipt} meta={`${totals.invoices} invoices`} />
-        <Kpi label={closed ? "Dues at close" : "Current dues (not as-of day)"} value={amount(totals.dues)} icon={Wallet} meta={`${totals.duesCount} open bills · ${amount(totals.balanceToday)} on bills issued ${relativeDay(iso) === 'Today' ? 'today' : 'on selected day'}`} />
+        {saved?.ledger ? null : (
+          <Kpi label={closed ? "Dues at close" : "Current dues (not as-of day)"} value={amount(totals.dues)} icon={Wallet} meta={`${totals.duesCount} open bills · ${amount(totals.balanceToday)} on bills issued ${relativeDay(iso) === 'Today' ? 'today' : 'on selected day'}`} />
+        )}
       </div>
 
       <div className="split">

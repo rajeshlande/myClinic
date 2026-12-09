@@ -3,6 +3,42 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.53.0] — 2026-12-10 · schema 35
+
+**A bill can be voided — and only in the right order.** Until now an invoice created by mistake had no way
+out: the visit transaction could raise one (1.50.0) and payments could be taken against it (1.51.0), but
+nothing could say *"this bill should not have existed"*. `void_invoice()` is that way, and it is the
+narrowest write in the set.
+
+The owner's three decisions, as built:
+
+- **Only the owner voids.** Reversing a payment is already an owner act; voiding a bill removes a whole
+  document from `billed`, so it is the same act with a wider blast radius. The front desk is refused with
+  *"ask the owner"* — and told nothing was changed.
+- **Money comes out first, one row at a time.** A void is refused while any payment still stands, and says
+  how many and how much. The owner reverses each payment with its own reason, then voids. Two decisions in
+  the ledger, not one sentence.
+- **A closed day is history.** A bill from an already-closed drawer can still be voided, but the void is
+  stamped `post_close` with the id of the close it landed after. The signed sheet does not change; the day
+  screen shows *"voided after close"* as its own line, the way late money is shown.
+
+Nothing is deleted. The bill keeps its number — never reissued to another patient — its lines, and every
+payment and reversal row; it gains `void_reason`, `voided_at` and `voided_by`. The void is in the audit
+trail with the status it moved from and to. `invoices` is now completely closed to browsers: insert,
+update and delete are revoked from every seat, so the visit transaction, the ledger and the void are the
+only ways a bill changes.
+
+**Also fixed: a live closed day reads its own snapshot.** 1.52.0 made `close_day()` write ledger totals
+(`snapshotVersion: 3, source: "ledger"`), but the day screen's reader still only understood the browser's
+v2 sheet — so a day closed on the live site would have shown *"snapshot is incomplete or inconsistent"*.
+`savedCloseView()` now validates the ledger shape too (a split that does not add up, or a source that is
+not `ledger`, is still refused), and the sheet shows *taken after close* and *voided after close* as their
+own lines.
+
+**Paste `supabase/schema.sql` once.** Schema 35 adds five nullable columns to `invoices` and the
+`void_invoice()` function, and revokes the remaining invoice grants. Still **6 of 7** — a void is one of
+the two billing shapes, not a row in the rollout; row 7 is staff/settings, which still refuses.
+
 ## [1.52.0] — 2026-12-10 · schema 34
 
 **The day close was the screen's opinion.** `DayClose` computed billed, collected, cash, the method split,

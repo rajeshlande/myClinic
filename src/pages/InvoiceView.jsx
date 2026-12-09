@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
-  ArrowLeft, CheckCircle2, Download, HandCoins, MessageSquare, Printer, ShieldCheck, Wallet, Pencil,
+  ArrowLeft, Ban, CheckCircle2, Download, HandCoins, MessageSquare, Printer, ShieldCheck, Wallet, Pencil,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
@@ -20,6 +20,7 @@ import MessageSheet from '../components/MessageSheet.jsx';
 import UpiQr from '../components/UpiQr.jsx';
 import CollectPayment from '../components/CollectPayment.jsx';
 import { paymentCoverage } from '../lib/billing-safety.mjs';
+import { canOfferVoid } from '../lib/invoice-void.mjs';
 
 /** A labelled block used across the document: uppercase eyebrow over a value. */
 function DocField({ label, children, align = 'left' }) {
@@ -47,6 +48,9 @@ export default function InvoiceView() {
   const [reverseOpen, setReverseOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [reversing, setReversing] = useState(false);
+  const [voidOpen, setVoidOpen] = useState(false);
+  const [voidReason, setVoidReason] = useState('');
+  const [voiding, setVoiding] = useState(false);
   const invoice = store.invoices.find((i) => i.id === id);
 
   if (!invoice) {
@@ -68,6 +72,7 @@ export default function InvoiceView() {
   const showQr = store.mode !== 'demo' && !needsVerification && !isVoid && !settled && clinic.upi_qr_on_invoices !== false && upiConfigured;
   const upiLink = showQr ? invoiceUpiLink(invoice, clinic, balance) : null;
   const methodLabel = PAYMENT_METHODS.find((m) => m.id === invoice.method)?.label ?? invoice.method;
+  const voidable = canOfferVoid(invoice);
 
   const printSheet = () => {
     toast.info('In print preview, select Save as PDF and check every page. Turn off browser headers and footers.');
@@ -328,6 +333,53 @@ export default function InvoiceView() {
         </p>
       </Modal>
 
+      {/* The owner's last correction: the bill should not have existed. It is not a delete and not an
+          edit — the bill keeps its number and its ledger rows, and gains a reason, a person and a time.
+          The database refuses it while any payment still stands, so the money comes out first. */}
+      <Modal
+        open={voidOpen}
+        onClose={() => { setVoidOpen(false); setVoidReason(''); }}
+        title="Void this bill"
+        sub={`${invoice.number} · ${formatMoney(invoice.total_paise)} · ${patient?.full_name ?? 'Patient'}`}
+        footer={<>
+          <Button variant="ghost" type="button" onClick={() => { setVoidOpen(false); setVoidReason(''); }}>Cancel</Button>
+          <Button
+            variant="primary"
+            loading={voiding}
+            disabled={!voidReason.trim() || !voidable.ok}
+            onClick={async () => {
+              setVoiding(true);
+              try {
+                const { invoice: after, afterClose } = await store.voidInvoice(invoice.id, { reason: voidReason });
+                toast.success(afterClose
+                  ? `${invoice.number} is void. It belonged to a day already closed, so it is marked as voided after that close — the signed sheet is unchanged.`
+                  : `${invoice.number} is void. Nothing was deleted: the bill keeps its number and its rows.`);
+                setVoidOpen(false);
+                setVoidReason('');
+              } catch (e) {
+                toast.error(e.message ?? 'Could not void the bill.');
+              } finally { setVoiding(false); }
+            }}
+          >
+            Void the bill
+          </Button>
+        </>}
+      >
+        <Field label="Why should this bill not exist? *">
+          <Input value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="Raised twice, wrong patient, raised on a cancelled visit…" maxLength={500} />
+        </Field>
+        {voidable.ok ? (
+          <p className="tiny muted">
+            Nothing is deleted. The bill keeps its number — it is never given to another patient — along with
+            every payment row and this reason. It stops counting as billed from now on.
+          </p>
+        ) : (
+          <p className="tiny" style={{ color: 'var(--danger, #b42318)' }}>
+            {voidable.why} The owner reverses each payment with its own reason first, then the bill can be voided.
+          </p>
+        )}
+      </Modal>
+
       {/* ------------------------------------------------------- on-screen actions */}
       <div className="doc-actions no-print">
         <Card className="pad" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -340,6 +392,9 @@ export default function InvoiceView() {
           ) : null}
           {store.mode === 'live' && store.role === 'owner' && !isVoid && Number(invoice.paid_paise || 0) > 0 ? (
             <Button size="sm" variant="ghost" onClick={() => setReverseOpen(true)}>Reverse payment</Button>
+          ) : null}
+          {store.role === 'owner' && !isVoid ? (
+            <Button size="sm" variant="ghost" icon={Ban} onClick={() => setVoidOpen(true)}>Void bill</Button>
           ) : null}
           <Button size="sm" variant="subtle" icon={ShieldCheck} onClick={() => navigate(`/app/patients/${invoice.patient_id}`)}>Patient chart</Button>
         </Card>

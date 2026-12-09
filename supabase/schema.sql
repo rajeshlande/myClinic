@@ -85,6 +85,7 @@
 --    32  server-confirmed visits        v1.50.0
 --    33  server-confirmed payments      v1.51.0
 --    34  server-confirmed day close     v1.52.0
+--    35  server-confirmed void          v1.53.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -8611,6 +8612,191 @@ begin
     notes = 'server-confirmed writes (6/7) - a day close is computed by the database from the payment ledger, per branch, under a lock, and money taken after a close is marked as late instead of changing the figure'
    where schema_version < 34;
 end $migration34$;
+
+-- §35 · SERVER-CONFIRMED VOID (schema 35)
+--
+-- The other half of the billing gap the banner has been naming since 1.47.2: a bill can be raised by a
+-- visit (schema 32) and paid against (schema 33), but there has never been a way to say *"this bill should
+-- not have existed"*. `void_invoice()` is that way, and it is deliberately the narrowest write in the set.
+--
+-- The clinic owner made three decisions before this was written:
+--
+--   1. **Only the owner voids.** Reversing a payment already is an owner act because it takes money back
+--      out of the day's takings; voiding a bill is the same act with a wider blast radius — it removes a
+--      whole document from `billed`. The front desk asks. No seat other than owner passes.
+--   2. **Money must be gone before the bill is.** A void is refused while any payment still stands, and
+--      says how many. The owner reverses each payment first, one by one, each with its own reason — so the
+--      ledger shows two decisions and the money trail shows who took what back and why. A single
+--      "void and refund" would compress both into one sentence, and a sentence is not an audit trail.
+--   3. **A closed day is history.** A bill from a drawer that has already been closed can still be voided
+--      — the owner is not told to wait — but the void is stamped `post_close` with the id of the close it
+--      landed after. The signed sheet does not change; the day screen shows *"voided after close"* as its
+--      own line, the same way late money is shown as its own line.
+--
+-- What a void does *not* do: it does not renumber anything, it does not delete a row, and it does not
+-- touch the payments. `invoices.number` stays unique for the clinic, so a voided bill's number is never
+-- handed to another patient. The row keeps `void_reason`, `voided_at` and `voided_by` for as long as the
+-- clinic exists.
+--
+-- `close_day()` already excludes void bills from `billed` and its invoice count (schema 34), so a void
+-- that lands before the close simply is not billed; a void that lands after it is a marked line, not a
+-- changed figure.
+
+do $migration35$
+begin
+  if public.app_schema_version() >= 35 then
+    return;
+  end if;
+
+  execute $sql35a$
+  -- The stamp: who voided it, why, when, and which closed drawer it landed after.
+  alter table public.invoices add column if not exists voided_at timestamptz;
+  alter table public.invoices add column if not exists voided_by uuid references public.staff(id) on delete set null;
+  alter table public.invoices add column if not exists void_reason text not null default '';
+  alter table public.invoices add column if not exists post_close boolean not null default false;
+  alter table public.invoices add column if not exists closed_day_id uuid references public.day_closes(id) on delete set null;
+  $sql35a$;
+
+  execute $sql35b$
+  create or replace function public.void_invoice(p_request_id uuid, p_void jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_invoice_id uuid;
+    v_reason text;
+    v_invoice public.invoices;
+    v_branch uuid;
+    v_close uuid;
+    v_staff uuid;
+    v_prior jsonb;
+    v_unknown text;
+    v_standing int;
+    v_standing_paise bigint;
+    v_voided public.invoices;
+    v_keys text[] := array['clinic_id', 'invoice_id', 'reason'];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_void is null or jsonb_typeof(p_void) <> 'object' then
+      raise exception 'a void payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_void->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+
+    -- Owner only. Not the front desk, not the doctor, not a manager-shaped account that happens to hold a
+    -- billing screen open.
+    if not public.has_role(v_clinic, array['owner']) then
+      raise exception 'only the clinic owner can void an invoice' using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before voiding an invoice'
+        using errcode = '42501';
+    end if;
+
+    select string_agg(k, ', ' order by k) into v_unknown
+      from jsonb_object_keys(p_void) k
+     where not (k = any (v_keys));
+    if v_unknown is not null then
+      raise exception 'unknown void field(s): % - refusing rather than dropping them',
+        v_unknown using errcode = '22023';
+    end if;
+
+    v_invoice_id := nullif(btrim(coalesce(p_void->>'invoice_id', '')), '')::uuid;
+    v_reason := btrim(coalesce(p_void->>'reason', ''));
+    if v_invoice_id is null then
+      raise exception 'the invoice is required' using errcode = '22023';
+    end if;
+    if v_reason = '' then
+      raise exception 'a void needs a reason' using errcode = '22023';
+    end if;
+    if char_length(v_reason) > 500 then
+      raise exception 'the reason is longer than 500 characters' using errcode = '22023';
+    end if;
+
+    -- The invoice row is the lock: two owners pressing Void at once queue here, and the second one sees a
+    -- bill that is already void.
+    select * into v_invoice from public.invoices i
+     where i.id = v_invoice_id and i.clinic_id = v_clinic
+     for update;
+    if v_invoice.id is null then
+      raise exception 'that invoice is not in this clinic' using errcode = 'P0002';
+    end if;
+    if v_invoice.status = 'void' then
+      raise exception 'this bill is already void' using errcode = '22023';
+    end if;
+
+    -- Money first. A standing payment is any payment row without a reversal naming it.
+    select count(*)::int, coalesce(sum(p.amount_paise), 0)
+      into v_standing, v_standing_paise
+      from public.invoice_payments p
+     where p.invoice_id = v_invoice.id and p.kind = 'payment'
+       and not exists (select 1 from public.invoice_payments r
+                        where r.reverses_id = p.id and r.kind = 'reversal');
+    if v_standing > 0 then
+      raise exception 'this bill still has % standing payment(s) totalling % paise - reverse each one, then void it',
+        v_standing, v_standing_paise using errcode = '22023';
+    end if;
+
+    v_branch := coalesce(v_invoice.branch_id,
+      (select b.id from public.branches b where b.clinic_id = v_clinic order by b.created_at, b.id limit 1));
+
+    -- Same rule as a late payment: the drawer that was already closed is named, not reopened.
+    select d.id into v_close from public.day_closes d
+     where d.clinic_id = v_clinic and d.branch_id = v_branch
+       and d.closed_on = current_date and d.status = 'closed'
+     order by d.closed_at desc limit 1;
+
+    select s.id into v_staff from public.staff s
+     where s.clinic_id = v_clinic and s.user_id = auth.uid() and s.active;
+
+    update public.invoices i
+       set status = 'void',
+           paid_paise = 0,
+           voided_at = now(),
+           voided_by = v_staff,
+           void_reason = left(v_reason, 500),
+           post_close = v_close is not null,
+           closed_day_id = v_close
+     where i.id = v_invoice.id
+    returning * into v_voided;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'void_invoice', jsonb_build_object('invoice', to_jsonb(v_voided)))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return jsonb_build_object('invoice', to_jsonb(v_voided));
+  end $fn$;
+  $sql35b$;
+
+  revoke all on function public.void_invoice(uuid, jsonb) from public, anon;
+  grant execute on function public.void_invoice(uuid, jsonb) to authenticated;
+
+  -- A bill is written by the functions that own it — the visit transaction, the payment ledger, the void.
+  -- No browser edits one, and nothing deletes one: a voided bill stays in the table, numbered, forever.
+  revoke insert, update, delete on public.invoices from anon, authenticated;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (35, 'server-confirmed-void', '1.53.0',
+          'void_invoice() is owner-only, refuses while any payment still stands (each must be reversed with its own reason first), keeps the bill row and its number forever, stamps void_reason/voided_at/voided_by, and marks a void that lands after its day was closed with post_close + closed_day_id instead of changing a signed sheet')
+  on conflict (version) do nothing;
+
+  -- Still 6 of 7: a void is not a row in the rollout, it is the second of the two billing shapes that were
+  -- never a payment. Row 7 is staff/settings, which still refuses.
+  update public.app_meta set schema_version = 35, applied_at = now(),
+    notes = 'server-confirmed writes (6/7) - a void is the owner''s act, refused until every payment against the bill has been reversed one by one, and marked as late when it lands after the drawer was closed - a hand-typed bill is the last billing gap'
+   where schema_version < 35;
+end $migration35$;
 
 
 commit;

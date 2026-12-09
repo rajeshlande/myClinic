@@ -1,6 +1,6 @@
 /**
- * The six writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
- * payments (33), the day close (34).
+ * The seven writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
+ * payments (33), the day close (34), the void (35).
  *
  * These lived in the provider until 1.49.0, and the line-budget ratchet in the test suite stopped it:
  * `store.jsx` must stay under 1300 lines, because a provider that absorbs every feature is how a
@@ -25,6 +25,7 @@ import {
   describePaymentWriteError, paymentPayload, readPaymentResponse, reversalPayload,
 } from './payment-write.mjs';
 import { dayClosePayload, describeDayCloseWriteError, readDayCloseResponse } from './dayclose-write.mjs';
+import { describeVoidError, readVoidResponse, voidPayload } from './invoice-void.mjs';
 import { today } from './logic.mjs';
 
 /**
@@ -400,8 +401,50 @@ export function createConfirmedWrites({
     return row;
   }
 
+  /**
+   * Void a bill (schema 35).
+   *
+   * Owner only, and refused while any payment still stands: the money has to come out first, one reversal
+   * at a time, each with its own reason. The bill is not deleted — it keeps its number and its ledger rows,
+   * and gains a reason, a person and a time. If the day it belongs to was already closed, the void is
+   * stamped after that close and the signed sheet is left alone.
+   */
+  async function voidInvoice(invoiceId, { reason } = {}) {
+    if (mode !== 'live') {
+      const invoice = (getState().invoices ?? []).find((i) => i.id === invoiceId);
+      if (!invoice) throw new Error('That invoice is no longer open. Reload the billing list.');
+      if (Number(invoice.paid_paise || 0) > 0) {
+        throw new Error('This bill still has money against it. Reverse the payment first, then void the bill.');
+      }
+      const patch = { status: 'void', paid_paise: 0, void_reason: String(reason ?? '').trim().slice(0, 500), voided_at: new Date().toISOString() };
+      await update('invoices', invoiceId, patch);
+      return { invoice: { ...invoice, ...patch }, rejection: null };
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so a bill cannot be voided.');
+    if (!clinicId()) throw new Error('Open a clinic before voiding a bill.');
+    if (!isOnline()) {
+      throw new Error('Voids are confirmed by the server, so nothing was voided while you are offline. Nothing was queued.');
+    }
+    if (readOnly()) {
+      throw new Error('No bill was voided: this clinic’s licence is read-only. Renew the subscription first.');
+    }
+
+    const { data, error } = await supabase.rpc('void_invoice', {
+      p_request_id: newClientId(),
+      p_void: voidPayload({ clinicId: clinicId(), invoiceId, reason }),
+    });
+    if (error) throw new Error(describeVoidError(error));
+
+    const { row, afterClose } = readVoidResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      invoices: [row, ...(prev.invoices ?? []).filter((i) => i.id !== row.id)],
+    }));
+    return { invoice: row, afterClose };
+  }
+
   return {
     savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone,
-    recordPayment, reversePayment, raiseVisitInvoice, closeDay,
+    recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice,
   };
 }

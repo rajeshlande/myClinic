@@ -302,11 +302,11 @@ check('a client cannot rewrite who created a record', afterForge.created_by === 
 check('nor claim somebody else made the change', afterForge.updated_by === seat.doctorA, String(afterForge.updated_by));
 
 await signIn(seat.deskA);
-await rows('update public.invoices set total_paise = 45000, status = \'paid\' where id = $1', [qaInvoice]);
-const moneyEntry = entryFor(await logRows(), 'invoices');
-check('a fee change keeps both numbers, because that is what a dispute turns on',
-  moneyEntry?.diff?.before?.total_paise === 50000 && moneyEntry?.diff?.after?.total_paise === 45000,
-  JSON.stringify(moneyEntry?.diff?.after?.total_paise ?? null));
+// Since schema 35 a bill is not the browser's to edit at all: the visit transaction, the payment ledger
+// and the void are the only ways an invoice changes, and all three are functions. The audit trail no
+// longer has to defend a hand-typed fee change because the hand cannot reach the table.
+const handEdit = await refuse('update public.invoices set total_paise = 45000, status = \'paid\' where id = $1', [qaInvoice]);
+check('a seat cannot edit a bill by hand any more', /permission denied/.test(handEdit), handEdit || 'EDITED');
 
 await signIn(seat.doctorA);
 const openOwn = await refuse('select public.log_chart_open($1)', [qaPatient]);
@@ -713,6 +713,74 @@ const otherDrawer = (await rows(closeSql, [newRequest(), { clinic_id: clinicA, b
 check('a second branch closes its own drawer, empty and separate',
   otherDrawer?.close?.branch_id === branchB && Number(otherDrawer.close.totals?.collected) === 0 && otherDrawer.close.id !== reclosed.close.id,
   `${otherDrawer?.close?.branch_id === branchB} ${otherDrawer?.close?.totals?.collected}`);
+
+// ---- schema 35 · the void: the owner's act, only after the money is out, marked when it lands late
+const voidSql = 'select public.void_invoice($1::uuid, $2::jsonb) as r';
+const closedTotals = (await operatorRows(
+  'select totals from public.day_closes where id = $1', [reclosed.close.id]))[0].totals;
+
+// A second bill, raised as the operator (a seat cannot insert a bill), with nothing paid against it.
+await db.exec('reset role');
+await db.exec(`insert into public.invoices (clinic_id, number, patient_id, issued_on, lines, subtotal_paise, total_paise, status)
+  values ('${clinicA}', 'QA-VOID-1', '${bill.patient_id}', current_date, '[]'::jsonb, 50000, 50000, 'unpaid')`);
+const voidBill = (await rows("select id, number from public.invoices where clinic_id = $1 and number = 'QA-VOID-1'", [clinicA]))[0];
+await signIn(seat.deskA);
+
+const deskVoid = await refuse(voidSql, [newRequest(), { clinic_id: clinicA, invoice_id: voidBill.id, reason: 'typed twice' }]);
+check('the front desk cannot void a bill', /only the clinic owner/.test(deskVoid), deskVoid || 'ALLOWED');
+
+await signIn(seat.ownerA);
+const silentVoid = await refuse(voidSql, [newRequest(), { clinic_id: clinicA, invoice_id: voidBill.id }]);
+check('a void with no reason is refused', /needs a reason/.test(silentVoid), silentVoid || 'ALLOWED');
+const strayVoid = await refuse(voidSql, [newRequest(), { clinic_id: clinicA, invoice_id: voidBill.id, reason: 'x', totals: 1 }]);
+check('a void refuses a field it does not know', /unknown void field/.test(strayVoid), strayVoid || 'ALLOWED');
+
+// Money first. The bill takes a payment, and the void is refused until that payment is reversed.
+await signIn(seat.deskA);
+await rows(paySql, [newRequest(), { clinic_id: clinicA, invoice_id: voidBill.id, amount_paise: 20000, method: 'cash' }]);
+await signIn(seat.ownerA);
+const moneyStillThere = await refuse(voidSql, [newRequest(), { clinic_id: clinicA, invoice_id: voidBill.id, reason: 'typed twice' }]);
+check('a bill with money against it cannot be voided', /1 standing payment\(s\) totalling 20000 paise/.test(moneyStillThere), moneyStillThere || 'ALLOWED');
+await rows(reverseSql, [newRequest(), { clinic_id: clinicA, invoice_id: voidBill.id, reason: 'bill was a duplicate' }]);
+const voided = (await rows(voidSql, [newRequest(), { clinic_id: clinicA, invoice_id: voidBill.id, reason: 'typed twice' }]))[0].r;
+check('once every payment is reversed the owner can void it', voided?.invoice?.status === 'void' && voided.invoice.paid_paise === 0,
+  `${voided?.invoice?.status} ${voided?.invoice?.paid_paise}`);
+check('and the reason, the person and the time are kept on the bill',
+  /typed twice/.test(voided?.invoice?.void_reason ?? '') && !!voided?.invoice?.voided_at && !!voided?.invoice?.voided_by);
+
+// The day it belonged to was already closed, so the void is stamped after that close — and the sheet is untouched.
+check('a void that lands after the close is marked against the closed day',
+  voided?.invoice?.post_close === true && voided.invoice.closed_day_id === reclosed.close.id,
+  `${voided?.invoice?.post_close} ${voided?.invoice?.closed_day_id}`);
+const closedTotalsAfter = (await operatorRows('select totals from public.day_closes where id = $1', [reclosed.close.id]))[0].totals;
+check('and the signed sheet did not change', JSON.stringify(closedTotalsAfter) === JSON.stringify(closedTotals));
+
+const voidEntry = entryFor(await logRows(), 'invoices');
+check('the void is in the audit trail with the status it moved from and to',
+  voidEntry?.diff?.before?.status === 'unpaid' && voidEntry?.diff?.after?.status === 'void',
+  `${voidEntry?.diff?.before?.status} -> ${voidEntry?.diff?.after?.status}`);
+
+const stillThere = (await rows('select number, status from public.invoices where id = $1', [voidBill.id]))[0];
+const ledgerKept = (await operatorRows('select count(*)::int as n from public.invoice_payments where invoice_id = $1', [voidBill.id]))[0].n;
+check('the bill keeps its number and the ledger keeps both rows', stillThere?.number === 'QA-VOID-1' && ledgerKept === 2, `${stillThere?.number} ${ledgerKept}`);
+
+const twice = await refuse(voidSql, [newRequest(), { clinic_id: clinicA, invoice_id: voidBill.id, reason: 'again' }]);
+check('a voided bill cannot be voided twice', /already void/.test(twice), twice || 'ALLOWED');
+
+// A replayed void is answered from the log, not applied again.
+const replayVoidId = newRequest();
+await db.exec('reset role');
+await db.exec(`insert into public.invoices (clinic_id, number, patient_id, issued_on, lines, subtotal_paise, total_paise, status)
+  values ('${clinicA}', 'QA-VOID-2', '${bill.patient_id}', current_date, '[]'::jsonb, 10000, 10000, 'unpaid')`);
+const voidBill2 = (await rows("select id from public.invoices where clinic_id = $1 and number = 'QA-VOID-2'", [clinicA]))[0];
+await signIn(seat.ownerA);
+const firstVoid = (await rows(voidSql, [replayVoidId, { clinic_id: clinicA, invoice_id: voidBill2.id, reason: 'raised by mistake' }]))[0].r;
+const replayVoid = (await rows(voidSql, [replayVoidId, { clinic_id: clinicA, invoice_id: voidBill2.id, reason: 'raised by mistake' }]))[0].r;
+check('a replayed void is answered, not applied twice', replayVoid.invoice.id === firstVoid.invoice.id && replayVoid.invoice.voided_at === firstVoid.invoice.voided_at);
+
+// And the bill is not the browser's to write: a seat cannot flip a status, paid amount or reason by hand.
+const handEdited = await refuse("update public.invoices set status = 'paid', paid_paise = total_paise where id = $1", [voidBill.id]);
+check('a seat cannot edit a bill directly', /permission denied/.test(handEdited), handEdited || 'EDITED');
 
 // Clinical notes are the doctor's: the front desk cannot write them.
 await signIn(seat.deskA);
