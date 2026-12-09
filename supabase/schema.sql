@@ -80,6 +80,7 @@
 --    27  a confirmed email claims a seat  v1.46.0
 --    28  the schema version is not public v1.46.0
 --    29  server-confirmed patients      v1.47.0
+--    30  server-confirmed tokens        v1.48.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -1666,15 +1667,15 @@ begin
   select coalesce(max(token_no), 0) + 1 into tok from public.appointments
     where doctor_id = p_doctor and scheduled_on = current_date;
 
-  select t into slot from generate_series(
-      staff_row.day_start,
-      staff_row.day_end - interval '15 min',
-      interval '15 min') t
-    where not exists (
-      select 1 from public.appointments a
-      where a.doctor_id = p_doctor and a.scheduled_on = current_date and a.scheduled_at = t::time
-    )
-    order by t limit 1;
+  select staff_row.day_start + (n * interval '15 min') into slot
+    from generate_series(0, 95) n
+   where staff_row.day_start + (n * interval '15 min')
+           <= staff_row.day_end - interval '15 min'
+     and not exists (
+       select 1 from public.appointments a
+       where a.doctor_id = p_doctor and a.scheduled_on = current_date
+         and a.scheduled_at = staff_row.day_start + (n * interval '15 min'))
+   order by n limit 1;
   slot := coalesce(slot, current_time);
 
   insert into public.appointments
@@ -6865,5 +6866,269 @@ begin
     notes = 'server-confirmed writes (1/6) - a patient row is allocated, numbered and committed by the database, and no client may write patients directly'
    where schema_version < 29;
 end $migration29$;
+
+
+-- =============================================================================
+-- §30 · SERVER-CONFIRMED TOKENS (schema 30)
+--
+-- Row 2 of `docs/SERVER-CONFIRMED-WRITES.md`. `issue_token()` has existed since schema 2 and does
+-- the hard part correctly — it re-authorises the patient and the doctor against the caller's
+-- clinic, takes `pg_advisory_xact_lock(hashtext(doctor || today))` and reads `max(token_no) + 1`.
+-- What it could not do is lose a race with itself: the advisory lock covers *its own* insert, and
+-- the client was not calling it. `TokenForm` allocated the number from `nextTokenNo(appointments)`
+-- and inserted the row through the queue, so two desks on a stale board could both be told T-07.
+-- A duplicated token is two people called to the same consultation.
+--
+-- Three things change:
+--
+--   1. `issue_token_confirmed(request_id, payload)` is the only way to issue one now. The number
+--      comes from `clinic_counters` (kind `token`, scope = md5(doctor||day)) — the allocator §29
+--      built for patient codes — under a row lock, so the counter cannot hand out a number twice
+--      even if a row is deleted. It is idempotent on `request_id`, so a lost response is a lookup
+--      and not a second patient in the queue.
+--   2. **One token per patient per day, enforced by the database.** The desk already refused a
+--      second number for the same patient (`token-policy.mjs`), from a board that could be seconds
+--      old, on another device. The rule now lives where the row is written: an existing token for
+--      today is returned with `existing: true`, not duplicated.
+--   3. **The licence gate.** `issue_token()` never asked `clinic_can_write()`, so a lapsed clinic
+--      could keep issuing tokens — the one screen a front desk cannot work without. Both functions
+--      refuse now, with the same wording the patient path uses.
+--
+-- `insert` on `appointments` is revoked from signed-in callers: every insert in this file is inside
+-- a definer function (booking, reschedule, seed, this one), and the client's own insert path was
+-- already refused by `GUARDED_FINAL_TABLES`. Updates stay granted — calling the next patient,
+-- marking arrival and no-show are confirm-first edits of a row that already exists, and they are
+-- not what numbering is about.
+--
+-- The legacy `issue_token()` is kept, not dropped: `schema-tests.sql` calls it directly, and a
+-- clinic mid-upgrade may still have the old build cached. It gains the gate and nothing else.
+-- =============================================================================
+do $migration30$
+begin
+  if public.app_schema_version() >= 30 then
+    raise notice 'schema 30 (server-confirmed tokens) already applied - skipping';
+    return;
+  end if;
+
+  execute $sql30a$
+  create or replace function public.issue_token_confirmed(p_request_id uuid, p_token jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_patient uuid;
+    v_doctor uuid;
+    v_staff public.staff;
+    v_kind text;
+    v_reason text;
+    v_duration integer;
+    v_priority boolean;
+    v_prior jsonb;
+    v_existing public.appointments;
+    v_row public.appointments;
+    v_scope text;
+    v_no bigint;
+    v_slot time;
+    v_out jsonb;
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_token is null or jsonb_typeof(p_token) <> 'object' then
+      raise exception 'a token payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_token->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+    if not public.has_role(v_clinic, array['owner', 'doctor', 'frontdesk']) then
+      raise exception 'not a member of this clinic' using errcode = '42501';
+    end if;
+
+    -- A replayed request returns what the first attempt committed. Read before the licence gate so
+    -- a token that was issued while the clinic was current is still re-readable after it lapses.
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before issuing tokens'
+        using errcode = '42501';
+    end if;
+
+    v_patient := nullif(btrim(coalesce(p_token->>'patient_id', '')), '')::uuid;
+    v_doctor := nullif(btrim(coalesce(p_token->>'doctor_id', '')), '')::uuid;
+    v_kind := coalesce(nullif(btrim(coalesce(p_token->>'kind', '')), ''), 'New consultation');
+    v_reason := coalesce(p_token->>'reason', '');
+    v_duration := coalesce(nullif(btrim(coalesce(p_token->>'duration_minutes', '')), '')::integer, 15);
+    v_priority := lower(coalesce(p_token->>'priority', 'normal')) = 'urgent';
+
+    if v_patient is null then
+      raise exception 'a patient is required' using errcode = '22023';
+    end if;
+    if not exists (select 1 from public.patients p where p.id = v_patient and p.clinic_id = v_clinic) then
+      raise exception 'patient does not belong to this clinic' using errcode = '42501';
+    end if;
+    if v_doctor is null then
+      raise exception 'a doctor is required' using errcode = '22023';
+    end if;
+    select * into v_staff from public.staff s
+      where s.id = v_doctor and s.clinic_id = v_clinic and s.active;
+    if v_staff.id is null then
+      raise exception 'doctor does not belong to this clinic' using errcode = '42501';
+    end if;
+
+    -- One token per patient per day. Not a preference: two numbers is two names on the display and
+    -- two possible bills.
+    select * into v_existing from public.appointments a
+     where a.clinic_id = v_clinic and a.patient_id = v_patient and a.scheduled_on = current_date
+       and a.token_no is not null and coalesce(a.status, '') <> 'cancelled'
+     order by a.token_no
+     limit 1;
+    if v_existing.id is not null then
+      v_out := jsonb_build_object('existing', true, 'token', to_jsonb(v_existing));
+      insert into public.write_requests (clinic_id, request_id, rpc, result)
+      values (v_clinic, p_request_id, 'issue_token', v_out)
+      on conflict (clinic_id, request_id) do nothing;
+      return v_out;
+    end if;
+
+    -- The allocator. The scope is md5(doctor || day) rather than the readable pair because the
+    -- column is capped at 40 characters and a uuid plus a date is 47; a hash is still one row per
+    -- doctor per day, which is all the lock needs.
+    v_scope := md5(v_doctor::text || ':' || current_date::text);
+    insert into public.clinic_counters (clinic_id, kind, scope, next_value)
+    select v_clinic, 'token', v_scope,
+           coalesce((select max(a.token_no) from public.appointments a
+                      where a.doctor_id = v_doctor and a.scheduled_on = current_date), 0) + 1
+    on conflict (clinic_id, kind, scope) do nothing;
+
+    update public.clinic_counters c
+       set next_value = c.next_value + 1
+     where c.clinic_id = v_clinic and c.kind = 'token' and c.scope = v_scope
+    returning c.next_value - 1 into v_no;
+
+    -- The first free slot for the day, so the slip can print a time the doctor will recognise.
+    -- The first free slot for the day, enumerated as an offset from `day_start`.
+    --
+    -- Not `generate_series(time, time, interval)`: that overload does not exist (it is not in
+    -- PostgreSQL, and the legacy function below used it — which is how a live token could fail
+    -- before it ever reached its insert, invisible because the live path was refused upstream).
+    -- A numbers series and `time + interval` are portable and need no date anchoring.
+    select coalesce(v_staff.day_start, time '09:00')
+             + (n * (v_duration || ' minutes')::interval) into v_slot
+      from generate_series(0, 96) n
+     where coalesce(v_staff.day_start, time '09:00') + (n * (v_duration || ' minutes')::interval)
+             <= coalesce(v_staff.day_end, time '18:00') - (v_duration || ' minutes')::interval
+       and not exists (
+         select 1 from public.appointments a
+         where a.doctor_id = v_doctor and a.scheduled_on = current_date
+           and a.scheduled_at = coalesce(v_staff.day_start, time '09:00')
+                                + (n * (v_duration || ' minutes')::interval))
+     order by n
+     limit 1;
+    v_slot := coalesce(v_slot, localtime(0));
+
+    insert into public.appointments
+      (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes,
+       kind, reason, source, status, token_no, notes)
+    values (v_clinic, v_patient, v_doctor, current_date, v_slot, v_duration,
+            v_kind, v_reason, 'walk-in', 'checked-in', v_no::integer,
+            case when v_priority then 'Priority token' else '' end)
+    returning * into v_row;
+
+    v_out := jsonb_build_object('existing', false, 'token', to_jsonb(v_row));
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'issue_token', v_out)
+    on conflict (clinic_id, request_id) do nothing;
+
+    return v_out;
+  end $fn$;
+  $sql30a$;
+
+  revoke all on function public.issue_token_confirmed(uuid, jsonb) from public, anon;
+  grant execute on function public.issue_token_confirmed(uuid, jsonb) to authenticated;
+
+  -- The legacy function stays callable and gains the gate it never had.
+  execute $sql30b$
+  create or replace function public.issue_token(
+    p_clinic uuid, p_patient uuid, p_doctor uuid,
+    p_kind text default 'New consultation',
+    p_reason text default '',
+    p_duration integer default 15
+  ) returns public.appointments
+  language plpgsql security definer set search_path = public as $$
+  declare
+    tok integer;
+    slot time;
+    staff_row public.staff;
+    patient_ok uuid;
+    row_out public.appointments;
+  begin
+    if not public.has_role(p_clinic, array['owner','doctor','frontdesk']) then
+      raise exception 'not a member of this clinic' using errcode = '42501';
+    end if;
+
+    -- Schema 30. This function predates the licence gate and could keep a lapsed clinic working.
+    if not public.clinic_can_write(p_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before issuing tokens'
+        using errcode = '42501';
+    end if;
+
+    select id into patient_ok from public.patients where id = p_patient and clinic_id = p_clinic;
+    if patient_ok is null then
+      raise exception 'patient does not belong to this clinic' using errcode = '42501';
+    end if;
+
+    select * into staff_row from public.staff
+      where id = p_doctor and clinic_id = p_clinic and active;
+    if staff_row.id is null then
+      raise exception 'doctor does not belong to this clinic' using errcode = '42501';
+    end if;
+
+    perform pg_advisory_xact_lock(hashtext(p_doctor::text || current_date::text));
+
+    select coalesce(max(token_no), 0) + 1 into tok from public.appointments
+      where doctor_id = p_doctor and scheduled_on = current_date;
+
+    select staff_row.day_start + (n * interval '15 min') into slot
+      from generate_series(0, 95) n
+     where staff_row.day_start + (n * interval '15 min')
+             <= staff_row.day_end - interval '15 min'
+       and not exists (
+         select 1 from public.appointments a
+         where a.doctor_id = p_doctor and a.scheduled_on = current_date
+           and a.scheduled_at = staff_row.day_start + (n * interval '15 min'))
+     order by n limit 1;
+    slot := coalesce(slot, current_time);
+
+    insert into public.appointments
+      (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes, kind, reason, source, status, token_no)
+    values (p_clinic, p_patient, p_doctor, current_date, slot, coalesce(p_duration, 15),
+            coalesce(p_kind, 'New consultation'), coalesce(p_reason, ''), 'walk-in', 'checked-in', tok)
+    returning * into row_out;
+
+    return row_out;
+  end $$;
+  $sql30b$;
+
+  grant execute on function public.issue_token(uuid, uuid, uuid, text, text, integer) to authenticated;
+
+  -- Numbering is the database's now. Every insert into this table in this file is inside a definer
+  -- function, and the client's own insert path was already refused by GUARDED_FINAL_TABLES, so the
+  -- revoke changes no working behaviour — it removes the way around the allocator.
+  revoke insert on public.appointments from anon, authenticated;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (30, 'server-confirmed-tokens', '1.48.0',
+          'tokens are issued by issue_token_confirmed(): clinic_counters allocates the number under a row lock, write_requests makes the call idempotent, one token per patient per day is enforced by the database, and appointments.insert is revoked from signed-in callers so no build can number a token itself')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 30, applied_at = now(),
+    notes = 'server-confirmed writes (2/6) - a token number is allocated and committed by the database, and the licence gate covers token issuance'
+   where schema_version < 30;
+end $migration30$;
 
 commit;

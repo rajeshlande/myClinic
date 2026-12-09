@@ -115,6 +115,7 @@ For this branch, the expected installed version is `22`, with a migration ledger
 | 27 | §27 | an invitation can only be claimed by an address that has been **confirmed**: `accept_invite()` checks `auth.users.email_confirmed_at`, so the guarantee no longer depends on the dashboard's *Confirm email* switch |
 | 28 | §28 | `app_meta` and `schema_migrations` are no longer readable by any seat — the app reads the version through `app_schema_version()`, which is now a definer function; `patients` gains `guardian_name` / `guardian_phone` / `guardian_relation` for consent on behalf of a minor |
 | 29 | §29 | `patients` is written only by `upsert_patient()`: `clinic_counters` allocates the code under a row lock, `write_requests` makes a retry idempotent, and the direct insert/update/delete grants **and** policies on `patients` are revoked so no build — old or new — can bypass the safety stop |
+| 30 | §30 | A token number is allocated by the database, not the browser: `issue_token_confirmed()` takes it from `clinic_counters` under a row lock, one token per patient per day is enforced there, the licence gate now covers token issuance, and `appointments.insert` is revoked from signed-in callers |
 
 Confirm the licensing and branding objects exist:
 

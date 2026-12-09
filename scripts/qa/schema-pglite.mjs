@@ -457,6 +457,54 @@ await signIn(seat.doctorB);
 const clinicBPatient = (await rows(upsertSql, [newRequest(), payload(clinicB, { full_name: 'Other Clinic' })]))[0];
 check('counters are per clinic, not global', /^PT-\d{5,}$/.test(clinicBPatient.code) && clinicBPatient.clinic_id === clinicB, clinicBPatient.code);
 
+// ---- schema 30 · tokens: allocated under a lock, once per patient per day, licence-gated
+await signIn(seat.deskA);
+const tokenPatient = (await rows(upsertSql, [newRequest(), payload(clinicA, { full_name: 'Token Patient', phone: '9000000021' })]))[0];
+const doctorA = (await operatorRows('select id from public.staff where clinic_id = $1 and role = \'doctor\' order by created_at limit 1', [clinicA]))[0].id;
+const tokenSql = 'select public.issue_token_confirmed($1::uuid, $2::jsonb) as r';
+const tokenPayload = (extra = {}) => ({ clinic_id: clinicA, patient_id: tokenPatient.id, doctor_id: doctorA, kind: 'New consultation', reason: 'fever', priority: 'normal', duration_minutes: 15, ...extra });
+
+const firstIssue = (await rows(tokenSql, [newRequest(), tokenPayload()]))[0].r;
+check('a token is issued with a number the database allocated', firstIssue?.token?.token_no === 1, JSON.stringify(firstIssue?.token?.token_no));
+
+// Replay: the same request id must not become a second patient in the queue.
+const replayKey = newRequest();
+const issuedOnce = (await rows(tokenSql, [replayKey, tokenPayload({ patient_id: tokenPatient.id })]))[0].r;
+const tokenCountAfterFirst = (await operatorRows('select count(*)::int as n from public.appointments where clinic_id = $1', [clinicA]))[0].n;
+const issuedAgain = (await rows(tokenSql, [replayKey, tokenPayload()]))[0].r;
+const tokenCountAfterReplay = (await operatorRows('select count(*)::int as n from public.appointments where clinic_id = $1', [clinicA]))[0].n;
+check('a replayed token request returns the committed token', issuedOnce.token.id === issuedAgain.token.id, `${issuedOnce.token.token_no} → ${issuedAgain.token.token_no}`);
+check('and does not add a second row', tokenCountAfterFirst === tokenCountAfterReplay, `${tokenCountAfterFirst} → ${tokenCountAfterReplay}`);
+
+// One token per patient per day, decided by the database rather than by the board on the screen.
+const secondVisit = (await rows(tokenSql, [newRequest(), tokenPayload()]))[0].r;
+check('a patient already holding a token today gets that token back, not a second number',
+  secondVisit.existing === true && secondVisit.token.id === issuedOnce.token.id, JSON.stringify(secondVisit.existing));
+const samePatientRows = (await operatorRows('select count(*)::int as n from public.appointments where patient_id = $1', [tokenPatient.id]))[0].n;
+check('and only one row exists for them', samePatientRows === 1, `${samePatientRows} rows`);
+
+// Two different patients get two different numbers, in order.
+const tokenPatient2 = (await rows(upsertSql, [newRequest(), payload(clinicA, { full_name: 'Token Patient Two', phone: '9000000022' })]))[0];
+const otherPatientToken = (await rows(tokenSql, [newRequest(), tokenPayload({ patient_id: tokenPatient2.id })]))[0].r;
+check('the next patient gets the next number', otherPatientToken.token.token_no > issuedOnce.token.token_no,
+  `${issuedOnce.token.token_no} → ${otherPatientToken.token.token_no}`);
+
+// A number can only come from the allocator now.
+// `operatorRows` above reset the role to the owner, so sign back in before asking what a seat may do.
+await signIn(seat.deskA);
+const tokenDirectInsert = await refuse("insert into public.appointments (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, token_no) values ($1, $2, $3, current_date, '10:00', 99) returning token_no", [clinicA, tokenPatient.id, doctorA]);
+check('a seat cannot insert an appointment to give itself a number', /permission denied/.test(tokenDirectInsert), tokenDirectInsert || 'ALLOWED');
+const foreignPatient = await refuse(tokenSql, [newRequest(), tokenPayload({ patient_id: '00000000-0000-0000-0000-000000000000' })]);
+check('issuing a token for a patient from another clinic is refused', /patient does not belong to this clinic/.test(foreignPatient), foreignPatient || 'ALLOWED');
+
+// The licence gate reaches token issuance (schema 30). Before this, a lapsed clinic could keep
+// issuing tokens — the one screen a front desk cannot work without.
+await operatorRows('insert into public.clinic_subscriptions (clinic_id, plan, status) values ($1, $2, $3) on conflict (clinic_id) do update set status = excluded.status', [clinicA, 'growth', 'read_only']);
+await signIn(seat.deskA);
+const lapsedToken = await refuse(tokenSql, [newRequest(), tokenPayload({ patient_id: tokenPatient2.id })]);
+await operatorRows('update public.clinic_subscriptions set status = $1, plan = $2 where clinic_id = $3', ['trial', 'growth', clinicA]);
+check('a lapsed licence cannot issue a token', /licence is read-only/.test(lapsedToken), lapsedToken || 'ALLOWED');
+
 await signIn(seat.deskA);
 const countersVisible = await refuse('select * from public.clinic_counters');
 const requestsVisible = await refuse('select * from public.write_requests');

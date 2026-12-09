@@ -495,3 +495,58 @@ test('schema 29 revokes the direct patient writes and their policies', () => {
   // Idempotent migration: it skips itself rather than failing on a second run.
   assert.match(block, /raise notice 'schema 29 \(server-confirmed patients\) already applied - skipping'/);
 });
+
+/* ------------------------------------------------------------ schema 30 · tokens */
+
+const token30 = () => {
+  const from = sql.indexOf('§30 · SERVER-CONFIRMED TOKENS');
+  assert.ok(from > 0, 'schema 30 is in the file');
+  const block = sql.slice(from, sql.indexOf('end $migration30$;', from));
+  assert.ok(block.length > 2000, 'the block is there in full');
+  return block;
+};
+
+test('schema 30 allocates tokens from the counter, under a lock', () => {
+  const block = token30();
+  assert.match(block, registryRow(30, 'server-confirmed-tokens'));
+  // The interpolated counter, not `max(token_no) + 1` read and then inserted: the update takes the
+  // row lock, so two desks in the same millisecond get two different numbers.
+  assert.match(block, /update public\.clinic_counters c[\s\S]*?set next_value = c\.next_value \+ 1/);
+  assert.match(block, /returning c\.next_value - 1 into v_no/);
+  // ...and it starts after whatever the old client-side allocator already handed out today.
+  assert.match(block, /coalesce\(\(select max\(a\.token_no\) from public\.appointments a/);
+  // No `count(*) + 1` and no client-supplied number, in code (comments stripped: the block explains
+  // both mistakes on purpose).
+  const code = block.replace(/--[^\n]*/g, '');
+  assert.doesNotMatch(code, /count\(\*\)\s*\+\s*1/);
+  assert.doesNotMatch(code, /p_token->>'token_no'/);
+});
+
+test('schema 30 enforces one token per patient per day in the database', () => {
+  const block = token30();
+  assert.match(block, /a\.patient_id = v_patient and a\.scheduled_on = current_date/);
+  assert.match(block, /a\.token_no is not null and coalesce\(a\.status, ''\) <> 'cancelled'/);
+  // The answer says which of the two happened, so the desk knows whether to print a slip.
+  assert.match(block, /jsonb_build_object\('existing', true, 'token', to_jsonb\(v_existing\)\)/);
+  assert.match(block, /jsonb_build_object\('existing', false, 'token', to_jsonb\(v_row\)\)/);
+});
+
+test('schema 30 closes the licence hole in token issuance', () => {
+  const block = token30();
+  // Both the new function and the legacy one it replaces.
+  assert.equal((block.match(/if not public\.clinic_can_write\(p_clinic\)/g) ?? []).length, 1);
+  assert.equal((block.match(/if not public\.clinic_can_write\(v_clinic\)/g) ?? []).length, 1);
+  assert.match(block, /renew it before issuing tokens/);
+});
+
+test('schema 30 leaves only the RPC able to number a token', () => {
+  const block = token30();
+  assert.match(block, /revoke insert on public\.appointments from anon, authenticated/);
+  assert.match(block, /grant execute on function public\.issue_token_confirmed\(uuid, jsonb\) to authenticated/);
+  assert.match(block, /revoke all on function public\.issue_token_confirmed\(uuid, jsonb\) from public, anon/);
+  // Idempotent on the request id, like the patient write.
+  assert.match(block, /from public\.write_requests w[\s\S]*?w\.request_id = p_request_id/);
+  assert.match(block, /on conflict \(clinic_id, request_id\) do nothing/);
+  // Skips itself on a second paste.
+  assert.match(block, /raise notice 'schema 30 \(server-confirmed tokens\) already applied - skipping'/);
+});

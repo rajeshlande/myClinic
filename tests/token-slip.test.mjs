@@ -159,7 +159,10 @@ test('token issue wires the slip, the print and the WhatsApp composer', () => {
   assert.match(q, /withSlip: true/, 'the message says the slip is attached');
   assert.match(q, /slip=\{issuedModel\}/, 'the composer receives the same slip model');
   assert.doesNotMatch(q, /window\.print\(\)/, 'no bare print of the whole app any more');
-  assert.match(q, /setIssued\(\{[\s\S]{0,300}patient, doctor, fee, kind, existing: false/,
+  // `existing` stopped being a hard-coded `false` in 1.48.0: the database answers with the token the
+  // patient already holds, and the panel must say so rather than print a second slip. What this
+  // ratchet is about — the context is captured at issue time, not read live — is unchanged.
+  assert.match(q, /setIssued\(\{[\s\S]{0,300}patient, doctor, fee, kind, existing: Boolean\(existing\)/,
     'the issued context is captured so Next patient cannot change the slip');
 });
 

@@ -1,6 +1,7 @@
 # Server-confirmed writes — the path out of the safety stop
 
-**Status:** schema **29** implements step 1 of the rollout below (`patients`) at the database level —
+**Status:** schema **30** implements steps 1–2 of the rollout below (`patients`, and tokens via
+`issue_token_confirmed`). Schema 29 implements step 1 (`patients`) —
 `clinic_counters`, `write_requests`, `upsert_patient()` and the revocation of direct patient writes are
 shipped and exercised against a real PostgreSQL in `scripts/qa/schema-pglite.mjs`. The **screen that
 writes a patient** is not repointed yet, so the live stop on patient writes is still on: the database is
@@ -121,7 +122,7 @@ commit** that repoints the UI at its RPC, and never before its tests pass.
 | # | table | what must be proven first | stop lifted when |
 |---|---|---|---|
 | 1 | `patients` | code allocation under concurrent inserts, plus duplicate-code detection on legacy rows | **done in 1.47.1** — `upsert_patient` + counters + idempotency, grants revoked, the screen repointed, PGlite-verified |
-| 2 | `appointments` / tokens | two desks issuing tokens for one doctor at the same instant never collide | `book_appointment` + `issue_token` |
+| 2 | `appointments` / tokens | two desks issuing tokens for one doctor at the same instant never collide | **done in 1.48.0** — `issue_token_confirmed` + counters + idempotency + one-per-patient-per-day + the licence gate + `appointments.insert` revoked; `book_appointment` is still step 3 |
 | 3 | `invoices` / payments | lost response → `write_status` says committed, no second payment | `record_payment`, `void_invoice` |
 | 4 | `consultations` | one transaction covers consultation + status + invoice + recall, or none of them | `save_consultation` |
 | 5 | `day_closes` | recomputed totals equal the ledger, under a concurrent payment | `close_day` |

@@ -3,6 +3,45 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.48.0] — 2026-12-09 · schema 30
+
+**Issue a token, without a guess.** Row 2 of `docs/SERVER-CONFIRMED-WRITES.md`.
+
+`TokenForm` computed the next number itself — `nextTokenNo(appointments, doctor, today)` over whatever
+the browser had cached — and wrote the row through the queue. Two desks holding boards a few seconds
+apart both computed 7, and the database accepted both: two patients called to the same consultation,
+two names on the display, two possible bills. The one-token-per-patient-per-day rule had the same
+shape of problem, enforced against a cache.
+
+Schema 30 moves both rules into the transaction:
+
+- `issue_token_confirmed(request_id, payload)` allocates the number from `clinic_counters`
+  (kind `token`, scope `md5(doctor||day)`) — the allocator schema 29 built for patient codes — with
+  `update … returning` taking the row lock, and seeds it after any number today's old path already
+  handed out.
+- **One token per patient per day** is a database rule now. An existing token comes back with
+  `existing: true` and the desk is told, instead of a second slip being printed.
+- **The licence gate reaches token issuance.** `issue_token()` never asked `clinic_can_write()`, so a
+  lapsed clinic could keep issuing tokens — the one screen a front desk cannot work without. Both
+  functions refuse now, in the same words the patient path uses.
+- `insert` on `appointments` is revoked from signed-in callers: every insert in `schema.sql` is inside
+  a definer function, and the client's own insert path was already refused. Updates stay granted —
+  calling the next patient, arrival and no-show are edits of a row that already exists.
+
+The form sends no number and no time; `token-write.mjs` builds a payload that **cannot** carry one, and
+turns the two answers (new token / already has one) into two different things the desk can do. A
+database still on schema 29 is named as such rather than blamed on the network.
+
+**A latent bug found on the way.** `issue_token()` picked its time slot with
+`generate_series(staff_row.day_start, …)` — a `time` overload that **does not exist**. Any live call that
+got past its checks would have raised `function generate_series(time without time zone, time without time
+zone, interval) does not exist` instead of issuing a token. It was invisible because the live path was
+refused upstream, and the schema tests only reached its refusal lines. All three slot finders are now a
+numbers series with `time + interval`, which every Postgres has.
+
+**Paste `supabase/schema.sql` once.** Without schema 30 the screen refuses with an explanation; it does
+not fall back to the old client-side numbering.
+
 ## [1.47.6] — 2026-12-09 · schema 29
 
 **A diagnostic that could mint a licence.** 1.47.4 asked `license_state()` whether this clinic could

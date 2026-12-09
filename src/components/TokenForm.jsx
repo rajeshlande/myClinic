@@ -96,26 +96,23 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
     savingRef.current = true;
     setSaving(true);
     try {
-      const now = new Date();
-      const freshToken = nextTokenNo(storeRef.current.appointments, doctorId, today());
-      const startAt = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      const record = await store.create('appointments', {
-        patient_id: patientId,
-        doctor_id: doctorId,
-        scheduled_on: today(),
-        scheduled_at: startAt,
-        duration_minutes: doctor?.slot_minutes ?? store.clinic?.slot_minutes ?? 15,
-        kind,
-        source: 'walk-in',
-        reason: reason.trim(),
-        notes: priority === 'urgent' ? 'Priority token' : '',
-        status: 'checked-in',
-        token_no: freshToken,
+      // No number is computed here, and none is sent: the database allocates it under a row lock and
+      // answers with the row it committed (`issue_token_confirmed`, schema 30). The answer can also
+      // be the number this patient already holds today — then nothing is printed and the desk is
+      // told, instead of handing out a second slip for one consultation.
+      const { existing, row: record } = await store.issueToken({
+        patientId, doctorId, kind, reason, priority,
+        durationMinutes: doctor?.slot_minutes ?? store.clinic?.slot_minutes ?? 15,
       });
+      const issuedAt = String(record.scheduled_at ?? '').slice(0, 5);
       setIssued({
-        record, token: record.token_no, patient, doctor, fee, kind, existing: false,
-        issuedOn: today(), issuedAt: startAt,
+        record, token: record.token_no, patient, doctor, fee, kind, existing: Boolean(existing),
+        issuedOn: record.scheduled_on ?? today(), issuedAt,
       });
+      if (existing) {
+        toast.error(`${patient?.full_name ?? 'This patient'} already has token ${tokenLabel(record.token_no)} today — no second token was issued.`);
+        return;
+      }
       toast.success(`Token ${tokenLabel(record.token_no)} issued to ${patient?.full_name ?? 'patient'}.`);
     } catch (e) {
       toast.error(e.message ?? 'Could not issue the token.');

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { supabase, supabaseConfigured } from './supabase.js';
 import { makeDemoWorkspace } from './demo-data.js';
 import { recallInviteToken, rememberInviteError } from './invites.mjs';
-import { nextId } from './logic.mjs';
+import { nextId, today } from './logic.mjs';
 import { teamActor, assertDemoTeamOwner, validateStaffTransition } from './team-safety.mjs';
 import { affectedFutureAppointments } from './settings-safety.mjs';
 import { nextDemoInvoiceNumber } from './billing-safety.mjs';
@@ -40,6 +40,7 @@ import {
 import { FLUSH_INTERVAL_MS, SLOW_COOLDOWN_MS, flushGuard, syncStateAfterFlush, supabaseOutboxDb } from './offline-queue.js';
 import { mergeRemoteRow, mirrorState, readDemoSnapshot } from './offline-cache.js';
 import { describePatientWriteError, patientPayload } from './patient-write.mjs';
+import { describeTokenWriteError, readTokenResponse, tokenPayload } from './token-write.mjs';
 
 /**
  * Write the signed-in user's own profile row if it is missing.
@@ -635,6 +636,48 @@ export function StoreProvider({ children, session }) {
     return row;
   }, [mode, persistLocal, update, create, serverCanWrite]);
 
+  /**
+   * Issue one token (schema 30).
+   *
+   * The number, the slot and "this patient already has one today" are all decided by the database,
+   * under a row lock, inside one transaction. Nothing here guesses and nothing is queued: either the
+   * server committed a token and we print *its* number, or the desk is told why not.
+   *
+   * The answer has two shapes and the desk must not confuse them — `existing: true` means the
+   * patient already holds a number today, so no second slip is printed.
+   */
+  const issueToken = useCallback(async ({ patientId, doctorId, kind, reason, priority, durationMinutes } = {}) => {
+    const clinicId = stateRef.current.clinic?.id;
+    if (mode !== 'live') {
+      return create('appointments', {
+        patient_id: patientId, doctor_id: doctorId, kind, reason: String(reason ?? '').trim(),
+        scheduled_on: today(), status: 'checked-in',
+        notes: priority === 'urgent' ? 'Priority token' : '',
+      });
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so a token cannot be issued.');
+    if (!clinicId) throw new Error('Open a clinic before issuing a token.');
+    if (!navigator.onLine) {
+      throw new Error('Tokens are confirmed by the server, so none was issued while you are offline. Nothing was queued.');
+    }
+    if (serverCanWrite === false) {
+      throw new Error('No token was issued: this clinic’s licence is read-only. Renew the subscription first.');
+    }
+
+    const { data, error } = await supabase.rpc('issue_token_confirmed', {
+      p_request_id: newClientId(),
+      p_token: tokenPayload({ clinicId, patientId, doctorId, kind, reason, priority, durationMinutes }),
+    });
+    if (error) throw new Error(describeTokenWriteError(error));
+
+    const { existing, row } = readTokenResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      appointments: [row, ...(prev.appointments ?? []).filter((a) => a.id !== row.id)],
+    }));
+    return { existing, row };
+  }, [mode, persistLocal, create, serverCanWrite]);
+
   const updateNow = useCallback(async (table, id, patch) => {
     const target = table === 'clinic' ? 'clinics' : table === 'profile' ? 'profiles' : table;
     // `updateNow` is the confirm-first path (see CONFIRM_FIRST_TABLES): read, compare, write with the
@@ -1222,7 +1265,7 @@ export function StoreProvider({ children, session }) {
     // sync surface
     online, pending, conflicts, syncState, lastSyncedAt, usingCache,
     flushNow: flush, resolveConflict, dismissConflict,
-    create, update, updateNow, savePatient, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, issueToken, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     refresh, resetDemo, enterDemo: bootDemo,
     // drug directory (schema 14) — searched on the server, always optional
@@ -1236,7 +1279,7 @@ export function StoreProvider({ children, session }) {
     syncCentralNow, probeCentral,
   }), [ready, error, savedAt, mode, needsOnboarding, state, session, online, pending, conflicts,
     syncState, lastSyncedAt, usingCache, flush, resolveConflict, dismissConflict,
-    create, update, updateNow, savePatient, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, issueToken, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     resetDemo, bootDemo, refresh, searchDrugDirectory,
     currentStaff, role, allowedBranchIds, scopedRows, branchScope, branchOptions, switchable,
