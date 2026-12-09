@@ -176,9 +176,17 @@ alter table public.appointments
   exclude using gist (
     doctor_id with =,
     tsrange(scheduled_on + scheduled_at,
-            scheduled_on + scheduled_at + (duration_minutes || ' minutes')::interval) with &&
+            scheduled_on + scheduled_at + make_interval(mins => duration_minutes),
+            '[)') with &&
   ) where (status <> 'cancelled' and token_no is null);
 ```
+
+`make_interval(mins => duration_minutes)` and not `(duration_minutes || ' minutes')::interval`: the `||`
+form goes through `anytextcat(anynonarray, text)`, which PostgreSQL marks **STABLE**, and an index
+expression must be **IMMUTABLE** — it fails with `42P17: functions in index expression must be marked
+IMMUTABLE`. Inside a plpgsql function body the same expression is fine, which is why schema 31's
+`book_appointment()` can keep it and this statement cannot. `'[)'` makes the upper bound exclusive, so
+10:00–10:20 and 10:20–10:40 are back-to-back and legal.
 
 Three things to know before running it:
 

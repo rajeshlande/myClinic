@@ -596,6 +596,10 @@ test('the exclusion constraint is documented, not pasted', () => {
   assert.match(doc, /create extension if not exists btree_gist/);
   assert.match(doc, /exclude using gist/);
   assert.match(doc, /token_no is null/);
+  // The `||` form is STABLE, not IMMUTABLE, so an exclusion constraint rejects it (42P17). The doc has
+  // to carry the form that actually applies, or the next reader pastes the broken one again.
+  assert.match(doc, /make_interval\(mins => duration_minutes\)/);
+  assert.doesNotMatch(doc.split('## The exclusion constraint')[1], /duration_minutes \|\| ' minutes'\]\)::interval/);
   // The reason `branch_id` is absent has to travel with the statement, or someone will add it back.
   assert.match(doc, /branch_id[\s\S]{0,200}nullable/i);
 });

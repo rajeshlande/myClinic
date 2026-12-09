@@ -3,6 +3,25 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.49.1] — 2026-12-09 · schema 31
+
+**A constraint that could not be created.** The exclusion constraint documented for schema 31 wrote its
+window as `(duration_minutes || ' minutes')::interval`. `||` resolves to `anytextcat(anynonarray, text)`,
+which PostgreSQL marks **STABLE**, and an index expression must be **IMMUTABLE** — so the statement failed
+with `42P17: functions in index expression must be marked IMMUTABLE`. Nothing to do with the clinic's
+data, its extension or its version: the SQL was wrong.
+
+`make_interval(mins => duration_minutes)` is immutable and needs no string cast. Verified piece by piece
+against a real PostgreSQL running the shipped schema: `scheduled_on + scheduled_at` immutable, `||` STABLE,
+`* interval '1 minute'` and `make_interval` immutable. The range is now `'[)'`, so back-to-back slots are
+legal.
+
+`book_appointment()` keeps the `||` form where it already had it: inside a plpgsql body volatility is
+irrelevant, and the function is exercised by PGlite on every release. The doc now says exactly that, and a
+test fails if the broken form comes back.
+
+**No schema change — 1.49.0's migration is correct as shipped.** This fixes the hand-run statement only.
+
 ## [1.49.0] — 2026-12-09 · schema 31
 
 **Bookings, without a phantom.** Row 3 of `docs/SERVER-CONFIRMED-WRITES.md`.
