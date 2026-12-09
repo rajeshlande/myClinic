@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { supabase, supabaseConfigured } from './supabase.js';
 import { makeDemoWorkspace } from './demo-data.js';
 import { recallInviteToken, rememberInviteError } from './invites.mjs';
-import { nextId, today } from './logic.mjs';
+import { nextId } from './logic.mjs';
+import { createConfirmedWrites } from './confirmed-writes.mjs';
 import { teamActor, assertDemoTeamOwner, validateStaffTransition } from './team-safety.mjs';
 import { affectedFutureAppointments } from './settings-safety.mjs';
 import { nextDemoInvoiceNumber } from './billing-safety.mjs';
@@ -39,8 +40,6 @@ import {
 } from './offline.js';
 import { FLUSH_INTERVAL_MS, SLOW_COOLDOWN_MS, flushGuard, syncStateAfterFlush, supabaseOutboxDb } from './offline-queue.js';
 import { mergeRemoteRow, mirrorState, readDemoSnapshot } from './offline-cache.js';
-import { describePatientWriteError, patientPayload } from './patient-write.mjs';
-import { describeTokenWriteError, readTokenResponse, tokenPayload } from './token-write.mjs';
 
 /**
  * Write the signed-in user's own profile row if it is missing.
@@ -590,93 +589,25 @@ export function StoreProvider({ children, session }) {
   }, [mode, clinicIdForLicense]);
 
   /**
-   * Save one patient (schema 29).
+   * The server-confirmed writes (patients, tokens, bookings) live in `confirmed-writes.mjs`.
    *
-   * In a live workspace this is the only way a patient row may be written: one RPC that
-   * authorises, allocates the code, commits and answers with the row. Nothing is queued, so
-   * nothing can be replayed twice, and the screen is told the truth — either the server
-   * committed the row and we keep *its* version, or the operator is told why it did not.
-   *
-   * Demo mode keeps the old local path, because the demo workspace is fictional and has no
-   * server to confirm anything.
+   * They were extracted here in 1.49.0 because this provider has a line budget: the ratchet in
+   * `tests/licensing-adapter.test.mjs` exists so a provider does not quietly become the whole app. The
+   * licence verdict is passed as a *getter* — the early refusal must read the value at call time, not
+   * the one captured when the provider last rendered.
    */
-  const savePatient = useCallback(async (draft, { id } = {}) => {
-    const clinicId = stateRef.current.clinic?.id;
-    if (mode !== 'live') {
-      if (id) {
-        await update('patients', id, draft);
-        return { ...(stateRef.current.patients ?? []).find((row) => row.id === id), ...draft, id };
-      }
-      return create('patients', draft);
-    }
-    if (!supabase) throw new Error('This build has no Supabase project configured, so a patient cannot be saved.');
-    if (!navigator.onLine) {
-      throw new Error('Patient records are saved by the server, so this one was not saved while you are offline. Nothing was queued.');
-    }
-
-    // The server said no already; say so before the round trip, in the same words the RPC uses.
-    if (serverCanWrite === false) {
-      throw new Error('That patient was not saved: this clinic’s licence is read-only. Renew the subscription first.');
-    }
-    const payload = patientPayload(draft, { clinicId, id });
-    const { data, error } = await supabase.rpc('upsert_patient', {
-      p_request_id: newClientId(),
-      p_patient: payload,
-    });
-    if (error) throw new Error(describePatientWriteError(error));
-
-    const row = Array.isArray(data) ? data[0] : data;
-    if (!row?.id || !row?.code) {
-      throw new Error('The server answered without the saved patient. Reload before continuing — do not retype the form.');
-    }
-    persistLocal((prev) => ({
-      ...prev,
-      patients: [row, ...(prev.patients ?? []).filter((p) => p.id !== row.id)],
-    }));
-    return row;
-  }, [mode, persistLocal, update, create, serverCanWrite]);
-
-  /**
-   * Issue one token (schema 30).
-   *
-   * The number, the slot and "this patient already has one today" are all decided by the database,
-   * under a row lock, inside one transaction. Nothing here guesses and nothing is queued: either the
-   * server committed a token and we print *its* number, or the desk is told why not.
-   *
-   * The answer has two shapes and the desk must not confuse them — `existing: true` means the
-   * patient already holds a number today, so no second slip is printed.
-   */
-  const issueToken = useCallback(async ({ patientId, doctorId, kind, reason, priority, durationMinutes } = {}) => {
-    const clinicId = stateRef.current.clinic?.id;
-    if (mode !== 'live') {
-      return create('appointments', {
-        patient_id: patientId, doctor_id: doctorId, kind, reason: String(reason ?? '').trim(),
-        scheduled_on: today(), status: 'checked-in',
-        notes: priority === 'urgent' ? 'Priority token' : '',
-      });
-    }
-    if (!supabase) throw new Error('This build has no Supabase project configured, so a token cannot be issued.');
-    if (!clinicId) throw new Error('Open a clinic before issuing a token.');
-    if (!navigator.onLine) {
-      throw new Error('Tokens are confirmed by the server, so none was issued while you are offline. Nothing was queued.');
-    }
-    if (serverCanWrite === false) {
-      throw new Error('No token was issued: this clinic’s licence is read-only. Renew the subscription first.');
-    }
-
-    const { data, error } = await supabase.rpc('issue_token_confirmed', {
-      p_request_id: newClientId(),
-      p_token: tokenPayload({ clinicId, patientId, doctorId, kind, reason, priority, durationMinutes }),
-    });
-    if (error) throw new Error(describeTokenWriteError(error));
-
-    const { existing, row } = readTokenResponse(data);
-    persistLocal((prev) => ({
-      ...prev,
-      appointments: [row, ...(prev.appointments ?? []).filter((a) => a.id !== row.id)],
-    }));
-    return { existing, row };
-  }, [mode, persistLocal, create, serverCanWrite]);
+  const serverCanWriteRef = useRef(serverCanWrite);
+  serverCanWriteRef.current = serverCanWrite;
+  const { savePatient, issueToken, bookAppointment } = useMemo(() => createConfirmedWrites({
+    mode,
+    supabase,
+    getState: () => stateRef.current,
+    persistLocal,
+    create,
+    update,
+    getServerCanWrite: () => serverCanWriteRef.current,
+    newClientId,
+  }), [mode, persistLocal, create, update]);
 
   const updateNow = useCallback(async (table, id, patch) => {
     const target = table === 'clinic' ? 'clinics' : table === 'profile' ? 'profiles' : table;
@@ -1265,7 +1196,7 @@ export function StoreProvider({ children, session }) {
     // sync surface
     online, pending, conflicts, syncState, lastSyncedAt, usingCache,
     flushNow: flush, resolveConflict, dismissConflict,
-    create, update, updateNow, savePatient, issueToken, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, issueToken, bookAppointment, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     refresh, resetDemo, enterDemo: bootDemo,
     // drug directory (schema 14) — searched on the server, always optional
@@ -1279,7 +1210,7 @@ export function StoreProvider({ children, session }) {
     syncCentralNow, probeCentral,
   }), [ready, error, savedAt, mode, needsOnboarding, state, session, online, pending, conflicts,
     syncState, lastSyncedAt, usingCache, flush, resolveConflict, dismissConflict,
-    create, update, updateNow, savePatient, issueToken, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, issueToken, bookAppointment, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     resetDemo, bootDemo, refresh, searchDrugDirectory,
     currentStaff, role, allowedBranchIds, scopedRows, branchScope, branchOptions, switchable,

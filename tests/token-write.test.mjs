@@ -62,14 +62,16 @@ test('the form writes through the RPC and computes no number', () => {
   assert.match(body, /existing/);
 });
 
-test('the store sends a request id and refuses early on a read-only licence', () => {
-  const store = source('src/lib/store.jsx');
-  const start = store.indexOf('const issueToken = useCallback');
+test('the token write sends a request id and refuses early on a read-only licence', () => {
+  // 1.49.0 moved the write out of the provider (line budget), so the pin moved with it. The claim is the
+  // same one: the call carries a request id, and a licence the server already refused is not retried.
+  const store = source('src/lib/confirmed-writes.mjs');
+  const start = store.indexOf('async function issueToken');
   assert.ok(start > 0, 'issueToken must be defined');
-  const body = store.slice(start, store.indexOf('const updateNow = useCallback'));
+  const body = store.slice(start, store.indexOf('async function bookAppointment'));
   assert.match(body, /rpc\('issue_token_confirmed', \{/);
   assert.match(body, /p_request_id: newClientId\(\)/);
-  assert.match(body, /serverCanWrite === false/);
+  assert.match(body, /if \(readOnly\(\)\)/, 'the licence refusal is checked before the round trip');
   assert.match(body, /describeTokenWriteError/);
   // It must not go through the queue: a queued token is a number the desk already printed.
   assert.doesNotMatch(body, /enqueue\(/);

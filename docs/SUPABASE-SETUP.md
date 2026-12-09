@@ -116,6 +116,7 @@ For this branch, the expected installed version is `22`, with a migration ledger
 | 28 | §28 | `app_meta` and `schema_migrations` are no longer readable by any seat — the app reads the version through `app_schema_version()`, which is now a definer function; `patients` gains `guardian_name` / `guardian_phone` / `guardian_relation` for consent on behalf of a minor |
 | 29 | §29 | `patients` is written only by `upsert_patient()`: `clinic_counters` allocates the code under a row lock, `write_requests` makes a retry idempotent, and the direct insert/update/delete grants **and** policies on `patients` are revoked so no build — old or new — can bypass the safety stop |
 | 30 | §30 | A token number is allocated by the database, not the browser: `issue_token_confirmed()` takes it from `clinic_counters` under a row lock, one token per patient per day is enforced there, the licence gate now covers token issuance, and `appointments.insert` is revoked from signed-in callers |
+| 31 | §31 | An appointment is booked or rescheduled by `book_appointment()`: the patient and doctor are re-authorised against the clinic, the doctor's day is locked, an overlap with another **booked** appointment is refused (`23P01`), walk-in tokens are exempt because a queue is not a calendar, and the call is idempotent on its request id |
 
 Confirm the licensing and branding objects exist:
 

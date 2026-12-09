@@ -1,7 +1,7 @@
 # Server-confirmed writes — the path out of the safety stop
 
-**Status:** schema **30** implements steps 1–2 of the rollout below (`patients`, and tokens via
-`issue_token_confirmed`). Schema 29 implements step 1 (`patients`) —
+**Status:** schema **31** implements steps 1–3 of the rollout below: `patients` via `upsert_patient()`, tokens via
+`issue_token_confirmed()`, and bookings via `book_appointment()`. Schema 29 implements step 1 (`patients`) —
 `clinic_counters`, `write_requests`, `upsert_patient()` and the revocation of direct patient writes are
 shipped and exercised against a real PostgreSQL in `scripts/qa/schema-pglite.mjs`. The **screen that
 writes a patient** is not repointed yet, so the live stop on patient writes is still on: the database is
@@ -122,11 +122,12 @@ commit** that repoints the UI at its RPC, and never before its tests pass.
 | # | table | what must be proven first | stop lifted when |
 |---|---|---|---|
 | 1 | `patients` | code allocation under concurrent inserts, plus duplicate-code detection on legacy rows | **done in 1.47.1** — `upsert_patient` + counters + idempotency, grants revoked, the screen repointed, PGlite-verified |
-| 2 | `appointments` / tokens | two desks issuing tokens for one doctor at the same instant never collide | **done in 1.48.0** — `issue_token_confirmed` + counters + idempotency + one-per-patient-per-day + the licence gate + `appointments.insert` revoked; `book_appointment` is still step 3 |
-| 3 | `invoices` / payments | lost response → `write_status` says committed, no second payment | `record_payment`, `void_invoice` |
-| 4 | `consultations` | one transaction covers consultation + status + invoice + recall, or none of them | `save_consultation` |
-| 5 | `day_closes` | recomputed totals equal the ledger, under a concurrent payment | `close_day` |
-| 6 | `staff` / `clinics` | seat limits and role escalation rejected server-side | `save_staff`, `save_clinic_settings` |
+| 2 | `appointments` / tokens | two desks issuing tokens for one doctor at the same instant never collide | **done in 1.48.0** — `issue_token_confirmed` + counters + idempotency + one-per-patient-per-day + the licence gate |
+| 3 | `appointments` / bookings | two desks booking one doctor at 10:00 never both win — and **overlap**, not only equal start times | **done in 1.49.0** — `book_appointment` create+reschedule, per-doctor advisory lock, overlap refused (`23P01`), walk-in tokens exempt, idempotent, licence-gated; `appointments.insert` revoked. The optional exclusion constraint is at the end of this file |
+| 4 | `invoices` / payments | lost response → `write_status` says committed, no second payment | `record_payment`, `void_invoice` |
+| 5 | `consultations` | one transaction covers consultation + status + invoice + recall, or none of them | `save_consultation` |
+| 6 | `day_closes` | recomputed totals equal the ledger, under a concurrent payment | `close_day` |
+| 7 | `staff` / `clinics` | seat limits and role escalation rejected server-side | `save_staff`, `save_clinic_settings` |
 
 ## Acceptance — the tests that decide whether the stop may be lifted
 
@@ -160,3 +161,45 @@ Run against an **isolated** Supabase project (never the clinic's), with syntheti
 Schema 29 plus tests is the bulk of it — call it four to six working sessions for the SQL and the same
 again for the UI swaps and their browser tests, with review at the end of each table. It is not a
 weekend, and it is the only route from "do not use this build for patient care" to the opposite.
+
+## The exclusion constraint (schema 31, applied by hand)
+
+`book_appointment()` refuses an overlap inside the transaction. A constraint refuses it from **any**
+writer, including the SQL editor, and survives every future code path. It is a data operation, so it is
+not created by the paste — run these two statements as the project owner, in this order:
+
+```sql
+create extension if not exists btree_gist;
+
+alter table public.appointments
+  add constraint appointments_no_double_booking
+  exclude using gist (
+    doctor_id with =,
+    tsrange(scheduled_on + scheduled_at,
+            scheduled_on + scheduled_at + (duration_minutes || ' minutes')::interval) with &&
+  ) where (status <> 'cancelled' and token_no is null);
+```
+
+Three things to know before running it:
+
+- **`btree_gist` is required.** Without it PostgreSQL answers `42704: data type uuid has no default
+  operator class for access method "gist"` — the extension, not the constraint, is missing.
+- **`branch_id` is deliberately absent.** A doctor cannot be in two places at once, and the column is
+  nullable — a NULL never conflicts in an exclusion constraint, so including it would silently weaken
+  the rule.
+- **`token_no is null` is the whole point.** A queue legitimately holds several patients in the same
+  window; without that clause the constraint would refuse the front desk's busiest screen and start
+  failing token issuance.
+
+Check the existing data first — walk-in rows are exempt, so this is about booked slots only:
+
+```sql
+select a.id, b.id, a.doctor_id, a.scheduled_on, a.scheduled_at, b.scheduled_at
+  from public.appointments a
+  join public.appointments b
+    on b.doctor_id = a.doctor_id and b.scheduled_on = a.scheduled_on and b.id > a.id
+   and coalesce(b.status,'') <> 'cancelled' and b.token_no is null
+ where coalesce(a.status,'') <> 'cancelled' and a.token_no is null
+   and a.scheduled_at < (b.scheduled_at + (b.duration_minutes || ' minutes')::interval)
+   and b.scheduled_at < (a.scheduled_at + (a.duration_minutes || ' minutes')::interval);
+```

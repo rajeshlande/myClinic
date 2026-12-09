@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.48.1';
-export const SCHEMA_VERSION = 30;
+export const APP_VERSION = '1.49.0';
+export const SCHEMA_VERSION = 31;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.49.0', date: '2026-12-09', schema: 31,
+    highlights: [
+      'Bookings work in live mode: the database locks the doctor\u2019s day and refuses an overlap, so two desks cannot both take 10:00.',
+      'Reschedule is the same call with the appointment id; walk-in tokens cannot be rescheduled from there.',
+      'Paste supabase/schema.sql once (schema 31) before booking.',
+    ],
+  },
   {
     version: '1.48.1', date: '2026-12-09', schema: 30,
     highlights: [

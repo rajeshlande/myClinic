@@ -95,15 +95,17 @@ test('every refusal says what happened to the record', () => {
 /* ------------------------------------------------------------------ the wiring */
 
 test('savePatient is one RPC and no queue', () => {
-  const store = source('src/lib/store.jsx');
-  const body = store.slice(store.indexOf('const savePatient = useCallback'), store.indexOf('const updateNow = useCallback'));
+  // 1.49.0 moved the write out of the provider into `confirmed-writes.mjs` (the line-budget ratchet),
+  // so the pin moved with it. Every claim below is about the write itself, not about where it lives.
+  const store = source('src/lib/confirmed-writes.mjs');
+  const body = store.slice(store.indexOf('async function savePatient'), store.indexOf('async function issueToken'));
   assert.ok(body.length > 400, 'savePatient exists');
   assert.match(body, /supabase\.rpc\('upsert_patient'/, 'the only live write is the function');
   assert.match(body, /p_request_id: newClientId\(\)/, 'every attempt carries its own idempotency key');
-  assert.match(body, /p_patient: payload/);
+  assert.match(body, /p_patient: patientPayload\(draft, \{ clinicId: clinicId\(\), id \}\)/);
   assert.match(body, /describePatientWriteError\(error\)/, 'a failure is translated, not swallowed');
   assert.match(body, /persistLocal\([\s\S]*?patients: \[row,/, 'the row the server returned is what the screen keeps');
-  assert.match(body, /!navigator\.onLine/, 'offline is refused, not queued');
+  assert.match(body, /!isOnline\(\)/, 'offline is refused, not queued');
   assert.doesNotMatch(body, /enqueue\(/, 'a patient must never enter the outbox');
   assert.doesNotMatch(body, /\.from\('patients'\)\s*\.\s*(insert|update|upsert)/, 'no direct table write');
   // The demo workspace is fictional and has no server, so it keeps the local path.

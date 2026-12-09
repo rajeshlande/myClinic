@@ -81,6 +81,7 @@
 --    28  the schema version is not public v1.46.0
 --    29  server-confirmed patients      v1.47.0
 --    30  server-confirmed tokens        v1.48.0
+--    31  server-confirmed bookings      v1.49.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -7130,5 +7131,206 @@ begin
     notes = 'server-confirmed writes (2/6) - a token number is allocated and committed by the database, and the licence gate covers token issuance'
    where schema_version < 30;
 end $migration30$;
+
+
+-- =============================================================================
+-- §31 · SERVER-CONFIRMED BOOKINGS (schema 31)
+--
+-- Row 3 of `docs/SERVER-CONFIRMED-WRITES.md`, and the biggest hole left: a clinic books tomorrow's
+-- patients, and the desk had no server-confirmed way to do it. `AppointmentForm` wrote the row through
+-- the queue, so a booking made while the connection was flaky was a booking the clinic believed in and
+-- the database had never heard of.
+--
+-- What the server guarantees (`book_appointment`), in one transaction:
+--
+--   1. **The patient and the doctor belong to this clinic**, re-authorised from the ids in the payload
+--      — the same rule `issue_token()` has had since schema 2, applied to bookings.
+--   2. **No double-booking.** Two desks holding the same calendar both see 10:00 free; one of them must
+--      lose. The check runs under `pg_advisory_xact_lock(doctor, day)`, and §31's optional exclusion
+--      constraint (`appointments_no_double_booking`) makes it unbypassable even from the SQL editor.
+--   3. **A walk-in token and a booked appointment are different things.** Tokens are excluded from both
+--      the overlap check and the constraint: a queue legitimately has several patients waiting in the
+--      same window, and a constraint that forbade it would break the front desk's main screen.
+--   4. **Neither in the past.** `scheduled_on >= current_date` is refused here, not only in the form.
+--   5. **Exactly once.** Idempotent on `request_id`, so a lost response is a lookup, not a second
+--      appointment.
+--
+-- Reschedule is the same call with `id` set: the row must exist in this clinic and still be `booked`.
+-- Cancelling stays where it is (a status edit of a row that exists) — it is not a booking decision.
+--
+-- The exclusion constraint is **not** created here. It is a data operation, not a code one: it must not
+-- be born inside a paste that could fail halfway, and a clinic with pre-existing overlaps needs to see
+-- them first. `docs/SERVER-CONFIRMED-WRITES.md` carries the statement and the check to run before it.
+-- =============================================================================
+do $migration31$
+begin
+  if public.app_schema_version() >= 31 then
+    raise notice 'schema 31 (server-confirmed bookings) already applied - skipping';
+    return;
+  end if;
+
+  execute $sql31a$
+  create or replace function public.book_appointment(p_request_id uuid, p_appointment jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_id uuid;
+    v_patient uuid;
+    v_doctor uuid;
+    v_on date;
+    v_at time;
+    v_duration integer;
+    v_kind text;
+    v_source text;
+    v_reason text;
+    v_notes text;
+    v_prior jsonb;
+    v_row public.appointments;
+    v_current public.appointments;
+    v_clash public.appointments;
+    v_out jsonb;
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_appointment is null or jsonb_typeof(p_appointment) <> 'object' then
+      raise exception 'an appointment payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_appointment->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+    if not public.has_role(v_clinic, array['owner', 'doctor', 'frontdesk']) then
+      raise exception 'not a member of this clinic' using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before booking appointments'
+        using errcode = '42501';
+    end if;
+
+    v_id := nullif(btrim(coalesce(p_appointment->>'id', '')), '')::uuid;
+    v_patient := nullif(btrim(coalesce(p_appointment->>'patient_id', '')), '')::uuid;
+    v_doctor := nullif(btrim(coalesce(p_appointment->>'doctor_id', '')), '')::uuid;
+    v_on := nullif(btrim(coalesce(p_appointment->>'scheduled_on', '')), '')::date;
+    v_at := nullif(btrim(coalesce(p_appointment->>'scheduled_at', '')), '')::time;
+    v_duration := coalesce(nullif(btrim(coalesce(p_appointment->>'duration_minutes', '')), '')::integer, 15);
+    v_kind := coalesce(nullif(btrim(coalesce(p_appointment->>'kind', '')), ''), 'New consultation');
+    v_source := coalesce(nullif(btrim(coalesce(p_appointment->>'source', '')), ''), 'walk-in');
+    v_reason := coalesce(p_appointment->>'reason', '');
+    v_notes := coalesce(p_appointment->>'notes', '');
+
+    if v_patient is null or v_doctor is null or v_on is null or v_at is null then
+      raise exception 'a patient, a doctor, a date and a time are required' using errcode = '22023';
+    end if;
+    if v_duration not between 5 and 240 then
+      raise exception 'a visit is between 5 and 240 minutes' using errcode = '22023';
+    end if;
+    if v_on < current_date then
+      raise exception 'that date is in the past - choose today or a later date' using errcode = '22023';
+    end if;
+
+    if not exists (select 1 from public.patients p where p.id = v_patient and p.clinic_id = v_clinic) then
+      raise exception 'patient does not belong to this clinic' using errcode = '42501';
+    end if;
+    if not exists (select 1 from public.staff s where s.id = v_doctor and s.clinic_id = v_clinic and s.active) then
+      raise exception 'doctor does not belong to this clinic' using errcode = '42501';
+    end if;
+
+    -- One desk wins the slot. The lock is per doctor per day, so two different doctors never wait on
+    -- each other and two desks booking the same doctor on the same day always do.
+    perform pg_advisory_xact_lock(hashtext(v_doctor::text || v_on::text));
+
+    -- Overlap, not equality: `unique (doctor_id, scheduled_on, scheduled_at)` already stops two rows
+    -- sharing a start time, and it did nothing about 10:00 + 30 minutes against 10:15.
+    select * into v_clash from public.appointments a
+     where a.clinic_id = v_clinic
+       and a.doctor_id = v_doctor
+       and a.scheduled_on = v_on
+       and a.token_no is null
+       and coalesce(a.status, '') <> 'cancelled'
+       and (v_id is null or a.id <> v_id)
+       and a.scheduled_at < (v_at + (v_duration || ' minutes')::interval)
+       and v_at < (a.scheduled_at + (a.duration_minutes || ' minutes')::interval)
+     order by a.scheduled_at
+     limit 1;
+    if v_clash.id is not null then
+      raise exception 'that time is already taken for this doctor (% for % minutes) - choose another slot',
+        to_char(v_clash.scheduled_at, 'HH24:MI'), v_clash.duration_minutes
+        using errcode = '23P01';
+    end if;
+
+    if v_id is null then
+      insert into public.appointments
+        (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes,
+         kind, reason, notes, source, status, token_no)
+      values (v_clinic, v_patient, v_doctor, v_on, v_at, v_duration,
+              v_kind, v_reason, v_notes, v_source, 'booked', null)
+      returning * into v_row;
+    else
+      select * into v_current from public.appointments a
+       where a.id = v_id and a.clinic_id = v_clinic;
+      if v_current.id is null then
+        raise exception 'that appointment is not in this clinic' using errcode = 'P0002';
+      end if;
+      -- A token is not an appointment to be moved: it belongs to today's queue, and its number is
+      -- already on a slip in somebody's hand.
+      if v_current.token_no is not null then
+        raise exception 'this is a walk-in token, not a booked appointment - it cannot be rescheduled'
+          using errcode = '22023';
+      end if;
+      if coalesce(v_current.status, '') <> 'booked' then
+        raise exception 'only a booked appointment can be rescheduled' using errcode = '22023';
+      end if;
+
+      update public.appointments a
+         set patient_id = v_patient,
+             doctor_id = v_doctor,
+             scheduled_on = v_on,
+             scheduled_at = v_at,
+             duration_minutes = v_duration,
+             kind = v_kind,
+             reason = v_reason,
+             notes = v_notes,
+             source = v_source
+       where a.id = v_id and a.clinic_id = v_clinic
+      returning * into v_row;
+    end if;
+
+    v_out := jsonb_build_object('existing', false, 'rescheduled', v_id is not null,
+                                'appointment', to_jsonb(v_row));
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'book_appointment', v_out)
+    on conflict (clinic_id, request_id) do nothing;
+
+    return v_out;
+  end $fn$;
+  $sql31a$;
+
+  revoke all on function public.book_appointment(uuid, jsonb) from public, anon;
+  grant execute on function public.book_appointment(uuid, jsonb) to authenticated;
+
+  -- Bookings now have a server path, so the direct route closes. Updates stay granted: calling the
+  -- next patient, arrival and no-show are status edits of a row that already exists, and cancelling is
+  -- one of them.
+  revoke insert on public.appointments from anon, authenticated;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (31, 'server-confirmed-bookings', '1.49.0',
+          'book_appointment() books and reschedules in one transaction: patient and doctor re-authorised against the clinic, the doctor/day slot locked, overlaps refused (tokens excepted - a queue may hold several patients in one window), the licence gate applied, and the call idempotent on request id')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 31, applied_at = now(),
+    notes = 'server-confirmed writes (3/6) - an appointment is booked or rescheduled by the database, overlaps are refused under a per-doctor lock, and walk-in tokens are exempt because a queue is not a calendar'
+   where schema_version < 31;
+end $migration31$;
+
 
 commit;

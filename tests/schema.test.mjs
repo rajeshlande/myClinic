@@ -550,3 +550,52 @@ test('schema 30 leaves only the RPC able to number a token', () => {
   // Skips itself on a second paste.
   assert.match(block, /raise notice 'schema 30 \(server-confirmed tokens\) already applied - skipping'/);
 });
+
+/* ------------------------------------------------------------ schema 31 · bookings */
+
+const bookings31 = () => {
+  const from = sql.indexOf('§31 · SERVER-CONFIRMED BOOKINGS');
+  assert.ok(from > 0, 'schema 31 is in the file');
+  const block = sql.slice(from, sql.indexOf('end $migration31$;', from));
+  assert.ok(block.length > 2000, 'the block is there in full');
+  return block;
+};
+
+test('schema 31 refuses overlap, not only equal start times', () => {
+  const block = bookings31();
+  assert.match(block, registryRow(31, 'server-confirmed-bookings'));
+  // The per-doctor, per-day lock: two desks booking the same doctor's morning always wait for each other.
+  assert.match(block, /perform pg_advisory_xact_lock\(hashtext\(v_doctor::text \|\| v_on::text\)\)/);
+  // Interval overlap, which `unique (doctor_id, scheduled_on, scheduled_at)` never covered.
+  assert.match(block, /a\.scheduled_at < \(v_at \+ \(v_duration \|\| ' minutes'\)::interval\)/);
+  assert.match(block, /v_at < \(a\.scheduled_at \+ \(a\.duration_minutes \|\| ' minutes'\)::interval\)/);
+  assert.match(block, /using errcode = '23P01'/);
+  // A walk-in is not an appointment to be moved.
+  assert.match(block, /a\.token_no is null/);
+  assert.match(block, /cannot be rescheduled/);
+});
+
+test('schema 31 books for this clinic only, and honours the licence', () => {
+  const block = bookings31();
+  assert.match(block, /if not public\.has_role\(v_clinic, array\['owner', 'doctor', 'frontdesk'\]\)/);
+  assert.match(block, /public\.clinic_can_write\(v_clinic\)/);
+  assert.match(block, /patient does not belong to this clinic/);
+  assert.match(block, /doctor does not belong to this clinic/);
+  assert.match(block, /v_on < current_date/);
+  assert.match(block, /from public\.write_requests w[\s\S]*?w\.request_id = p_request_id/);
+  assert.match(block, /revoke insert on public\.appointments from anon, authenticated/);
+  assert.match(block, /raise notice 'schema 31 \(server-confirmed bookings\) already applied - skipping'/);
+});
+
+test('the exclusion constraint is documented, not pasted', () => {
+  // It is a data operation: it must not be born inside a migration that could fail halfway, and a
+  // clinic with pre-existing overlaps has to see them first.
+  const block = bookings31();
+  assert.doesNotMatch(block, /exclude using gist/);
+  const doc = readFileSync(new URL('../docs/SERVER-CONFIRMED-WRITES.md', import.meta.url), 'utf8');
+  assert.match(doc, /create extension if not exists btree_gist/);
+  assert.match(doc, /exclude using gist/);
+  assert.match(doc, /token_no is null/);
+  // The reason `branch_id` is absent has to travel with the statement, or someone will add it back.
+  assert.match(doc, /branch_id[\s\S]{0,200}nullable/i);
+});

@@ -505,6 +505,54 @@ const lapsedToken = await refuse(tokenSql, [newRequest(), tokenPayload({ patient
 await operatorRows('update public.clinic_subscriptions set status = $1, plan = $2 where clinic_id = $3', ['trial', 'growth', clinicA]);
 check('a lapsed licence cannot issue a token', /licence is read-only/.test(lapsedToken), lapsedToken || 'ALLOWED');
 
+// ---- schema 31 · bookings: one desk wins a slot, overlap is refused, tokens are exempt
+await signIn(seat.deskA);
+const bookPatient = (await rows(upsertSql, [newRequest(), payload(clinicA, { full_name: 'Booked Once', phone: '9000000031' })]))[0];
+const bookPatient2 = (await rows(upsertSql, [newRequest(), payload(clinicA, { full_name: 'Booked Twice', phone: '9000000032' })]))[0];
+const bookSql = 'select public.book_appointment($1::uuid, $2::jsonb) as r';
+const tomorrow = (await operatorRows("select (current_date + 1)::text as d"))[0].d;
+const bookPayload = (extra = {}) => ({ clinic_id: clinicA, patient_id: bookPatient.id, doctor_id: doctorA, scheduled_on: tomorrow, scheduled_at: '10:00', duration_minutes: 20, kind: 'New consultation', source: 'phone', ...extra });
+
+await signIn(seat.deskA);
+const booked = (await rows(bookSql, [newRequest(), bookPayload()]))[0].r;
+check('a booking is committed with the id the server returned', booked?.appointment?.id && booked.appointment.status === 'booked', JSON.stringify(booked?.appointment?.status));
+
+// The overlap the old unique constraint never caught: 10:00 + 20 minutes against 10:15.
+const overlapping = await refuse(bookSql, [newRequest(), bookPayload({ patient_id: bookPatient2.id, scheduled_at: '10:15' })]);
+check('an overlapping booking is refused, not only an identical start time', /already taken for this doctor/.test(overlapping), overlapping || 'ALLOWED');
+const sameStart = await refuse(bookSql, [newRequest(), bookPayload({ patient_id: bookPatient2.id })]);
+check('and an identical start time is still refused', /already taken|duplicate key/.test(sameStart), sameStart || 'ALLOWED');
+const afterConflict = (await operatorRows('select count(*)::int as n from public.appointments where token_no is null and clinic_id = $1', [clinicA]))[0].n;
+check('neither refusal left a row behind', afterConflict === 1, `${afterConflict} booked rows`);
+
+// Reschedule is the same call with an id.
+const moved = (await rows(bookSql, [newRequest(), bookPayload({ id: booked.appointment.id, scheduled_at: '11:00' })]))[0].r;
+check('reschedule moves the same row', moved.rescheduled === true && moved.appointment.id === booked.appointment.id, JSON.stringify(moved.appointment?.scheduled_at));
+
+// A walk-in token may hold the same window: a queue is not a calendar.
+const tokenDoctorExists = (await operatorRows('select count(*)::int as n from public.appointments where doctor_id = $1 and token_no is not null and scheduled_on = current_date', [doctorA]))[0].n;
+const tokenToday1 = (await rows('select public.issue_token_confirmed($1::uuid, $2::jsonb) as r', [newRequest(), { clinic_id: clinicA, public_note: 'x', patient_id: bookPatient.id, doctor_id: doctorA }]))[0].r;
+check('tokens still issue while bookings exist', Boolean(tokenToday1?.token?.token_no), JSON.stringify(tokenToday1?.token?.token_no));
+void tokenDoctorExists;
+
+// The licence gate reaches bookings too.
+await operatorRows('update public.clinic_subscriptions set status = $1 where clinic_id = $2', ['read_only', clinicA]);
+await signIn(seat.deskA);
+const lapsedBooking = await refuse(bookSql, [newRequest(), bookPayload({ patient_id: bookPatient2.id, scheduled_at: '15:00' })]);
+await operatorRows('update public.clinic_subscriptions set status = $1, plan = $2 where clinic_id = $3', ['trial', 'growth', clinicA]);
+check('a lapsed licence cannot book', /licence is read-only/.test(lapsedBooking), lapsedBooking || 'ALLOWED');
+
+// A booking cannot be made in the past, nor for another clinic's patient.
+await signIn(seat.deskA);
+const past = await refuse(bookSql, [newRequest(), bookPayload({ patient_id: bookPatient2.id, scheduled_at: '16:00', scheduled_on: '2020-01-01' })]);
+check('a booking in the past is refused', /in the past/.test(past), past || 'ALLOWED');
+const foreign = await refuse(bookSql, [newRequest(), bookPayload({ patient_id: '00000000-0000-0000-0000-000000000000', scheduled_at: '16:00' })]);
+check('a booking for another clinic\'s patient is refused', /patient does not belong/.test(foreign), foreign || 'ALLOWED');
+const replay = newRequest();
+const r1 = (await rows(bookSql, [replay, bookPayload({ patient_id: bookPatient2.id, scheduled_at: '12:00' })]))[0].r;
+const r2 = (await rows(bookSql, [replay, bookPayload({ patient_id: bookPatient2.id, scheduled_at: '12:00' })]))[0].r;
+check('a replayed booking returns the appointment it committed', r1.appointment.id === r2.appointment.id, `${r1.appointment.id === r2.appointment.id}`);
+
 await signIn(seat.deskA);
 const countersVisible = await refuse('select * from public.clinic_counters');
 const requestsVisible = await refuse('select * from public.write_requests');

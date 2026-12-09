@@ -238,9 +238,13 @@ test('the store reads the licence the server enforces, and refuses early on it',
   assert.match(store, /from\('clinic_subscriptions'\)[\s\S]{0,120}select\('status, current_period_end, trial_ends_at'\)/);
   assert.match(store, /canWriteFromRow\(data \?\? null\)/);
   assert.match(store, /reconcileWriteGate\(\{ gate: clientGate, serverCanWrite \}\)/);
-  // savePatient refuses before the round trip, in the RPC's own words, when the answer is known.
-  const body = store.slice(store.indexOf('const savePatient = useCallback'), store.indexOf('const updateNow = useCallback'));
-  assert.match(body, /if \(serverCanWrite === false\)/);
+  // savePatient refuses before the round trip, in the RPC's own words, when the answer is known. Since
+  // 1.49.0 that function lives in `confirmed-writes.mjs`, fed by `getServerCanWrite`; the provider still
+  // owns the verdict, and still passes it in.
+  const writes = source('src/lib/confirmed-writes.mjs');
+  const body = writes.slice(writes.indexOf('async function savePatient'), writes.indexOf('async function issueToken'));
+  assert.match(store, /getServerCanWrite: \(\) => serverCanWriteRef\.current/);
+  assert.match(body, /if \(readOnly\(\)\)/, 'the verdict is read at call time, not captured at render');
   assert.match(body, /licence is read-only/);
   // A demo workspace has no server licence and must not be blocked by an unread probe.
   assert.match(body, /if \(mode !== 'live'\)/);

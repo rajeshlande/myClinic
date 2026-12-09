@@ -3,6 +3,40 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.49.0] — 2026-12-09 · schema 31
+
+**Bookings, without a phantom.** Row 3 of `docs/SERVER-CONFIRMED-WRITES.md`.
+
+`AppointmentForm` wrote appointments through the queue, so a booking made on a flaky connection was one
+the clinic believed in and the database had never heard of. Two desks holding the same calendar could
+also both book 10:00: `unique (doctor_id, scheduled_on, scheduled_at)` stopped identical start times and
+did nothing about 10:00 + 30 minutes against 10:15, so overlap was left to `detectClashes` — on one
+device, against a cache.
+
+Schema 31 makes the database the decision:
+
+- `book_appointment(request_id, payload)` re-authorises the patient and the doctor against the clinic,
+  refuses a past date, takes `pg_advisory_xact_lock(doctor, day)` and refuses an **overlap** with any
+  other *booked* appointment, answering `23P01` with the time and length that clash.
+- **Walk-in tokens are exempt** — from the overlap check and from the constraint. A queue legitimately
+  holds several patients in the same window; the clinic's own data proves the point: four tokens on
+  4 and 10 November overlap by minutes and are `completed`, `no-show` and `checked-in` — a desk working,
+  not a collision.
+- **Reschedule is the same call with `id`.** Only a row still `booked` can move, and a token cannot:
+  its number is already on a slip in somebody's hand.
+- **The client sends no status.** A booking is not a workflow transition, and a browser that could send
+  `status: 'completed'` could skip the queue.
+- `insert` on `appointments` is revoked from signed-in callers. Updates stay granted — calling the next
+  patient, arrival, no-show and cancelling are edits of a row that exists.
+
+**Sessions and hours stay a UI rule** (`schedule.mjs`), deliberately. Re-implementing your scheduler in
+PL/pgSQL on the first pass would refuse bookings the desk considers legal, which is worse than the gate.
+The server owns what corrupts data: double-booking, cross-clinic booking, past dates.
+
+**The exclusion constraint is documented, not pasted** — `docs/SERVER-CONFIRMED-WRITES.md` carries it
+with the reason it needs `btree_gist`, the reason `branch_id` is absent (nullable columns never conflict),
+and the reason `token_no is null` is the whole point. Run it after the data check in that section.
+
 ## [1.48.1] — 2026-12-09 · schema 30
 
 **A diagnostic that raised the question it was meant to answer.** 1.47.3 made **About & version** check

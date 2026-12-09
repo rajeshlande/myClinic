@@ -101,17 +101,14 @@ export default function AppointmentForm({ onClose, appointment, defaults = {}, o
         source: draft.source,
         reason: draft.reason.trim(),
         notes: draft.notes.trim(),
-        status: current?.status ?? 'booked',
       };
-      let saved;
-      if (appointment) {
-        await store.update('appointments', appointment.id, payload);
-        saved = { ...appointment, ...payload };
-        toast.success('Appointment updated.');
-      } else {
-        saved = await store.create('appointments', payload);
-        toast.success(`Booked ${relativeDay(payload.scheduled_on)} at ${payload.scheduled_at}.`);
-      }
+      // Both paths go through the database now (schema 31): it re-authorises the patient and the
+      // doctor, locks the doctor's day and refuses an overlap with another booked appointment. The
+      // status is not sent — a booking is not a workflow transition.
+      const { row: saved } = await store.bookAppointment(payload, { id: appointment?.id });
+      toast.success(appointment
+        ? 'Appointment updated.'
+        : `Booked ${relativeDay(saved.scheduled_on ?? payload.scheduled_on)} at ${String(saved.scheduled_at ?? payload.scheduled_at).slice(0, 5)}.`);
       allowLeave();
       onCreated?.(saved);
     } catch (e) {
