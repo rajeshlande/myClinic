@@ -174,3 +174,20 @@ export function licenceDisagreement({ licenseStatus, serverCanWrite = null, days
     ].join(' '),
   };
 }
+
+/**
+ * Whether the *database* would accept a write, from its own subscription row.
+ *
+ * Read, never probed with `license_state()`: that function is `volatile`, and when a clinic has no
+ * row it **inserts a fresh trial**. Calling it to ask a question therefore answers it by changing
+ * the answer — a read that mints a licence. This is the same rule the README states about the
+ * schema (`clinic_can_write()` is the enforcement), applied to the client: read the row the
+ * policy allows staff to see, and decide with the same pure function the banner uses.
+ *
+ * No row is `true`, matching `coalesce(…, true)` in `clinic_can_write()` for a clinic created
+ * before licensing existed.
+ */
+export function canWriteFromRow(row) {
+  if (!row) return true;
+  return canWrite(licenseState(row));
+}

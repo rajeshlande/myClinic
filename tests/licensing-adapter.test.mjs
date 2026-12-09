@@ -229,7 +229,14 @@ test('the server’s answer wins over the client’s view of the licence', async
 
 test('the store reads the licence the server enforces, and refuses early on it', () => {
   const store = source('src/lib/store.jsx');
-  assert.match(store, /supabase\.rpc\('license_state', \{ p_clinic: clinicIdForLicense \}\)/);
+  // A read, not a probe: `license_state()` inserts a trial row when none exists, so calling it to
+  // ask a question answers it by changing the answer. Reading the row is enough. (The boot path
+  // still calls `license_state()` once, to give a legacy clinic its dates — that is the one call
+  // that is allowed to create a row.)
+  const probe = store.slice(store.indexOf('const [serverCanWrite'), store.indexOf('const [serverCanWrite') + 1400);
+  assert.doesNotMatch(probe, /rpc\(/);
+  assert.match(store, /from\('clinic_subscriptions'\)[\s\S]{0,120}select\('status, current_period_end, trial_ends_at'\)/);
+  assert.match(store, /canWriteFromRow\(data \?\? null\)/);
   assert.match(store, /reconcileWriteGate\(\{ gate: clientGate, serverCanWrite \}\)/);
   // savePatient refuses before the round trip, in the RPC's own words, when the answer is known.
   const body = store.slice(store.indexOf('const savePatient = useCallback'), store.indexOf('const updateNow = useCallback'));
@@ -240,4 +247,18 @@ test('the store reads the licence the server enforces, and refuses early on it',
 
   const banner = source('src/components/LicenseBanner.jsx');
   assert.match(banner, /store\.licenceNotice/);
+});
+
+test('the row decides, and a missing row means "not our business"', async () => {
+  const { canWriteFromRow } = await import('../src/lib/licensing-adapter.js');
+  const soon = new Date(Date.now() + 2 * 86400000).toISOString();
+  const past = new Date(Date.now() - 30 * 86400000).toISOString();
+  // Their exact case: a trial with 14 days left can write.
+  assert.equal(canWriteFromRow({ status: 'trial', trial_ends_at: soon }), true);
+  assert.equal(canWriteFromRow({ status: 'active', current_period_end: soon }), true);
+  assert.equal(canWriteFromRow({ status: 'active', current_period_end: past }), false);
+  assert.equal(canWriteFromRow({ status: 'trial', trial_ends_at: past }), false);
+  assert.equal(canWriteFromRow({ status: 'read_only' }), false);
+  // No row: a clinic older than licensing, which `clinic_can_write()` also permits.
+  assert.equal(canWriteFromRow(null), true);
 });

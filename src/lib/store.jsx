@@ -22,7 +22,7 @@ import { clinicSlug } from './public-booking.mjs';
 import { TRIAL_DAYS, seatUsage } from './license.mjs';
 import {
   assertCanWrite, assertPlanIsLocal, demoPlanChange, demoRenewal, demoTrial,
-  resolveLicense, seatUsageCounts, writeGate, licenceDisagreement, reconcileWriteGate,
+  resolveLicense, seatUsageCounts, writeGate, licenceDisagreement, reconcileWriteGate, canWriteFromRow,
 } from './licensing-adapter.js';
 import {
   CENTRAL_SYNC_INTERVAL_MS, centralHostLabel, centralStateFromResult,
@@ -572,9 +572,15 @@ export function StoreProvider({ children, session }) {
     let cancelled = false;
     (async () => {
       try {
-        const { data, error } = await supabase.rpc('license_state', { p_clinic: clinicIdForLicense });
-        if (cancelled || error || !data) return;
-        setServerCanWrite(data.can_write === true);
+        // A plain read of the row staff may already see. Deliberately **not** `license_state()`:
+        // that function inserts a trial row when one is missing, so asking it a question changes
+        // the answer (and once minted a licence for a clinic that had none — 1.47.6).
+        const { data, error } = await supabase.from('clinic_subscriptions')
+          .select('status, current_period_end, trial_ends_at')
+          .eq('clinic_id', clinicIdForLicense)
+          .maybeSingle();
+        if (cancelled || error) return;
+        setServerCanWrite(canWriteFromRow(data ?? null));
       } catch {
         // Offline or an older database: leave it unread, which never blocks a write.
       }

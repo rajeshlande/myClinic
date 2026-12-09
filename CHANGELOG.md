@@ -3,6 +3,22 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.47.6] — 2026-12-09 · schema 29
+
+**A diagnostic that could mint a licence.** 1.47.4 asked `license_state()` whether this clinic could
+write. That function is `volatile`, and when a clinic has no subscription row it **inserts a fresh 14-day
+trial** — so asking the question answered it. Opening the app could therefore create a licence, and it
+did: a clinic whose row was missing came back with a trial that had not existed before the screen was
+opened.
+
+The check now reads the row that staff may already see — `clinic_subscriptions` under its select policy —
+and decides with the same pure function the banner uses. No row is still "allowed", matching
+`coalesce(…, true)` in `clinic_can_write()` for a clinic older than licensing. The boot path keeps its
+single `license_state()` call, which exists so a legacy clinic gets dates to show; that is the one call
+allowed to create a row, and it is now the only one.
+
+No behaviour change for a clinic whose row exists and is current.
+
 ## [1.47.5] — 2026-12-09 · schema 29
 
 **"Renew" was the wrong instruction.** A clinic with days left on its plan was refused every write,
