@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.53.1';
-export const SCHEMA_VERSION = 35;
+export const APP_VERSION = '1.54.0';
+export const SCHEMA_VERSION = 36;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.54.0', date: '2026-12-10', schema: 36,
+    highlights: [
+      'A bill can be written by hand: the database prices the lines, the tax and the bill discount, and refuses a payload that states its own number or total.',
+      'Save it as a draft — no bill number, not counted in the day, no money can be taken — then issue it when the patient is in front of you.',
+      'Issuing allocates the next number in the same series a visit bill uses, under the counter row, so one clinic has one numbering story.',
+      'Editing a bill that has already been issued is still refused; void it and raise a new one.',
+    ],
+  },
   {
     version: '1.53.1', date: '2026-12-10', schema: 35,
     highlights: [

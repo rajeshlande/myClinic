@@ -113,7 +113,7 @@ test('the visit write sends a request id, refuses early on a read-only licence, 
 
 test('the provider hands saveConsultation out without growing past its budget', () => {
   const store = source('src/lib/store.jsx');
-  assert.match(store, /bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, remove/);
+  assert.match(store, /bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, remove/);
   assert.ok(store.split('\n').length <= 1300, 'store.jsx must stay inside the line budget');
 });
 

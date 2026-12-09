@@ -143,11 +143,13 @@ test('the stop still holds on the queue-backed path for patients', () => {
   // in the banner is what neither covers: a bill typed by hand, and the day close.
   // "day closes" left in 1.52.0 when `close_day()` took over the day sheet (schema 34). What stays is the
   // one billing shape no slice has covered: a bill typed by hand.
-  assert.match(layout, /A bill written by hand — a new invoice, or editing an existing one — is disabled/);
-  assert.match(layout, /Patient records, tokens, bookings, visits, the bill a visit raises, payments, the day close and voiding a bill, clinic settings and your account <strong>are<\/strong> saved by the server/);
-  assert.doesNotMatch(layout, /or voiding an existing one/);
+  assert.match(layout, /Editing a bill that has already been issued is disabled/);
+  assert.match(layout, /writing a bill by hand, clinic settings and your account <strong>are<\/strong> saved by the server/);
+  assert.doesNotMatch(layout, /A bill written by hand — a new invoice/);
   assert.doesNotMatch(layout, /and day closes are disabled/);
   assert.match(layout, /Do not use this build for patient care or billing/);
-  // ...and it must not claim a safety property for the four that are still closed.
-  assert.match(layout, /nothing is queued and no form is kept as a draft/);
+  // ...and it must not claim a safety property for what is still closed. "a bill typed by hand" left in
+  // 1.54.0 when `save_invoice()` and `issue_invoice()` took over InvoiceForm (schema 36); the sentence
+  // now covers the one act that is still refused — changing a bill that has already been issued.
+  assert.match(layout, /An edit in place is not queued and nothing you type into it is kept/);
 });

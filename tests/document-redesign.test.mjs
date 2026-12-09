@@ -8,10 +8,11 @@ test('invoice uses recorded values, a repeated identity and an explicitly fictio
   assert.match(view, /PrintIdentity clinic=\{clinic\}/);
   assert.match(view, /DEMO · NOT SERVER-CONFIRMED · NOT FOR PAYMENT/);
   assert.match(view, /CACHED \/ OFFLINE COPY · VERIFY BEFORE PAYMENT/);
-  assert.match(view, /store\.mode !== 'demo' && !needsVerification && !isVoid && !settled/);
+  assert.match(view, /store\.mode !== 'demo' && !needsVerification && !isVoid && !isDraft && !settled/);
   for (const field of ['subtotal_paise','discount_paise','tax_paise','total_paise','paid_paise']) assert.ok(view.includes(`invoice.${field}`), field);
   assert.match(view, /amountInWords\(invoice\.total_paise\)/);
-  assert.match(view, /invoice\.status === 'void' \? 'Void'/);
+  // 1.54.0 put drafts on the same stamp line, so the check follows the variable, not the property path.
+  assert.match(view, /isVoid \? 'Void' : isDraft \? 'Draft'/);
   assert.match(view, /No balance due/);
   assert.doesNotMatch(view, /Bank Name|Due Date|CGST|SGST|Recurring Invoice/);
 });

@@ -782,6 +782,100 @@ check('a replayed void is answered, not applied twice', replayVoid.invoice.id ==
 const handEdited = await refuse("update public.invoices set status = 'paid', paid_paise = total_paise where id = $1", [voidBill.id]);
 check('a seat cannot edit a bill directly', /permission denied/.test(handEdited), handEdited || 'EDITED');
 
+// ---- schema 36 · a bill written by hand: drafted, priced and issued by the database
+const saveBillSql = 'select public.save_invoice($1::uuid, $2::jsonb) as r';
+const issueBillSql = 'select public.issue_invoice($1::uuid, $2::jsonb) as r';
+const line = (over = {}) => ({
+  service_id: 'svc-dressing', name: 'Wound dressing', category: 'Procedure',
+  qty: 2, rate_paise: 40000, discount: 0, tax_rate: 0, ...over,
+});
+const countBilled = async () => Number((await rows(closeSql, [newRequest(),
+  { clinic_id: clinicA, branch_id: branchA, closed_on: today }]))[0].r.close.totals.invoices);
+const billedBefore = await countBilled();
+
+await signIn(seat.deskA);
+const draftBill = (await rows(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, patient_id: bill.patient_id, issued_on: today, lines: [line()] }]))[0].r;
+check('the desk saves a draft, and it carries no bill number',
+  draftBill?.invoice?.status === 'draft' && /^DRAFT\//.test(draftBill?.invoice?.number ?? ''),
+  `${draftBill?.invoice?.status} ${draftBill?.invoice?.number}`);
+check('with the money computed by the database from the lines',
+  Number(draftBill?.invoice?.total_paise) === 80000 && Number(draftBill.invoice.subtotal_paise) === 80000,
+  String(draftBill?.invoice?.total_paise));
+
+const forging = await refuse(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, patient_id: bill.patient_id, lines: [line()], total_paise: 1 }]);
+check('a bill cannot state its own total', /unknown bill field/.test(forging), forging || 'ACCEPTED');
+const badQty = await refuse(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, patient_id: bill.patient_id, lines: [line({ qty: 'two' })] }]);
+check('a line quantity that is not a number is a refusal, not a database error', /whole number/.test(badQty), badQty || 'ALLOWED');
+const noLines = await refuse(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, patient_id: bill.patient_id, lines: [] }]);
+check('a bill with no lines is refused', /at least one line/.test(noLines), noLines || 'ALLOWED');
+
+const taxed = (await rows(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, patient_id: bill.patient_id, issued_on: today, discount_paise: 5000,
+    lines: [line({ qty: 1, rate_paise: 100000, tax_rate: 12 })] }]))[0].r;
+check('tax is applied per line and the bill discount comes off the taxable value',
+  Number(taxed?.invoice?.tax_paise) === 12000 && Number(taxed.invoice.total_paise) === 107000,
+  `${taxed?.invoice?.tax_paise} ${taxed?.invoice?.total_paise}`);
+
+await signIn(seat.doctorA);
+const doctorBill = await refuse(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, patient_id: bill.patient_id, lines: [line()] }]);
+check('a doctor cannot write a bill', /only the clinic owner or the front desk/.test(doctorBill), doctorBill || 'ALLOWED');
+
+await signIn(seat.deskA);
+const draftPayment = await refuse(paySql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: draftBill.invoice.id, amount_paise: 100, method: 'cash' }]);
+check('a payment against a draft is refused', /still a draft/.test(draftPayment), draftPayment || 'ALLOWED');
+const billedAfterDrafts = await countBilled();
+check('a draft is not billed on the day sheet', billedAfterDrafts === billedBefore, `${billedBefore} -> ${billedAfterDrafts}`);
+
+const issued = (await rows(issueBillSql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: draftBill.invoice.id }]))[0].r;
+check('issuing it allocates a real number and makes it a bill',
+  issued?.invoice?.status === 'unpaid' && /^INV\/\d\d-\d\d\/\d{4}$/.test(issued?.invoice?.number ?? ''),
+  `${issued?.invoice?.status} ${issued?.invoice?.number}`);
+const issuedTwice = await refuse(issueBillSql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: draftBill.invoice.id }]);
+check('a bill cannot be issued twice', /already been issued/.test(issuedTwice), issuedTwice || 'ALLOWED');
+const billedAfterIssue = await countBilled();
+check('the issued bill counts as billed, one number, one bill', billedAfterIssue === billedBefore + 1, `${billedBefore} -> ${billedAfterIssue}`);
+
+const paidAfterIssue = (await rows(paySql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: issued.invoice.id, amount_paise: 100, method: 'cash' }]))[0].r;
+check('and money can be taken against it now', paidAfterIssue?.invoice?.paid_paise === 100, String(paidAfterIssue?.invoice?.paid_paise));
+
+// The series is shared with visit bills: the next hand-typed bill takes the very next number.
+const nextIssued = (await rows(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, patient_id: bill.patient_id, issued_on: today, issue: true, lines: [line()] }]))[0].r;
+const seq = (n) => Number(String(n).split('/').pop());
+check('the number series is one series, not two', seq(nextIssued?.invoice?.number) === seq(issued.invoice.number) + 1,
+  `${issued.invoice.number} -> ${nextIssued?.invoice?.number}`);
+
+// Editing: a draft is the owner's, and an issued bill is slice 2.
+const deskEditBill = await refuse(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: taxed.invoice.id, patient_id: bill.patient_id, lines: [line({ rate_paise: 50000 })] }]);
+check('the front desk cannot change a saved bill', /only the clinic owner/.test(deskEditBill), deskEditBill || 'ALLOWED');
+await signIn(seat.ownerA);
+const ownerEdit = (await rows(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: taxed.invoice.id, patient_id: bill.patient_id, lines: [line({ qty: 1, rate_paise: 50000 })] }]))[0].r;
+check('the owner can still change a draft, and the total follows the lines',
+  ownerEdit?.invoice?.status === 'draft' && Number(ownerEdit.invoice.total_paise) === 50000,
+  `${ownerEdit?.invoice?.status} ${ownerEdit?.invoice?.total_paise}`);
+const issuedEdit = await refuse(saveBillSql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: issued.invoice.id, patient_id: bill.patient_id, lines: [line()] }]);
+check('editing an issued bill is refused, and says what to do instead',
+  /already been issued/.test(issuedEdit) && /void it and raise a new one/.test(issuedEdit), issuedEdit || 'ALLOWED');
+
+// A draft that is thrown away never reached the counter, and is not deleted.
+await signIn(seat.ownerA);
+const discarded = (await rows(voidSql, [newRequest(),
+  { clinic_id: clinicA, invoice_id: taxed.invoice.id, reason: 'raised on the wrong patient' }]))[0].r;
+check('a draft can be discarded, with a reason, and stays a row',
+  discarded?.invoice?.status === 'void' && !!discarded.invoice.voided_at, String(discarded?.invoice?.status));
+
 // Clinical notes are the doctor's: the front desk cannot write them.
 await signIn(seat.deskA);
 const deskVisit = await refuse(saveVisitSql, [newRequest(), visitPayload({ patient_id: bookPatient2.id, appointment_id: null })]);

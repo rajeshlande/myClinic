@@ -21,6 +21,7 @@ import UpiQr from '../components/UpiQr.jsx';
 import CollectPayment from '../components/CollectPayment.jsx';
 import { paymentCoverage } from '../lib/billing-safety.mjs';
 import { canOfferVoid } from '../lib/invoice-void.mjs';
+import { canIssueInvoice } from '../lib/invoice-write.mjs';
 
 /** A labelled block used across the document: uppercase eyebrow over a value. */
 function DocField({ label, children, align = 'left' }) {
@@ -51,6 +52,7 @@ export default function InvoiceView() {
   const [voidOpen, setVoidOpen] = useState(false);
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
+  const [issuing, setIssuing] = useState(false);
   const invoice = store.invoices.find((i) => i.id === id);
 
   if (!invoice) {
@@ -63,16 +65,20 @@ export default function InvoiceView() {
   const meta = invoiceStatus(invoice);
   const balance = invoiceBalance(invoice);
   const isVoid = invoice.status === 'void';
+  // A draft is not a bill yet: it has no number, it is not in the day's takings, and nobody may pay it.
+  const isDraft = invoice.status === 'draft';
   const settled = balance <= 0;
   const noCharge = Number(invoice.total_paise || 0) === 0;
   const needsVerification = store.mode === 'live' && (!store.online || store.usingCache);
   const coverage = paymentCoverage(invoice);
   const lineDiscounts = (invoice.lines ?? []).reduce((sum, line) => sum + Math.max(0, Number(line.discount) || 0), 0);
   const upiConfigured = isValidUpiId(clinic.upi_id);
-  const showQr = store.mode !== 'demo' && !needsVerification && !isVoid && !settled && clinic.upi_qr_on_invoices !== false && upiConfigured;
+  const showQr = store.mode !== 'demo' && !needsVerification && !isVoid && !isDraft && !settled && clinic.upi_qr_on_invoices !== false && upiConfigured;
   const upiLink = showQr ? invoiceUpiLink(invoice, clinic, balance) : null;
   const methodLabel = PAYMENT_METHODS.find((m) => m.id === invoice.method)?.label ?? invoice.method;
   const voidable = canOfferVoid(invoice);
+  const issuable = canIssueInvoice(invoice, store.role);
+  const isLive = store.mode === 'live';
 
   const printSheet = () => {
     toast.info('In print preview, select Save as PDF and check every page. Turn off browser headers and footers.');
@@ -102,27 +108,38 @@ export default function InvoiceView() {
       <div className="doc-toolbar no-print">
         <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => navigate('/app/billing')}>Billing</Button>
         <span className="spacer" />
-        <Badge tone={meta.tone}>{meta.label}</Badge>
-        {can(store.role ?? 'owner', 'invoice:create') && invoice.status !== 'void' ? <Button size="sm" variant="ghost" icon={Pencil} onClick={() => editInvoice(invoice.id)}>Edit invoice</Button> : null}
-        {!isVoid ? <Button size="sm" variant="ghost" icon={MessageSquare} onClick={() => setMsgOpen(true)}>WhatsApp</Button> : null}
+        <Badge tone={isDraft ? 'neutral' : meta.tone}>{isDraft ? 'Draft' : meta.label}</Badge>
+        {isDraft && issuable.ok ? (
+          <Button size="sm" variant="primary" icon={CheckCircle2} loading={issuing} onClick={async () => {
+            setIssuing(true);
+            try {
+              const { invoice: after } = await store.issueInvoice(invoice.id);
+              toast.success(`${after.number} issued — ${formatMoney(after.total_paise)}. It is a bill from now on, and it counts in the day.`);
+            } catch (e) {
+              toast.error(e.message ?? 'Could not issue the bill.');
+            } finally { setIssuing(false); }
+          }}>Issue bill</Button>
+        ) : null}
+        {isDraft ? null : can(store.role ?? 'owner', 'invoice:create') && invoice.status !== 'void' ? <Button size="sm" variant="ghost" icon={Pencil} onClick={() => editInvoice(invoice.id)}>Edit invoice</Button> : null}
+        {!isVoid && !isDraft ? <Button size="sm" variant="ghost" icon={MessageSquare} onClick={() => setMsgOpen(true)}>WhatsApp</Button> : null}
         <Button size="sm" variant="subtle" icon={Download} onClick={exportCsv}>CSV</Button>
         <Button size="sm" variant="primary" icon={Printer} onClick={printSheet}>Print / PDF</Button>
       </div>
 
       {/* ------------------------------------------------------------- sheet */}
       <article className="print-sheet invoice-sheet" style={{ '--document-accent': safeColor(clinic.brand_color) }}>
-        <table className="workspace-print-flow" role="presentation"><PrintIdentity clinic={clinic} title={`Invoice ${invoice.number}${isVoid ? ' · VOID · DO NOT PAY' : ''}${needsVerification ? ' · CACHED COPY — VERIFY BEFORE PAYMENT' : ''}`} detail={`${patient?.full_name ?? 'Patient'} · ${formatDate(invoice.issued_on)}`} demo={store.mode === 'demo'} /><tbody><tr><td>
+        <table className="workspace-print-flow" role="presentation"><PrintIdentity clinic={clinic} title={`${isDraft ? 'Draft bill — not issued' : `Invoice ${invoice.number}`}${isVoid ? ' · VOID · DO NOT PAY' : ''}${needsVerification ? ' · CACHED COPY — VERIFY BEFORE PAYMENT' : ''}`} detail={`${patient?.full_name ?? 'Patient'} · ${formatDate(invoice.issued_on)}`} demo={store.mode === 'demo'} /><tbody><tr><td>
         <DocumentHeader
           clinic={clinic}
           logo={logoOnDocuments(clinic)}
           accent={safeColor(clinic.brand_color)}
           right={(
             <div className="doc-title-block">
-              <div className="doc-kind">{Number(invoice.tax_paise || 0) > 0 ? 'Invoice · GST recorded' : 'Invoice'}</div>
-              <div className="doc-number mono">{invoice.number}</div>
+              <div className="doc-kind">{isDraft ? 'Draft · not a bill yet' : Number(invoice.tax_paise || 0) > 0 ? 'Invoice · GST recorded' : 'Invoice'}</div>
+              <div className="doc-number mono">{isDraft ? '— no number until issued —' : invoice.number}</div>
               <div className="doc-date">{formatDate(invoice.issued_on)}</div>
               <span className={`doc-stamp ${settled ? 'paid' : 'due'}`}>
-                {invoice.status === 'void' ? 'Void' : noCharge ? 'No balance due' : settled ? 'Paid in full' : meta.label}
+                {isVoid ? 'Void' : isDraft ? 'Draft' : noCharge ? 'No balance due' : settled ? 'Paid in full' : meta.label}
               </span>
             </div>
           )}

@@ -1,11 +1,13 @@
 # Server-confirmed writes — the path out of the safety stop
 
-**Status:** schema **35** implements steps 1–6 of the rollout below: `patients` via `upsert_patient()`,
+**Status:** schema **36** implements steps 1–6 of the rollout below: `patients` via `upsert_patient()`,
 tokens via `issue_token_confirmed()`, bookings via `book_appointment()`, visits via `save_consultation()`,
 payments via `record_payment()` / `reverse_payment()`, and the day close via `close_day()` — plus
-`void_invoice()`, the first of the two billing shapes that are not a payment. Each is exercised against a
+`void_invoice()` and `save_invoice()` / `issue_invoice()` — both billing shapes that are not a payment, except
+the in-place edit of an issued bill. Each is exercised against a
 real PostgreSQL in `scripts/qa/schema-pglite.mjs`, and each screen was repointed in the same commit that
-shipped its RPC. Remaining: **staff/clinics** (7), and a bill typed or edited by hand.
+shipped its RPC. Remaining: **staff/clinics** (7), and editing a bill that has already been issued (slice 2 of
+`PLAN-HAND-TYPED-BILL.md`).
 
 The live write stop stays on until each row of the rollout table is ticked, and it is lifted **one
 table at a time**, never in one commit.

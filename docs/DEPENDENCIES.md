@@ -2,7 +2,7 @@
 
 Complete inventory of every package in the locked tree.
 
-**App version:** 1.53.1 · **Lockfile:** v3 · **Installed tree:** 219 packages (16 direct — 11 runtime, 5 development — and 203 transitive)
+**App version:** 1.54.0 · **Lockfile:** v3 · **Installed tree:** 219 packages (16 direct — 11 runtime, 5 development — and 203 transitive)
 
 This file is **generated**. Do not edit it by hand:
 

@@ -305,7 +305,7 @@ export default function AppLayout() {
 
         <div className="page-wrap" style={{ padding: '0 20px' }}>
           <LicenseBanner />
-          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>A bill written by hand — a new invoice, or editing an existing one — is disabled.</strong> It still needs a server-confirmed, transaction-safe path, and none is built yet — nothing is queued and no form is kept as a draft. Patient records, tokens, bookings, visits, the bill a visit raises, payments, the day close and voiding a bill, clinic settings and your account <strong>are</strong> saved by the server. Do not use this build for patient care or billing until a bill can be written by hand safely.</div> : null}
+          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>Editing a bill that has already been issued is disabled.</strong> A bill written by hand is now saved by the server — as a draft with no number, or issued into the same series a visit's bill uses — and to correct an issued one you void it and raise a new one. An edit in place is not queued and nothing you type into it is kept — it is the last billing shape still being built. Patient records, tokens, bookings, visits, the bill a visit raises, payments, the day close, voiding a bill and writing a bill by hand, clinic settings and your account <strong>are</strong> saved by the server. Do not use this build for patient care or billing until that last one is done.</div> : null}
         </div>
 
         <Outlet />

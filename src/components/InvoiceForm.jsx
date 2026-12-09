@@ -4,6 +4,7 @@ import { useStore } from '../lib/store.jsx';
 import { appointmentInvoiceState } from '../lib/token-policy.mjs';
 import { paymentCoverage, validateInvoiceDraft } from '../lib/billing-safety.mjs';
 import { canAutoPriceConsultation } from '../lib/consultation-screen.mjs';
+import { canEditInvoice } from '../lib/invoice-write.mjs';
 import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
 import { useToast, Avatar, Badge, IconButton } from './ui.jsx';
 import { useKit } from './uikit/KitContext.jsx';
@@ -80,7 +81,7 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
     setLines((prev) => prev.map((l, i) => (i === index ? { ...l, service_id: service.id, name: service.name, category: service.category, rate: paiseToInput(service.price_paise) } : l)));
   }
 
-  async function submit() {
+  async function submit(issueNow = true) {
     if (savingRef.current) return;
     if (!patientId || !patient) { toast.error('Choose an available patient for this invoice.'); return; }
     if (formError) { toast.error(formError); return; }
@@ -94,6 +95,31 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
     savingRef.current = true;
     setSaving(true);
     try {
+      if (store.mode === 'live') {
+        // The database prices the lines, decides the totals and allocates the number. The screen sends what
+        // it knows: who, when, what was charged, and whether this bill is being handed over now or saved to
+        // finish later.
+        const { invoice: written, draft } = await store.saveInvoice({
+          invoiceId: invoice?.id ?? null,
+          patientId,
+          doctorId,
+          appointmentId: appointment?.id ?? invoice?.appointment_id ?? null,
+          issuedOn,
+          lines: totals.rows.map((r) => ({
+            service_id: r.service_id, name: r.name, category: r.category,
+            qty: Number(r.qty) || 1, rate_paise: r.rate_paise, discount: r.discountPaise, tax_rate: r.tax_rate ?? 0,
+          })),
+          discountPaise: totals.billDiscount,
+          notes,
+          issue: issueNow,
+        });
+        allowLeave();
+        toast.success(draft
+          ? 'Draft saved — it has no bill number and is not counted in the day until you issue it.'
+          : `Invoice ${written.number} saved — ${formatMoney(written.total_paise)}.`);
+        onCreated?.(written);
+        return;
+      }
       const payload = {
         number: invoice?.number ?? (store.mode === 'demo' ? store.demoInvoiceNumber(issuedOn) : ''),
         patient_id: patientId,
@@ -136,11 +162,29 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
     }
   }
 
+  // Editing an issued bill is slice 2. The screen says so before a single field is touched, rather than
+  // letting somebody retype a whole bill and be refused at the end.
+  const editCheck = invoice && store.mode === 'live' ? canEditInvoice(invoice, store.role) : { ok: true, why: '' };
+  if (!editCheck.ok) {
+    return (
+      <div className="page">
+        <header className="consultation-workspace-head">
+          <Button variant="ghost" icon={ArrowLeft} onClick={onClose} type="button">Back</Button>
+          <div><h1>{invoice.number}</h1><p className="small muted">This bill cannot be edited.</p></div>
+        </header>
+        <div className="card pad stack">
+          <p role="alert" className="small">{editCheck.why}</p>
+          <p className="tiny muted">A bill is a document: its lines are what the patient was told. Correcting it means voiding it — the row stays, with a reason — and raising a new one.</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="page consultation-workspace">
       <header className="consultation-workspace-head">
         <Button variant="ghost" icon={ArrowLeft} onClick={onClose} type="button">Back</Button>
-        <div><h1>{invoice ? `Edit ${invoice.number}` : 'New invoice'}</h1><p className="small muted">{invoice ? nextNumber : store.mode === 'live' ? 'No invoice number assigned' : nextNumber} · GST {store.clinic?.gst_enabled ? 'enabled' : 'off'} · all amounts in INR</p></div>
+        <div><h1>{invoice ? `Edit ${invoice.number}` : 'New invoice'}</h1><p className="small muted">{invoice?.status === 'draft' ? 'Draft — no number until issued' : invoice ? nextNumber : store.mode === 'live' ? 'The number is allocated by the database when you issue it' : nextNumber} · GST {store.clinic?.gst_enabled ? 'enabled' : 'off'} · all amounts in INR</p></div>
       </header>
       <div className="consultation-workspace-body card pad stack">
       {appointment && !canAutoPriceConsultation(appointment.kind) ? <p className="small muted">Review and enter charges for this appointment type; no fee was guessed.</p> : null}
@@ -248,7 +292,10 @@ export default function InvoiceForm({ onClose, invoice, patient: presetPatient, 
       </div>
       <div className="consultation-workspace-actions">
         <Button variant="ghost" onClick={onClose} disabled={saving} type="button">Cancel</Button>
-        <Button variant="primary" onClick={submit} loading={saving} disabled={Boolean(formError)} type="button" icon={Receipt}>{invoice ? 'Save invoice' : formError ? 'Review invoice' : `Save · ${formatMoney(totals.total)}`}</Button>
+        {store.mode === 'live' && !invoice && store.role !== 'doctor' ? (
+          <Button variant="subtle" onClick={() => submit(false)} disabled={Boolean(formError) || saving} type="button">Save as draft</Button>
+        ) : null}
+        <Button variant="primary" onClick={() => submit(true)} loading={saving} disabled={Boolean(formError)} type="button" icon={Receipt}>{invoice ? 'Save draft' : formError ? 'Review invoice' : `Save & issue · ${formatMoney(totals.total)}`}</Button>
       </div>
     </div>
   );

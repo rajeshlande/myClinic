@@ -1,6 +1,6 @@
 /**
- * The seven writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
- * payments (33), the day close (34), the void (35).
+ * The eight writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
+ * payments (33), the day close (34), the void (35), the bill written by hand (36).
  *
  * These lived in the provider until 1.49.0, and the line-budget ratchet in the test suite stopped it:
  * `store.jsx` must stay under 1300 lines, because a provider that absorbs every feature is how a
@@ -26,6 +26,9 @@ import {
 } from './payment-write.mjs';
 import { dayClosePayload, describeDayCloseWriteError, readDayCloseResponse } from './dayclose-write.mjs';
 import { describeVoidError, readVoidResponse, voidPayload } from './invoice-void.mjs';
+import {
+  describeInvoiceWriteError, invoicePayload, issuePayload, readInvoiceResponse,
+} from './invoice-write.mjs';
 import { today } from './logic.mjs';
 
 /**
@@ -443,8 +446,103 @@ export function createConfirmedWrites({
     return { invoice: row, afterClose };
   }
 
+  /**
+   * Write a bill by hand (schema 36).
+   *
+   * The screen sends the lines; the database prices them, decides the number and allocates it — and, when
+   * the desk has not issued it yet, saves it as a draft that counts nowhere and takes no money. The same
+   * call edits a draft; an issued bill is refused until slice 2 exists.
+   */
+  async function saveInvoice({
+    invoiceId = null, patientId, doctorId = null, appointmentId = null,
+    issuedOn, lines = [], discountPaise = 0, notes = '', issue = false,
+  } = {}) {
+    if (mode !== 'live') {
+      // The demo workspace keeps its own arithmetic: there is no server to ask.
+      const body = {
+        patient_id: patientId ?? null,
+        doctor_id: doctorId || null,
+        appointment_id: appointmentId ?? null,
+        issued_on: issuedOn,
+        lines,
+        discount_paise: discountPaise,
+        notes,
+      };
+      if (invoiceId) {
+        await update('invoices', invoiceId, body);
+        return { invoice: { ...(getState().invoices ?? []).find((i) => i.id === invoiceId), ...body }, draft: false };
+      }
+      const created = await create('invoices', { ...body, status: issue ? 'unpaid' : 'draft' });
+      return { invoice: created, draft: !issue };
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so no bill can be written.');
+    if (!clinicId()) throw new Error('Open a clinic before writing a bill.');
+    if (!isOnline()) {
+      throw new Error('Bills are confirmed by the server, so none was written while you are offline. Nothing was queued.');
+    }
+    if (readOnly()) {
+      throw new Error('No bill was written: this clinic’s licence is read-only. Renew the subscription first.');
+    }
+
+    const { data, error } = await supabase.rpc('save_invoice', {
+      p_request_id: newClientId(),
+      p_invoice: invoicePayload({
+        clinicId: clinicId(), invoiceId, patientId, doctorId, appointmentId, issuedOn, lines, discountPaise, notes, issue,
+      }),
+    });
+    if (error) throw new Error(describeInvoiceWriteError(error));
+
+    const { row, draft } = readInvoiceResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      invoices: [row, ...(prev.invoices ?? []).filter((i) => i.id !== row.id)],
+    }));
+    return { invoice: row, draft };
+  }
+
+  /**
+   * Issue a draft (schema 36): the moment a bill gets its number and starts being a bill.
+   *
+   * Nothing else about it changes — the lines, the total and the day stay as the desk left them; only the
+   * number, the status and its place in the day's takings arrive.
+   */
+  async function issueInvoice(invoiceId) {
+    if (mode !== 'live') {
+      const invoice = (getState().invoices ?? []).find((i) => i.id === invoiceId);
+      if (!invoice) throw new Error('That bill is no longer open. Reload the billing list.');
+      // The demo workspace has no counter row: a draft there keeps whatever number it was given, or takes a
+      // plain sequence marker so the screen never shows a bill with no number at all.
+      const number = invoice.number && !String(invoice.number).startsWith('DRAFT/')
+        ? invoice.number
+        : `INV/${String(invoice.issued_on ?? '').slice(0, 4)}/${String(invoice.id).slice(0, 4).toUpperCase()}`;
+      await update('invoices', invoiceId, { number, status: 'unpaid' });
+      return { invoice: { ...invoice, number, status: 'unpaid' } };
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so a bill cannot be issued.');
+    if (!clinicId()) throw new Error('Open a clinic before issuing a bill.');
+    if (!isOnline()) {
+      throw new Error('Issuing a bill is confirmed by the server, so nothing was issued while you are offline. Nothing was queued.');
+    }
+    if (readOnly()) {
+      throw new Error('No bill was issued: this clinic’s licence is read-only.');
+    }
+
+    const { data, error } = await supabase.rpc('issue_invoice', {
+      p_request_id: newClientId(),
+      p_invoice: issuePayload({ clinicId: clinicId(), invoiceId }),
+    });
+    if (error) throw new Error(describeInvoiceWriteError(error));
+
+    const { row } = readInvoiceResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      invoices: [row, ...(prev.invoices ?? []).filter((i) => i.id !== row.id)],
+    }));
+    return { invoice: row };
+  }
+
   return {
     savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone,
-    recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice,
+    recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice,
   };
 }

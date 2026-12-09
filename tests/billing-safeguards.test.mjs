@@ -61,7 +61,7 @@ test('tracked collections count the date and method of each actual tracked event
 test('void invoice requests no payment, QR or WhatsApp', () => {
   const msg=invoiceMessage({clinic:{name:'Fiction',upi_id:'fake@upi'},patient:{full_name:'Fiction'},invoice:{id:'i',status:'void',number:'V',total_paise:10000}});
   assert.match(msg.text,/voided/);assert.doesNotMatch(msg.text,/Balance due|Pay by UPI/);
-  const view=read('src/pages/InvoiceView.jsx');assert.match(view,/!isVoid && !settled/);assert.match(view,/open=\{msgOpen && !isVoid\}/);
+  const view=read('src/pages/InvoiceView.jsx');assert.match(view,/!isVoid && !isDraft && !settled/);assert.match(view,/open=\{msgOpen && !isVoid\}/);
 });
 
 test('a live day close goes to the database, and the direct write stays guarded', () => {

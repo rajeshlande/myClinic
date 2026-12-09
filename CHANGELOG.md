@@ -3,6 +3,36 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.54.0] — 2026-12-10 · schema 36
+
+**A bill can be written by hand.** It was the last billing shape the safety banner named: a bill with no visit
+behind it had nowhere to come from, because the form still called the optimistic `store.create('invoices')` and
+the database had revoked every write on `invoices`. `save_invoice()` is that path, built to the owner's three
+answers.
+
+- **Drafted first.** A bill is saved as a **draft** — `DRAFT/<id>` instead of a number, `status: 'draft'`,
+  counted nowhere. `close_day()` no longer counts it as billed and `record_payment()` refuses it: a draft is
+  invisible to money until it is issued.
+- **Issued by its own act.** `issue_invoice()` allocates the number from the `clinic_counters` row inside its
+  own transaction, in the **same series a visit's bill uses** — one clinic, one numbering story, no gap when a
+  draft is thrown away. A discarded draft is voided with a reason; nothing is ever deleted.
+- **Owner and front desk write; the owner corrects.** The front desk raises bills and issues them; changing a
+  saved bill is the owner's. The doctor writes clinical notes, not bills.
+
+The screen never states a total: it sends patient, doctor, day, lines and discount, and the database computes
+`subtotal`, per-line tax, the bill discount and the total exactly as `computeInvoice()` does — the payload is
+refused by name if it carries `number`, `total_paise`, `status`, `paid_paise` or `branch_id`. There is no
+service catalogue table in this database, so the server owns the **arithmetic and the invariants**, not a price
+list it does not have; that is stated in the SQL rather than papered over.
+
+The racy `next_invoice_number()` is now revoked from `authenticated`: everything that needs a number asks the
+counter row inside its own transaction.
+
+**Paste `supabase/schema.sql` once.** Schema 36 adds `save_invoice()`, `issue_invoice()` and
+`allocate_invoice_number()`, and re-creates `record_payment()` and `close_day()` with one rule each. Still
+**6 of 7** — a bill is not row 7; staff/settings is, and it still refuses. **Editing an issued bill is slice
+2**, and the banner now says exactly that.
+
 ## [1.53.1] — 2026-12-10 · schema 35 (no schema change)
 
 **A stale banner, and the reason it could happen.** The safety strip is one sentence in one component, so
