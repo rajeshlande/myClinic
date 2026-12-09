@@ -39,6 +39,7 @@ import {
 } from './offline.js';
 import { FLUSH_INTERVAL_MS, SLOW_COOLDOWN_MS, flushGuard, syncStateAfterFlush, supabaseOutboxDb } from './offline-queue.js';
 import { mergeRemoteRow, mirrorState, readDemoSnapshot } from './offline-cache.js';
+import { describePatientWriteError, patientPayload } from './patient-write.mjs';
 
 /**
  * Write the signed-in user's own profile row if it is missing.
@@ -556,6 +557,49 @@ export function StoreProvider({ children, session }) {
    * three-way merge and a version check; missing columns fail without dropping data.
    * Offline live saves fail rather than queue; demo saves remain local.
    */
+  /**
+   * Save one patient (schema 29).
+   *
+   * In a live workspace this is the only way a patient row may be written: one RPC that
+   * authorises, allocates the code, commits and answers with the row. Nothing is queued, so
+   * nothing can be replayed twice, and the screen is told the truth — either the server
+   * committed the row and we keep *its* version, or the operator is told why it did not.
+   *
+   * Demo mode keeps the old local path, because the demo workspace is fictional and has no
+   * server to confirm anything.
+   */
+  const savePatient = useCallback(async (draft, { id } = {}) => {
+    const clinicId = stateRef.current.clinic?.id;
+    if (mode !== 'live') {
+      if (id) {
+        await update('patients', id, draft);
+        return { ...(stateRef.current.patients ?? []).find((row) => row.id === id), ...draft, id };
+      }
+      return create('patients', draft);
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so a patient cannot be saved.');
+    if (!navigator.onLine) {
+      throw new Error('Patient records are saved by the server, so this one was not saved while you are offline. Nothing was queued.');
+    }
+
+    const payload = patientPayload(draft, { clinicId, id });
+    const { data, error } = await supabase.rpc('upsert_patient', {
+      p_request_id: newClientId(),
+      p_patient: payload,
+    });
+    if (error) throw new Error(describePatientWriteError(error));
+
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row?.id || !row?.code) {
+      throw new Error('The server answered without the saved patient. Reload before continuing — do not retype the form.');
+    }
+    persistLocal((prev) => ({
+      ...prev,
+      patients: [row, ...(prev.patients ?? []).filter((p) => p.id !== row.id)],
+    }));
+    return row;
+  }, [mode, persistLocal, update, create]);
+
   const updateNow = useCallback(async (table, id, patch) => {
     const target = table === 'clinic' ? 'clinics' : table === 'profile' ? 'profiles' : table;
     // `updateNow` is the confirm-first path (see CONFIRM_FIRST_TABLES): read, compare, write with the
@@ -1137,7 +1181,7 @@ export function StoreProvider({ children, session }) {
     // sync surface
     online, pending, conflicts, syncState, lastSyncedAt, usingCache,
     flushNow: flush, resolveConflict, dismissConflict,
-    create, update, updateNow, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     refresh, resetDemo, enterDemo: bootDemo,
     // drug directory (schema 14) — searched on the server, always optional
@@ -1151,7 +1195,7 @@ export function StoreProvider({ children, session }) {
     syncCentralNow, probeCentral,
   }), [ready, error, savedAt, mode, needsOnboarding, state, session, online, pending, conflicts,
     syncState, lastSyncedAt, usingCache, flush, resolveConflict, dismissConflict,
-    create, update, updateNow, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     resetDemo, bootDemo, refresh, searchDrugDirectory,
     currentStaff, role, allowedBranchIds, scopedRows, branchScope, branchOptions, switchable,

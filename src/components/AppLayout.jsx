@@ -305,7 +305,7 @@ export default function AppLayout() {
 
         <div className="page-wrap" style={{ padding: '0 20px' }}>
           <LicenseBanner />
-          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>Clinical, patient-record and billing actions are temporarily disabled.</strong> Server-confirmed, transaction-safe saving is not yet available. Forms are not saved drafts; do not use this build for patient care or billing.</div> : null}
+          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>Clinical and billing actions are temporarily disabled.</strong> Server-confirmed, transaction-safe saving is not yet available. Forms are not saved drafts; do not use this build for patient care or billing.</div> : null}
         </div>
 
         <Outlet />

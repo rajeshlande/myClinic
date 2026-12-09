@@ -145,7 +145,7 @@ export default function PatientDetail() {
     try {
       if (!can(role, 'patient:archive')) throw new Error('Only a doctor or owner can change archive status.');
       const restoring = Boolean(patient.archived);
-      await store.update('patients', patient.id, { archived: !restoring });
+      await store.savePatient({ archived: !restoring }, { id: patient.id });
       toast.success(restoring ? 'Patient restored.' : 'Patient archived. Records are retained.');
       setDeleteOpen(false);
       navigate('/app/patients');

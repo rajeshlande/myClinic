@@ -428,7 +428,9 @@ test('the registry gate rejects a version that never shipped', () => {
   const sql = `${row(1, '1.46.0')}\n${row(2, '9.9.9')}`;
   const problems = registryProblems({ sql, changelog, schemaVersion: 2, appVersion: '1.47.0' });
   assert.ok(problems.some((p) => /9\.9\.9.*not a released heading/.test(p)), 'invented version is caught');
-  assert.ok(problems.some((p) => /§2 must record this release/.test(p)), 'the newest level must name this build');
+  // A build may not require a level that has no row — including the level it declares.
+  assert.ok(registryProblems({ sql: row(1, '1.46.0'), changelog, schemaVersion: 3, appVersion: '1.47.0' })
+    .some((p) => /§3 row|contiguous/.test(p)), 'a missing level row is caught');
   const future = `${row(1, '1.46.0')}\n${row(2, '1.99.0')}`;
   assert.ok(registryProblems({ sql: future, changelog, schemaVersion: 2, appVersion: '1.47.0' })
     .some((p) => /newer than this build/.test(p)), 'a future release is caught');

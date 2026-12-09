@@ -120,7 +120,7 @@ commit** that repoints the UI at its RPC, and never before its tests pass.
 
 | # | table | what must be proven first | stop lifted when |
 |---|---|---|---|
-| 1 | `patients` | code allocation under concurrent inserts, plus duplicate-code detection on legacy rows | **SQL done** (`upsert_patient`, counters, idempotency, grants revoked — PGlite-verified); **UI pending** |
+| 1 | `patients` | code allocation under concurrent inserts, plus duplicate-code detection on legacy rows | **done in 1.47.1** — `upsert_patient` + counters + idempotency, grants revoked, the screen repointed, PGlite-verified |
 | 2 | `appointments` / tokens | two desks issuing tokens for one doctor at the same instant never collide | `book_appointment` + `issue_token` |
 | 3 | `invoices` / payments | lost response → `write_status` says committed, no second payment | `record_payment`, `void_invoice` |
 | 4 | `consultations` | one transaction covers consultation + status + invoice + recall, or none of them | `save_consultation` |

@@ -13,9 +13,14 @@
  *   1. every recorded version is a version that exists as a released heading in CHANGELOG.md
  *      (no typos, no invented numbers, nothing "planned");
  *   2. no row claims a release in the future (`version > APP_VERSION`);
- *   3. the row for `SCHEMA_VERSION` — the level this build needs — names *this* release, because a
- *      level that has never shipped cannot be required by a clinic's database;
- *   4. levels are contiguous from 1 to `SCHEMA_VERSION`, so a gap cannot hide.
+ *   3. the level this build requires (`SCHEMA_VERSION`) has a row at all, and levels are
+ *      contiguous up to it, so a gap cannot hide — a build cannot demand a level that was never
+ *      registered.
+ *
+ * Note what rule 3 does *not* say: the newest row does not have to name the current release. It
+ * records the release that first shipped the level, and a later release that changes no schema
+ * (1.47.1, for instance) leaves that history alone. Requiring equality here reproduced the very
+ * trap this file exists to remove, one level down — it went red on the first patch bump after 29.
  */
 import { compareVersions } from '../../src/lib/version.js';
 
@@ -66,10 +71,8 @@ export function registryProblems({ sql, changelog, schemaVersion, appVersion }) 
     problems.push(`a registry row exists above SCHEMA_VERSION (${schemaVersion}): ${levels.filter((n) => n > schemaVersion).join(', ')}`);
   }
 
-  const newest = rowFor(sql, schemaVersion);
-  if (!newest) problems.push(`SCHEMA_VERSION is ${schemaVersion} but there is no §${schemaVersion} row`);
-  else if (newest.version !== appVersion) {
-    problems.push(`§${schemaVersion} must record this release (${appVersion}); it records ${newest.version}`);
+  if (!rowFor(sql, schemaVersion)) {
+    problems.push(`SCHEMA_VERSION is ${schemaVersion} but there is no §${schemaVersion} row`);
   }
 
   return problems;

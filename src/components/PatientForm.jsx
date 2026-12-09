@@ -4,7 +4,7 @@ import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
 import { ArrowLeft } from 'lucide-react';
 import { useToast } from './ui.jsx';
 import { useKit } from './uikit/KitContext.jsx';
-import { BLOOD_GROUPS, CHRONIC_TAGS, GENDERS, ageLabel, patientCode, validatePatient } from '../lib/logic.mjs';
+import { BLOOD_GROUPS, CHRONIC_TAGS, GENDERS, ageLabel, validatePatient } from '../lib/logic.mjs';
 import { localISO } from '../lib/dates.mjs';
 
 const blank = {
@@ -27,11 +27,10 @@ export default function PatientForm({ onClose, patient, onCreated }) {
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target?.value ?? e }));
   const toggleTag = (tag) => setDraft((d) => ({ ...d, tags: d.tags.includes(tag) ? d.tags.filter((t) => t !== tag) : [...d.tags, tag] }));
 
-  const nextCode = useMemo(() => {
-    if (patient?.code) return patient.code;
-    const max = store.patients.reduce((m, p) => Math.max(m, Number(String(p.code).replace(/\D/g, '')) || 0), 0);
-    return patientCode(max + 1);
-  }, [store.patients, patient]);
+  // The patient code is allocated by the database (schema 29), so a new record has no number
+  // to show yet. Guessing one here is what the old allocator did — and it guessed from
+  // whatever this browser happened to have cached.
+  const nextCode = useMemo(() => patient?.code ?? null, [patient]);
 
   async function submit(e) {
     e?.preventDefault();
@@ -43,7 +42,6 @@ export default function PatientForm({ onClose, patient, onCreated }) {
     setSaving(true);
     try {
       const payload = {
-        code: nextCode,
         full_name: draft.full_name.trim(),
         phone: draft.phone.trim(),
         email: draft.email.trim(),
@@ -70,15 +68,12 @@ export default function PatientForm({ onClose, patient, onCreated }) {
           ? (draft.wa_opt_out_at || new Date().toISOString())
           : null,
       };
-      let saved;
-      if (patient) {
-        await store.update('patients', patient.id, payload);
-        saved = { ...patient, ...payload };
-        toast.success('Patient record updated.');
-      } else {
-        saved = await store.create('patients', payload);
-        toast.success(`${payload.full_name} registered as ${payload.code}.`);
-      }
+      // One call, one answer: in a live workspace `savePatient` is an RPC that allocates the
+      // code and returns the committed row; in the demo it writes locally as it always did.
+      const saved = await store.savePatient(payload, patient ? { id: patient.id } : {});
+      toast.success(patient
+        ? 'Patient record saved by the server.'
+        : `${saved.full_name ?? payload.full_name} registered as ${saved.code}.`);
       allowLeave();
       onCreated?.(saved);
     } catch (err) {
@@ -93,7 +88,7 @@ export default function PatientForm({ onClose, patient, onCreated }) {
     <div className="page consultation-workspace">
       <header className="consultation-workspace-head">
         <Button variant="ghost" icon={ArrowLeft} onClick={onClose} type="button">Back</Button>
-        <div><h1>{patient ? 'Edit patient' : 'Register a patient'}</h1><p className="small muted">Patient ID {nextCode} · created automatically</p></div>
+        <div><h1>{patient ? 'Edit patient' : 'Register a patient'}</h1><p className="small muted">{nextCode ? `Patient ID ${nextCode}` : 'Patient ID allocated by the server on save'}</p></div>
       </header>
       <div className="consultation-workspace-body card pad stack">
       <form className="stack" onSubmit={submit} noValidate>

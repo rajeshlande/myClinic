@@ -3,6 +3,32 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.47.1] — 2026-12-09 · schema 29
+
+**The patient screen now uses the write path schema 29 built for it.** Registering or editing a patient
+is one call to `upsert_patient()`: the database authorises the caller, allocates the patient code,
+commits the row and answers with it. What the screen shows afterwards is the row the server returned.
+
+**The form stopped inventing a number.** It used to compute `PT-000nn` by reading every patient this
+browser had cached and adding one, which is a guess that holds only while nobody deletes and nobody else
+is typing at the same desk. It no longer sends a code at all — the newest number is not knowable before
+the commit, so the field says the ID is allocated on save.
+
+**A failure now names its cause.** The most likely one is that the app was deployed before
+`supabase/schema.sql` was pasted, and PostgREST answers that with `PGRST202` — "Could not find the
+function". That is now a sentence telling the operator to paste the SQL, rather than a network error
+they cannot act on. Refusals for role, licence, archive permission, a patient that has moved clinic and
+a duplicate code each say what happened to the record, because the person at the desk needs to know
+whether it was saved.
+
+**Nothing enters the outbox.** A patient write is refused offline rather than queued: an unconfirmed
+patient row is a record the clinic believes exists. The queue-backed path still refuses `patients`
+outright, so this is a new door, not a hole in the stop. Archiving and restoring go through the same
+function, which is also what carries the schema 25 rule that only a doctor or the owner may do it.
+
+**Demonstration mode is unchanged** — it is fictional, has no server to confirm anything, and keeps the
+local path.
+
 ## [1.47.0] — 2026-12-09 · schema 29
 
 **The first clinical write moves onto the server.** Patients were the last table still written straight
