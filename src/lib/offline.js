@@ -495,6 +495,20 @@ export function assertFinalWriteAvailable(mode, table) {
 }
 export function containsGuardedWrites(ops) { return ops.some((op) => GUARDED_FINAL_TABLES.includes(op.table)); }
 
+/**
+ * Tables that may be written live **only** through `store.updateNow`, which is confirm-first by
+ * construction: it refuses to run offline, reads the current row, refuses a save when another device
+ * changed the same field, writes `where id = … and updated_at = …` so a lost race cannot overwrite,
+ * and persists *the row the server returned*. Nothing is queued, so nothing can be replayed twice.
+ *
+ * `clinics` qualifies because a settings row is one row: no numbering, no money moving, no multi-row
+ * atomic boundary, and the database already restricts the update to the clinic owner
+ * (`clinics_owner_write`). That is exactly the set of risks the stop exists for, and none of them is
+ * present here. Everything that creates a branch, moves a patient, records a payment or closes a day
+ * stays guarded: those still need the transactional RPCs in docs/SERVER-CONFIRMED-WRITES.md.
+ */
+export const CONFIRM_FIRST_TABLES = Object.freeze(['clinics']);
+
 /** Preserve new operations appended while an earlier snapshot was replaying. */
 export function mergeReplayedOutbox(snapshot, current, remaining) {
   const attempted = new Set(snapshot.map((op) => op.op_id));

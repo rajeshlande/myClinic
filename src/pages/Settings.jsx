@@ -152,7 +152,6 @@ export default function Settings() {
 
   async function saveClinic(section) {
     if (!canEdit) { toast.error('Only an active owner can change clinic settings.'); return; }
-    if (store.mode === 'live') { toast.error('Live clinic settings are temporarily disabled pending server-side safeguards. Nothing was saved.'); return; }
     setSaving(true);
     try {
       let patch;
@@ -188,8 +187,8 @@ export default function Settings() {
         patch = { upi_id: vpa, upi_payee_name: String(clinic.upi_payee_name ?? '').trim(),
           upi_qr_on_invoices: clinic.upi_qr_on_invoices !== false };
       } else throw new Error('Choose a settings section to save.');
-      await store.updateNow('clinic', store.clinic.id, patch);
-      toast.success('Demo settings saved.');
+      const result = await store.updateNow('clinic', store.clinic.id, patch);
+      toast.success(result?.unchanged ? 'Nothing to change.' : store.mode === 'live' ? 'Settings saved to the server.' : 'Demo settings saved.');
     } catch (e) {
       const explained = rememberError(e, 'Save clinic settings');
       toast.error(explained.message, explained.hint);
@@ -281,7 +280,7 @@ export default function Settings() {
       roleLabel={ROLE_LABEL[role]}
       roleBlurb={ROLE_BLURB[role]}
       notice={store.mode === 'live' && canEdit
-        ? <div role="status" className="notice warn">Live clinic, booking, branding, billing and branch changes are temporarily paused until server-side safeguards are verified. Profile saves require an online server response.</div>
+        ? <div role="status" className="notice warn">Clinic profile, fees, hours, branding, booking link and tax settings save only with an online, server-confirmed response — and only for the clinic owner. Creating branches and changing staff are still paused until their server-side safeguards are verified.</div>
         : null}
     >
       {panels[activeTab] ?? null}

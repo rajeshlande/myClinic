@@ -117,7 +117,9 @@ test('saving the clinic no longer writes a made-up slug into the row', () => {
   // `slug: … || 'clinic'` on the update patch is what silently made the field and
   // the database disagree; live writes remain paused until an atomic claim is verified.
   assert.doesNotMatch(body, /slug: clinicState\.slug \|\|/);
-  assert.match(body, /store\.mode === 'live'[\s\S]*?temporarily disabled/);
+  // Live saves are allowed again — but only down the confirm-first path, never the queue.
+  assert.match(body, /await store\.updateNow\('clinic', store\.clinic\.id, patch\)/);
+  assert.doesNotMatch(body, /Live clinic settings are temporarily disabled/);
   assert.match(body, /section === 'booking'/);
   assert.match(body, /patch = \{ slug, booking_enabled/);
 });

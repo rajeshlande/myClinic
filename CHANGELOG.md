@@ -19,6 +19,16 @@ day closes, staff and clinic settings. Unconfirmed patient writes are not a less
 is a record the operator believes exists, and a patient code allocated on the client can collide.
 Viewing, demo mode and the public booking page are unaffected, and nothing already saved is touched.
 
+**Clinic settings save again, by the only route that was ever safe.** The stop made the settings
+screen read-only, which left an owner unable to name their own clinic. But a settings row is one row —
+no numbering, no money moving, no multi-row transaction — and `store.updateNow` already does what the
+stop exists to demand: it refuses to run offline, reads the row, refuses the save if another device
+changed the same field, writes `where id = … and updated_at = …` so a lost race cannot overwrite, and
+keeps the row the server returned. The database already restricts that update to the clinic owner
+(`clinics_owner_write`). So `clinics` is now exempt from the stop inside `updateNow` **only** —
+`CONFIRM_FIRST_TABLES`, one entry, asserted by tests — and the queue-backed path still refuses it
+outright. Creating branches and changing staff stay paused; they need the RPCs.
+
 **Signing in, and staying signed in.** Settings gains a two-step card: a verified authenticator
 factor is enrolled with TOTP, and the app shell is a wall a session that holds one cannot pass
 without presenting it. An idle session locks itself, the lock screen covers the full viewport at

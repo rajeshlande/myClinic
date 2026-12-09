@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { availableSlots, appointmentHoursError } from '../src/lib/schedule.mjs';
 import { affectedFutureAppointments, validQuietHours } from '../src/lib/settings-safety.mjs';
-import { assertFinalWriteAvailable, containsGuardedWrites } from '../src/lib/offline.js';
+import { readFileSync } from 'node:fs';
+import { assertFinalWriteAvailable, containsGuardedWrites, CONFIRM_FIRST_TABLES, GUARDED_FINAL_TABLES } from '../src/lib/offline.js';
+const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const clinic = { sessions: [{start:'09:00',end:'20:00'}], closed_weekdays: [], closed_dates: [] };
 const doctor = { id:'doctor', sessions:[{start:'09:00',end:'19:00'}] };
 const appointment = {id:'a',doctor_id:'doctor',scheduled_on:'2030-06-05',scheduled_at:'18:00',duration_minutes:30,status:'booked'};
@@ -31,4 +33,37 @@ test('live clinic changes and legacy queued clinic writes are held', () => {
   assert.throws(()=>assertFinalWriteAvailable('live','clinics'),/temporarily disabled/);
   assert.doesNotThrow(()=>assertFinalWriteAvailable('demo','clinics'));
   assert.equal(containsGuardedWrites([{table:'clinics'}]),true);
+});
+
+/* ------------------------------------------- the one table allowed through, and why */
+
+test('only updateNow may write a guarded table live, and only for clinics', () => {
+  // Anything exempted must also be guarded: the exemption is an exception to the stop, not a way of
+  // quietly deleting a table from it. If a table leaves GUARDED_FINAL_TABLES, that is another decision.
+  for (const table of CONFIRM_FIRST_TABLES) assert.ok(GUARDED_FINAL_TABLES.includes(table), `${table} is exempted but not guarded`);
+  assert.deepEqual([...CONFIRM_FIRST_TABLES], ['clinics'], 'a settings row is the only shape that qualifies today');
+  // The exemption is invisible to the queue-backed path, which still refuses outright.
+  assert.throws(() => assertFinalWriteAvailable('live', 'clinics'), /temporarily disabled/);
+});
+
+test('the exemption lives in updateNow and nowhere else', () => {
+  const store = source('src/lib/store.jsx');
+  const body = store.slice(store.indexOf('const updateNow'), store.indexOf('const saveBookingSlug'));
+  assert.match(body, /CONFIRM_FIRST_TABLES\.includes\(target\)/);
+  // updateNow must stay confirm-first: offline refused, the version read, the version checked on
+  // write, and the row the server returned kept. A queue entry here would undo the whole argument.
+  assert.match(body, /!navigator\.onLine \|\| !supabase/);
+  assert.match(body, /\.eq\('updated_at', current\.updated_at\)/);
+  assert.match(body, /\.select\(\)\.maybeSingle\(\)/);
+  assert.doesNotMatch(body, /enqueue\(/);
+  // The generic queue-backed path keeps its guard untouched.
+  const generic = store.slice(store.indexOf('const update = useCallback'), store.indexOf('const updateNow'));
+  assert.match(generic, /assertFinalWriteAvailable\(mode, target\)/);
+});
+
+test('settings tells the owner what is paused instead of refusing the whole screen', () => {
+  const settings = source('src/pages/Settings.jsx');
+  assert.doesNotMatch(settings, /Live clinic settings are temporarily disabled/);
+  assert.match(settings, /await store\.updateNow\('clinic', store\.clinic\.id, patch\)/);
+  assert.match(settings, /Creating branches and changing staff are still paused/);
 });

@@ -35,7 +35,7 @@ import {
   TABLES, mergeFields, readCache, readAnyCache, writeCache, purgeExpiredCache, readOutbox, writeOutbox, enqueue,
   unsealOfflineWork, hasSealedWork,
   newClientId, replayOutbox, readSyncMeta, writeSyncMeta,
-  assertFinalWriteAvailable, containsGuardedWrites, readConflicts, writeConflicts, mergeReplayedOutbox,
+  assertFinalWriteAvailable, containsGuardedWrites, CONFIRM_FIRST_TABLES, readConflicts, writeConflicts, mergeReplayedOutbox,
 } from './offline.js';
 import { FLUSH_INTERVAL_MS, SLOW_COOLDOWN_MS, flushGuard, syncStateAfterFlush, supabaseOutboxDb } from './offline-queue.js';
 import { mergeRemoteRow, mirrorState, readDemoSnapshot } from './offline-cache.js';
@@ -558,7 +558,10 @@ export function StoreProvider({ children, session }) {
    */
   const updateNow = useCallback(async (table, id, patch) => {
     const target = table === 'clinic' ? 'clinics' : table === 'profile' ? 'profiles' : table;
-    assertFinalWriteAvailable(mode, target);
+    // `updateNow` is the confirm-first path (see CONFIRM_FIRST_TABLES): read, compare, write with the
+    // version it read, keep what the server returns. The generic stop is for the queue-backed write
+    // path below, which this is not. Every other caller still hits assertFinalWriteAvailable.
+    if (!(mode === 'live' && CONFIRM_FIRST_TABLES.includes(target))) assertFinalWriteAvailable(mode, target);
     const baseRow = table === 'clinic' ? stateRef.current.clinic
       : table === 'profile' ? stateRef.current.profile
         : (stateRef.current[table] ?? []).find((r) => r.id === id);
