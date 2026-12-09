@@ -269,7 +269,12 @@ const logRows = async () => operatorRows(
 const entryFor = (log, table, action = 'update') => log.find((r) => r.table_name === table && r.action === action);
 
 await signIn(seat.deskA);
+// Schema 33 revoked invoice inserts from every seat — a bill is raised by the visit that earns it or by
+// an owner-only path, never by a browser POST. So this fixture is created as the operator, then the seat
+// signs back in for the checks below.
+await db.exec('reset role');
 const qaInvoice = (await rows(`insert into public.invoices (clinic_id, patient_id, number, total_paise, status) values ($1, $2, 'QA-INV-1', 50000, 'draft') returning id`, [clinicA, qaPatient]))[0].id;
+await signIn(seat.deskA);
 // The row the front desk registered through the function is the one whose author is a seat.
 const deskPatientRow = (await rows("select id, code, created_by from public.patients where full_name = 'Real'"))[0];
 check('a row written through the function records the seat that called it', deskPatientRow.created_by === seat.deskA, String(deskPatientRow.created_by));
@@ -606,6 +611,57 @@ check('and it does not move the prescription version the printed slip carries',
 const editedNotes = (await rows(saveVisitSql, [newRequest(), { clinic_id: clinicA, id: withRecall.consultation.id, advice: 'review in 3 days' }]))[0].r;
 check('while a change to the notes does move it',
   editedNotes?.consultation?.rx_version === withRecall.consultation.rx_version + 1, `v${editedNotes?.consultation?.rx_version}`);
+
+// ---- schema 33 · payments: an append-only ledger, taken under the invoice lock
+const paySql = 'select public.record_payment($1::uuid, $2::jsonb) as r';
+const reverseSql = 'select public.reverse_payment($1::uuid, $2::jsonb) as r';
+const bill = visit.invoice;                     // the draft bill the visit raised
+const half = Math.floor(bill.total_paise / 2);
+
+await signIn(seat.deskA);
+const partPmt = (await rows(paySql, [newRequest(), { clinic_id: clinicA, invoice_id: bill.id, amount_paise: half, method: 'upi', reference: 'UTR123' }]))[0].r;
+check('a part payment is a ledger row, and the invoice becomes partial',
+  partPmt?.invoice?.paid_paise === half && partPmt.invoice.status === 'partial', `${partPmt?.invoice?.paid_paise} ${partPmt?.invoice?.status}`);
+check('and it records who took it, by which method',
+  partPmt?.payment?.taken_by != null && partPmt.payment.method === 'upi' && partPmt.payment.reference === 'UTR123');
+const over = await refuse(paySql, [newRequest(), { clinic_id: clinicA, invoice_id: bill.id, amount_paise: bill.total_paise, method: 'cash' }]);
+check('a payment larger than the balance is refused', /more than the balance/.test(over), over || 'ALLOWED');
+const future = await refuse(paySql, [newRequest(), { clinic_id: clinicA, invoice_id: bill.id, amount_paise: 100, method: 'cash', paid_on: '2099-01-01' }]);
+check('a payment dated in the future is refused', /future/.test(future), future || 'ALLOWED');
+const badField = await refuse(paySql, [newRequest(), { clinic_id: clinicA, invoice_id: bill.id, amount_paise: 100, cashback: 5 }]);
+check('a payload field the payment function does not know is refused too', /unknown payment field/.test(badField), badField || 'ALLOWED');
+
+// The ledger is the thing that has to be trustworthy: no seat may write it directly.
+const ledgerWrite = await refuse("insert into public.invoice_payments (clinic_id, invoice_id, amount_paise) values ($1, $2, 1)", [clinicA, bill.id]);
+check('no signed-in seat can append to the payment ledger directly', /permission denied/.test(ledgerWrite), ledgerWrite || 'ALLOWED');
+const ledgerRewrite = await refuse("update public.invoice_payments set amount_paise = 1");
+check('nor rewrite a payment it can read', /permission denied/.test(ledgerRewrite), ledgerRewrite || 'ALLOWED');
+
+const settleId = newRequest();
+const settled = (await rows(paySql, [settleId, { clinic_id: clinicA, invoice_id: bill.id, amount_paise: bill.total_paise - half, method: 'cash' }]))[0].r;
+check('the rest settles the bill', settled?.invoice?.status === 'paid' && settled.invoice.paid_paise === bill.total_paise, settled?.invoice?.status);
+const replayPay = (await rows(paySql, [settleId, { clinic_id: clinicA, invoice_id: bill.id, amount_paise: bill.total_paise - half, method: 'cash' }]))[0].r;
+const ledgerRows = (await operatorRows('select count(*)::int as n from public.invoice_payments where invoice_id = $1', [bill.id]))[0].n;
+check('and a replayed payment is answered, not taken twice', replayPay.invoice.paid_paise === bill.total_paise && ledgerRows === 2, `${ledgerRows} rows`);
+
+// A reversal is the owner's, needs a reason, and undoes exactly one payment.
+const deskReverse = await refuse(reverseSql, [newRequest(), { clinic_id: clinicA, invoice_id: bill.id, reason: 'wrong amount' }]);
+check('the front desk cannot reverse a payment', /only the clinic owner/.test(deskReverse), deskReverse || 'ALLOWED');
+await signIn(seat.ownerA);
+const noReason = await refuse(reverseSql, [newRequest(), { clinic_id: clinicA, invoice_id: bill.id }]);
+check('a reversal without a reason is refused', /needs a reason/.test(noReason), noReason || 'ALLOWED');
+const reversed = (await rows(reverseSql, [newRequest(), { clinic_id: clinicA, invoice_id: bill.id, reason: 'wrong amount' }]))[0].r;
+check('the owner reverses the last payment and the balance comes back',
+  reversed?.invoice?.status === 'partial' && reversed.invoice.paid_paise === half, `${reversed?.invoice?.paid_paise} ${reversed?.invoice?.status}`);
+check('the reversal names the payment it undoes and keeps the ledger append-only',
+  reversed?.reversal?.reverses_id === settled.payment.id && reversed.reversal.amount_paise === bill.total_paise - half);
+// Naming the same payment again is refused: one payment, one reversal, however many times it is asked.
+const again = await refuse(reverseSql, [newRequest(), { clinic_id: clinicA, invoice_id: bill.id, payment_id: settled.payment.id, reason: 'again' }]);
+check('a reversed payment cannot be reversed twice', /already been reversed/.test(again), again || 'ALLOWED');
+// And the ledger is readable by the seats that own the money, with the reversal pointing at its payment.
+const ledgerSeen = (await rows('select kind, amount_paise, reverses_id from public.invoice_payments where invoice_id = $1 order by created_at', [bill.id]));
+check('the front desk can read every row taken against the bill',
+  ledgerSeen.length === 3 && ledgerSeen.filter((r) => r.kind === 'reversal').length === 1, `${ledgerSeen.length} rows`);
 
 // Clinical notes are the doctor's: the front desk cannot write them.
 await signIn(seat.deskA);

@@ -1,5 +1,6 @@
 /**
- * The four writes the database confirms — patients (29), tokens (30), bookings (31), visits (32).
+ * The five writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
+ * payments (33).
  *
  * These lived in the provider until 1.49.0, and the line-budget ratchet in the test suite stopped it:
  * `store.jsx` must stay under 1300 lines, because a provider that absorbs every feature is how a
@@ -18,7 +19,11 @@ import { describeTokenWriteError, readTokenResponse, tokenPayload } from './toke
 import { appointmentPayload, describeAppointmentWriteError, readAppointmentResponse } from './appointment-write.mjs';
 import {
   consultationPayload, describeConsultationWriteError, followUpPayload, readConsultationResponse,
+  visitInvoicePayload,
 } from './consultation-write.mjs';
+import {
+  describePaymentWriteError, paymentPayload, readPaymentResponse, reversalPayload,
+} from './payment-write.mjs';
 import { today } from './logic.mjs';
 
 /**
@@ -244,5 +249,120 @@ export function createConfirmedWrites({
     return row;
   }
 
-  return { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone };
+  /**
+   * Record one payment against an invoice (schema 33).
+   *
+   * The database locks the invoice, appends a ledger row and recomputes the bill from the ledger. The
+   * screen is told the invoice it now owes — never the sheet's own preview — because the number the
+   * operator believes was collected has to be the number the day close will count.
+   */
+  async function recordPayment(invoiceId, { amountPaise, method, reference, paidOn } = {}) {
+    if (mode !== 'live') {
+      const invoice = (getState().invoices ?? []).find((i) => i.id === invoiceId);
+      if (!invoice) throw new Error('That invoice is no longer open. Reload the billing list.');
+      const paid = Math.min(Number(invoice.paid_paise || 0) + Math.trunc(Number(amountPaise) || 0), Number(invoice.total_paise || 0));
+      await update('invoices', invoiceId, {
+        paid_paise: paid,
+        status: paid >= Number(invoice.total_paise || 0) ? 'paid' : paid > 0 ? 'partial' : 'unpaid',
+        method: method ?? invoice.method,
+        payment_ref: String(reference ?? '').trim().slice(0, 60),
+      });
+      return { invoice: { ...invoice, paid_paise: paid }, payment: null };
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so a payment cannot be recorded.');
+    if (!clinicId()) throw new Error('Open a clinic before taking a payment.');
+    if (!isOnline()) {
+      throw new Error('Payments are confirmed by the server, so none was recorded while you are offline. Nothing was queued — check the bill before retaking the money.');
+    }
+    if (readOnly()) {
+      throw new Error('No payment was recorded: this clinic’s licence is read-only. Renew the subscription first.');
+    }
+
+    const { data, error } = await supabase.rpc('record_payment', {
+      p_request_id: newClientId(),
+      p_payment: paymentPayload({ clinicId: clinicId(), invoiceId, amountPaise, method, reference, paidOn }),
+    });
+    if (error) throw new Error(describePaymentWriteError(error));
+
+    const { invoice, payment } = readPaymentResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      invoices: [invoice, ...(prev.invoices ?? []).filter((i) => i.id !== invoice.id)],
+    }));
+    return { invoice, payment };
+  }
+
+  /**
+   * Reverse one payment — the owner's correction (schema 33).
+   *
+   * Nothing is edited or deleted: a reversal is a second ledger row naming the payment it undoes, with a
+   * reason and a name. `paymentId` omitted means "the newest payment still standing", which is the
+   * mistake the desk just made rather than one from last week.
+   */
+  async function reversePayment(invoiceId, { paymentId = null, reason } = {}) {
+    if (mode !== 'live') {
+      const invoice = (getState().invoices ?? []).find((i) => i.id === invoiceId);
+      if (!invoice) throw new Error('That invoice is no longer open. Reload the billing list.');
+      await update('invoices', invoiceId, { paid_paise: 0, status: 'unpaid' });
+      return { invoice: { ...invoice, paid_paise: 0, status: 'unpaid' }, reversal: null };
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so a payment cannot be reversed.');
+    if (!clinicId()) throw new Error('Open a clinic before reversing a payment.');
+    if (!isOnline()) {
+      throw new Error('Reversals are confirmed by the server, so none was recorded while you are offline. Nothing was queued.');
+    }
+    if (readOnly()) {
+      throw new Error('No reversal was recorded: this clinic’s licence is read-only.');
+    }
+
+    const { data, error } = await supabase.rpc('reverse_payment', {
+      p_request_id: newClientId(),
+      p_reversal: reversalPayload({ clinicId: clinicId(), invoiceId, paymentId, reason }),
+    });
+    if (error) throw new Error(describePaymentWriteError(error));
+
+    const { invoice, reversal } = readPaymentResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      invoices: [invoice, ...(prev.invoices ?? []).filter((i) => i.id !== invoice.id)],
+    }));
+    return { invoice, reversal };
+  }
+
+  /**
+   * Raise the bill for a visit that was saved without one (schema 32).
+   *
+   * The visit's own transaction does the billing, so this is not a second way to write an invoice — it is
+   * the same one, asked later. One invoice per appointment: pressing it twice returns the bill that exists
+   * rather than taking the patient's money twice.
+   */
+  async function raiseVisitInvoice(consultationId) {
+    if (mode !== 'live') {
+      return null;
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so a bill cannot be raised.');
+    if (!clinicId()) throw new Error('Open a clinic before raising a bill.');
+    if (!isOnline()) {
+      throw new Error('Bills are confirmed by the server, so none was raised while you are offline. Nothing was queued.');
+    }
+    if (readOnly()) {
+      throw new Error('No bill was raised: this clinic’s licence is read-only.');
+    }
+
+    const { data, error } = await supabase.rpc('save_consultation', {
+      p_request_id: newClientId(),
+      p_consultation: visitInvoicePayload({ clinicId: clinicId(), id: consultationId }),
+    });
+    if (error) throw new Error(describeConsultationWriteError(error));
+
+    const { row, invoice } = readConsultationResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      consultations: [row, ...(prev.consultations ?? []).filter((c) => c.id !== row.id)],
+      invoices: invoice ? [invoice, ...(prev.invoices ?? []).filter((i) => i.id !== invoice.id)] : prev.invoices,
+    }));
+    return invoice;
+  }
+
+  return { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice };
 }

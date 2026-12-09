@@ -73,6 +73,19 @@ export function followUpPayload({ clinicId, id, done = true } = {}) {
 }
 
 /**
+ * Bill a visit that was saved without a bill: the visit id, and the request to raise one.
+ *
+ * The desk often writes the notes first and takes the money after the patient has stopped talking — so
+ * "bill this visit" has to be available later, not only at save time. It is the same function with one
+ * flag, which means the bill still lands in the same place: one invoice per appointment, numbered by the
+ * counter, refused twice over if somebody presses it twice.
+ */
+export function visitInvoicePayload({ clinicId, id } = {}) {
+  if (!id) throw new Error('Billing a visit needs the visit it belongs to. Reload the chart and try again.');
+  return { clinic_id: clinicId ?? null, id, create_invoice: true };
+}
+
+/**
  * What the doctor is told when the database refuses the visit.
  *
  * Every message ends by saying the visit was **not** saved, because the worst outcome here is a doctor

@@ -3,6 +3,48 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.51.0] — 2026-12-10 · schema 33
+
+**Money had nowhere to go.** `CollectPayment` recorded a payment by writing `paid_paise` back over the
+invoice row — one number, overwritten in place — and the history of *who took what, by which method, on
+which day* lived in `payment_events`, a field that exists only in the demo workspace. In live mode the
+write stop refused the whole thing. A clinic could bill a visit (1.50.0) and then not take the money.
+
+`record_payment(p_request_id, p_payment)` appends one row to `invoice_payments` under the invoice's row
+lock, then recomputes the bill from the ledger. `reverse_payment(p_request_id, p_reversal)` appends the
+opposite row. Neither ever updates or deletes a payment, and the ledger has **no write grant at all** —
+`insert`, `update` and `delete` are revoked from `anon` and `authenticated`, so only the two functions can
+append to it.
+
+The owner's four decisions, as built:
+
+- **Append-only ledger.** Every payment is a row: amount, method, reference, day, and the seat that took
+  it. A mistake is a reversal row naming the payment it undoes, with a reason and a name — so the day's
+  cash can always be explained, months later, by somebody who was not there.
+- **Part payments are normal.** unpaid → partial → paid as the sum grows. The counter may take ₹200 of a
+  ₹500 bill and settle it tomorrow.
+- **Reversal is the owner's**, and needs a reason. The front desk asks.
+- **Owner and front desk take money** — the same two seats that may read and raise a bill. A doctor still
+  writes only the chart.
+
+Two rules worth knowing:
+
+- **The server never *discovers* money it was already told about.** `invoices.paid_paise` written by a
+  build from before the stop may be non-zero with no ledger rows behind it, so the recomputed total is
+  `greatest(invoices.paid_paise, sum(ledger))`. Those legacy amounts cannot be reversed — only rows can —
+  which is the honest limit of reconstructing a history that was never written down.
+- **The lock is the point.** Two counters taking the last ₹500 of one bill at the same instant: the second
+  waits, then reads a zero balance and is refused with the amount still due. A payment larger than the
+  balance, a payment dated in the future, and any payment against a void invoice are all refused inside
+  the transaction.
+
+`invoices.insert` is revoked from every seat as well: a bill is raised by the visit that earns it
+(1.50.0) or by an owner-only path, never by a browser POST.
+
+**Paste `supabase/schema.sql` once.** Schema 33 adds one table, two functions and one helper; re-running
+the whole file is the whole upgrade. That is 5 of 7 write paths live. Remaining: day close, and
+staff/settings.
+
 ## [1.50.0] — 2026-12-10 · schema 32
 
 **The visit now commits once, or not at all.** `ConsultationForm` saved a visit as three separate queued

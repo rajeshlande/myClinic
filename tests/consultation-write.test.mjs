@@ -104,7 +104,7 @@ test('the visit write sends a request id, refuses early on a read-only licence, 
   const store = source('src/lib/confirmed-writes.mjs');
   const start = store.indexOf('async function saveConsultation');
   assert.ok(start > 0, 'saveConsultation must be defined');
-  const body = store.slice(start, store.indexOf('return { savePatient'));
+  const body = store.slice(start, store.indexOf('async function setFollowUpDone'));
   assert.match(body, /rpc\('save_consultation', \{/);
   assert.match(body, /p_request_id: newClientId\(\)/);
   assert.match(body, /if \(readOnly\(\)\)/, 'the licence refusal is checked before the round trip');
@@ -113,7 +113,7 @@ test('the visit write sends a request id, refuses early on a read-only licence, 
 
 test('the provider hands saveConsultation out without growing past its budget', () => {
   const store = source('src/lib/store.jsx');
-  assert.match(store, /bookAppointment, saveConsultation, setFollowUpDone, remove/);
+  assert.match(store, /bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, remove/);
   assert.ok(store.split('\n').length <= 1300, 'store.jsx must stay inside the line budget');
 });
 

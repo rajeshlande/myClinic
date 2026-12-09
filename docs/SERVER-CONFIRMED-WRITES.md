@@ -1,10 +1,11 @@
 # Server-confirmed writes — the path out of the safety stop
 
-**Status:** schema **32** implements steps 1, 2, 3 and 5 of the rollout below: `patients` via
-`upsert_patient()`, tokens via `issue_token_confirmed()`, bookings via `book_appointment()`, and visits via
-`save_consultation()`. Each is exercised against a real PostgreSQL in `scripts/qa/schema-pglite.mjs`, and
-each screen was repointed in the same commit that shipped its RPC. Remaining: **invoices/payments** (step
-4), **day closes** (6) and **staff/clinics** (7).
+**Status:** schema **33** implements steps 1–5 of the rollout below: `patients` via `upsert_patient()`,
+tokens via `issue_token_confirmed()`, bookings via `book_appointment()`, visits via `save_consultation()`,
+and payments via `record_payment()` / `reverse_payment()`. Each is exercised against a real PostgreSQL in
+`scripts/qa/schema-pglite.mjs`, and each screen was repointed in the same commit that shipped its RPC.
+Remaining: **day closes** (6) and **staff/clinics** (7), plus the two billing shapes that are not a
+payment: a bill typed by hand, and voiding one.
 
 The live write stop stays on until each row of the rollout table is ticked, and it is lifted **one
 table at a time**, never in one commit.
@@ -107,7 +108,8 @@ lookup: `public.write_status(p_request_id)` returns `pending | committed | absen
 | `book_appointment(p_request_id, p_appt)` | `appointments` | doctor session, closure and overlap checks inside the transaction; issues the token when the appointment is today |
 | `issue_token(p_request_id, p_appointment)` | token callback | serialised per doctor per day |
 | `save_consultation(p_request_id, p_consultation)` | consultations (+ invoices) | **one** transaction: consultation + appointment status + draft invoice + follow-up date; both numbers from `clinic_counters`; an unknown payload field is refused |
-| `record_payment(p_request_id, p_invoice, p_amount_paise, p_mode)` | invoices | append-only ledger row; never updates `paid_paise` in place |
+| `record_payment(p_request_id, p_payment)` | invoices | **done in 1.51.0** — append-only `invoice_payments` row under the invoice's row lock; `paid_paise` becomes the ledger's cached total |
+| `reverse_payment(p_request_id, p_reversal)` | invoices | **done in 1.51.0** — owner-only, needs a reason, names the payment it undoes, and undoes it exactly once |
 | `void_invoice(p_request_id, p_invoice, p_reason)` | invoices | reversal ledger entry, not a delete |
 | `close_day(p_request_id, p_date)` | day_closes | recomputes from the ledger inside the transaction |
 | `save_staff(p_request_id, p_staff)` / `set_staff_branches` | staff | seat limits and role changes authorised server-side |
@@ -118,17 +120,17 @@ lookup: `public.write_status(p_request_id)` returns `pending | committed | absen
 Each row is a separate, deployable step. The guard entry for that table is removed **in the same
 commit** that repoints the UI at its RPC, and never before its tests pass.
 
-The rows were taken out of order once: **step 5 before step 4**. A visit is what the clinic does all day,
+The rows were taken out of order: **step 5 before step 4**. A visit is what the clinic does all day,
 and `save_consultation()` raises the draft invoice itself, so the screen needed a *transaction*, not a
-payment ledger. `record_payment`, `void_invoice` and `close_day` are still absent — which is why the
-banner still names them, and why a visit can be saved but the day cannot be closed.
+payment ledger. `close_day` is still absent — which is why the banner still names the day close, and why a
+visit can be saved and paid but the day cannot be closed.
 
 | # | table | what must be proven first | stop lifted when |
 |---|---|---|---|
 | 1 | `patients` | code allocation under concurrent inserts, plus duplicate-code detection on legacy rows | **done in 1.47.1** — `upsert_patient` + counters + idempotency, grants revoked, the screen repointed, PGlite-verified |
 | 2 | `appointments` / tokens | two desks issuing tokens for one doctor at the same instant never collide | **done in 1.48.0** — `issue_token_confirmed` + counters + idempotency + one-per-patient-per-day + the licence gate |
 | 3 | `appointments` / bookings | two desks booking one doctor at 10:00 never both win — and **overlap**, not only equal start times | **done in 1.49.0** — `book_appointment` create+reschedule, per-doctor advisory lock, overlap refused (`23P01`), walk-in tokens exempt, idempotent, licence-gated; `appointments.insert` revoked. The optional exclusion constraint is at the end of this file |
-| 4 | `invoices` / payments | lost response → `write_status` says committed, no second payment | `record_payment`, `void_invoice` |
+| 4 | `invoices` / payments | lost response → `write_status` says committed, no second payment | **done in 1.51.0** — `record_payment` / `reverse_payment`: append-only ledger under the invoice lock, part payments, owner-only reversal with a reason, no write grant on the ledger, `invoices.insert` revoked. `void_invoice` is **not** done: no screen voids one, and a void with money against it needs a rule first |
 | 5 | `consultations` | one transaction covers consultation + status + invoice + follow-up, or none of them | **done in 1.50.0** — `save_consultation` writes the chart entry, its prescription number, the appointment status and (at the desk's request) the draft invoice in one transaction; `rx_number` and the invoice number come from `clinic_counters` under a row lock; edits keep the number and bump `rx_version`; a follow-up is stored only when dated; a recall tick is the same call with the visit id and one field (and does not bump the version); an unknown payload field is refused. Steps 4 and 6 are unchanged by this |
 | 6 | `day_closes` | recomputed totals equal the ledger, under a concurrent payment | `close_day` |
 | 7 | `staff` / `clinics` | seat limits and role escalation rejected server-side | `save_staff`, `save_clinic_settings` |
@@ -162,6 +164,13 @@ payload field the function does not know about is **refused, not dropped**; a re
 follow-up without moving the version the printed slip carries, while a change to the notes does move it;
 a front-desk seat is refused the clinical write; and no seat can read `clinic_counters` or
 `write_requests`.
+
+And for payments (schema 33): a part payment appends one ledger row and leaves the bill `partial`; a
+payment larger than the balance, one dated in the future, one with an unknown field, and one against a
+void invoice are each refused inside the transaction; **no seat can append to the ledger or rewrite a
+payment**, yet the front desk can read every row taken against a bill; a replayed request id is answered
+without taking the money twice; only the owner may reverse, a reversal without a reason is refused, the
+reversal names the payment it undoes, and the same payment cannot be reversed twice.
 
 What it cannot prove, and the reason the banner still exists: a live click-through on the clinic's own
 deployment, a response lost mid-flight (the transaction is either committed or absent, but somebody has

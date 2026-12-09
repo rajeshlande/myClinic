@@ -138,12 +138,12 @@ test('the stop still holds on the queue-backed path for patients', () => {
   // became unusable as a word when tokens started working (1.48.1), and "bookings" left in 1.49.2 when
   // `book_appointment()` took over AppointmentForm (1.49.0 shipped the write and forgot the sentence —
   // which is the one direction this banner is not allowed to drift in).
-  // "consultations" left in 1.50.0 when `save_consultation()` took over ConsultationForm (schema 32).
-  // What stays in the banner is what a visit does *not* cover: a bill raised on its own, a payment taken
-  // against an existing bill, and the day close.
-  assert.match(layout, /Standalone invoices, payments against an existing bill, and day closes are disabled/);
-  assert.match(layout, /Patient records, tokens, bookings, visits \(with the draft bill a visit raises\), clinic settings and your account <strong>are<\/strong> saved by the server/);
-  assert.doesNotMatch(layout, /Consultations, invoices and day closes are disabled/);
+  // "consultations" left in 1.50.0 when `save_consultation()` took over ConsultationForm (schema 32),
+  // and "payments" left in 1.51.0 when `record_payment()` took over CollectPayment (schema 33). What stays
+  // in the banner is what neither covers: a bill typed by hand, and the day close.
+  assert.match(layout, /A bill written by hand — a new invoice, or editing an existing one — and day closes are disabled/);
+  assert.match(layout, /Patient records, tokens, bookings, visits, the bill a visit raises, payments against it, clinic settings and your account <strong>are<\/strong> saved by the server/);
+  assert.doesNotMatch(layout, /Standalone invoices, payments against an existing bill, and day closes are disabled/);
   assert.match(layout, /Do not use this build for patient care or billing/);
   // ...and it must not claim a safety property for the four that are still closed.
   assert.match(layout, /nothing is queued and no form is kept as a draft/);

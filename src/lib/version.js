@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.50.0';
-export const SCHEMA_VERSION = 32;
+export const APP_VERSION = '1.51.0';
+export const SCHEMA_VERSION = 33;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.51.0', date: '2026-12-10', schema: 33,
+    highlights: [
+      'Payments work in live mode: every payment is its own row in an append-only ledger, taken under the invoice\u2019s row lock, so two counters cannot both take the last of a bill.',
+      'An invoice\u2019s paid total is the ledger\u2019s sum, never a number a screen typed — and part payments are normal.',
+      'A reversal is the owner\u2019s, needs a reason, undoes one payment exactly once, and leaves both rows in place.',
+      'The ledger has no write grant at all: only the functions can append to it, and billing a visit that was saved without a bill goes through the same call.',
+    ],
+  },
   {
     version: '1.50.0', date: '2026-12-10', schema: 32,
     highlights: [

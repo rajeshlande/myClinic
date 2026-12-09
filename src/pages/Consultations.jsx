@@ -92,14 +92,18 @@ export default function Consultations() {
     billingRef.current = true;
     setBillingId(visit.id);
     try {
-      const raised = await store.create('invoices', {
-        number: invoiceNumber(store.invoices.length + 1, today()),
-        patient_id: patient.id, doctor_id: doctor.id, appointment_id: appointment.id,
-        consultation_id: visit.id, issued_on: today(),
-        lines: [{ service_id: 'svc-consult', name: 'Consultation', category: 'Consultation', qty: 1, rate_paise: fee, discount: 0, tax_rate: 0, total: fee }],
-        subtotal_paise: fee, discount_paise: 0, tax_paise: 0, total_paise: fee, paid_paise: 0,
-        method: 'cash', status: 'unpaid', notes: `Raised from consultation ${formatDate(visit.visited_on)}`,
-      });
+      // The visit's own transaction raises the bill, even though the notes were saved first: one function,
+      // one place that numbers an invoice, one place that decides whether this visit already has one.
+      const raised = store.mode === 'live'
+        ? await store.raiseVisitInvoice(visit.id)
+        : await store.create('invoices', {
+          number: invoiceNumber(store.invoices.length + 1, today()),
+          patient_id: patient.id, doctor_id: doctor.id, appointment_id: appointment.id,
+          consultation_id: visit.id, issued_on: today(),
+          lines: [{ service_id: 'svc-consult', name: 'Consultation', category: 'Consultation', qty: 1, rate_paise: fee, discount: 0, tax_rate: 0, total: fee }],
+          subtotal_paise: fee, discount_paise: 0, tax_paise: 0, total_paise: fee, paid_paise: 0,
+          method: 'cash', status: 'unpaid', notes: `Raised from consultation ${formatDate(visit.visited_on)}`,
+        });
       if (raised?.id) navigate(`/invoice/${raised.id}`);
       else toast.error('Invoice saved, but it could not be opened.');
     } catch (e) {

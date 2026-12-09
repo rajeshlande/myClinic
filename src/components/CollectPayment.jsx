@@ -76,22 +76,43 @@ export default function CollectPayment({ invoice, open, onClose, onDone }) {
     savingRef.current = true;
     setSaving(true);
     try {
-      const event = { id: nextId('payment'), amount_paise: preview.applied, method, paid_on: today(), reference: reference.trim().slice(0, 60) };
-      await store.update('invoices', invoice.id, {
-        paid_paise: preview.paid,
-        status: preview.status,
-        method,
-        paid_on: event.paid_on,
-        payment_ref: event.reference,
-        ...(store.mode === 'demo' ? { payment_events: [...paymentCoverage(latest).events, event] } : {}),
-      });
       const label = PAYMENT_METHODS.find((m) => m.id === method)?.label ?? method;
-      toast.success(
-        preview.status === 'paid'
-          ? `${formatMoney(preview.applied)} received by ${label}. ${invoice.number} is settled.`
-          : `${formatMoney(preview.applied)} received by ${label}. ${formatMoney(preview.balance)} still due.`,
-      );
-      onDone?.({ ...invoice, paid_paise: preview.paid, status: preview.status, method, payment_ref: reference.trim() }, preview);
+      let settledInvoice;
+      if (store.mode === 'live') {
+        // One transaction: the server locks the invoice, appends the ledger row and answers with the bill
+        // as the ledger leaves it. `preview` is the sheet's arithmetic and is never what is reported back —
+        // if another counter took part of this bill a moment ago, the answer says so instead.
+        settledInvoice = await store.recordPayment(invoice.id, {
+          amountPaise: preview.applied,
+          method,
+          reference: reference.trim().slice(0, 60),
+        });
+        const after = settledInvoice.invoice;
+        toast.success(
+          after.status === 'paid'
+            ? `${formatMoney(preview.applied)} received by ${label}. ${invoice.number} is settled.`
+            : `${formatMoney(preview.applied)} received by ${label}. ${formatMoney(invoiceBalance(after))} still due.`,
+        );
+        onDone?.(after, { ...preview, paid: after.paid_paise, status: after.status, balance: invoiceBalance(after) });
+      } else {
+        // The demo workspace has no server: the local preview is the whole truth there, and the ledger
+        // fields only exist in demo data.
+        const event = { id: nextId('payment'), amount_paise: preview.applied, method, paid_on: today(), reference: reference.trim().slice(0, 60) };
+        await store.update('invoices', invoice.id, {
+          paid_paise: preview.paid,
+          status: preview.status,
+          method,
+          paid_on: event.paid_on,
+          payment_ref: event.reference,
+          payment_events: [...paymentCoverage(latest).events, event],
+        });
+        toast.success(
+          preview.status === 'paid'
+            ? `${formatMoney(preview.applied)} received by ${label}. ${invoice.number} is settled.`
+            : `${formatMoney(preview.applied)} received by ${label}. ${formatMoney(preview.balance)} still due.`,
+        );
+        onDone?.({ ...invoice, paid_paise: preview.paid, status: preview.status, method, payment_ref: reference.trim() }, preview);
+      }
       onClose?.();
     } catch (e) {
       toast.error(e?.message ?? 'Could not record the payment.');

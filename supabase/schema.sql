@@ -83,6 +83,7 @@
 --    30  server-confirmed tokens        v1.48.0
 --    31  server-confirmed bookings      v1.49.0
 --    32  server-confirmed visits        v1.50.0
+--    33  server-confirmed payments      v1.51.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -7676,6 +7677,363 @@ begin
     notes = 'server-confirmed writes (4/7) - a consultation commits its chart entry, prescription number, appointment status and draft invoice together, and a payload field this function does not know is refused, not dropped'
    where schema_version < 32;
 end $migration32$;
+
+
+
+-- =============================================================================
+-- §33 · SERVER-CONFIRMED PAYMENTS (schema 33)
+--
+-- Row 4 of `docs/SERVER-CONFIRMED-WRITES.md`, and the one where being wrong costs money rather than a
+-- duplicate record. Until now a payment had no home in the database at all: `CollectPayment` wrote
+-- `paid_paise` back over the invoice row, and the history of *who took what, by which method, on which
+-- day* lived in `payment_events` — a field that only exists in the demo workspace. A live payment was
+-- a number overwritten in place, and the write stop refused it outright.
+--
+-- The clinic owner made four decisions before this was written, and they are the contract:
+--
+--   1. **Append-only ledger.** Every payment is its own row in `invoice_payments`. There is no update
+--      and no delete: a mistake is corrected by a reversal row, which means the day's cash can always be
+--      explained. `invoices.paid_paise` becomes a cached total that the ledger recomputes, never a
+--      number somebody typed.
+--   2. **Part payments are normal.** An invoice moves unpaid → partial → paid as the sum grows.
+--   3. **Reversal is the owner's.** `reverse_payment()` is owner-only by role, and it needs a reason.
+--      A front desk that took the wrong amount asks the owner; the row says who reversed it, when, and
+--      why.
+--   4. **Owner and front desk take money.** Exactly the people who can already read and raise a bill;
+--      a doctor still writes only the chart.
+--
+-- Two safety rules worth naming:
+--
+--   * **The ledger is the truth, but never less than the column.** `paid_paise` on invoices written by
+--     an older build (before the stop) may be non-zero with no ledger rows behind it. The recomputed
+--     total is therefore `greatest(invoices.paid_paise, sum(ledger))`: the server never *discovers* money
+--     it has already been told about, and never under-counts a bill it inherited. Those legacy amounts
+--     cannot be reversed — only rows can — which is the honest limit of reconstructing a history that
+--     was never written down.
+--   * **A payment can never exceed the balance, and a void invoice takes no money.** Both are refused in
+--     the transaction, so a stale screen cannot take a payment against a bill that changed underneath it.
+--
+-- The ledger has no write grant at all: `insert`, `update` and `delete` are revoked from `anon` and
+-- `authenticated`, and there is no policy that would allow them. Only the two definer functions write it.
+-- =============================================================================
+do $migration33$
+begin
+  if public.app_schema_version() >= 33 then
+    raise notice 'schema 33 (server-confirmed payments) already applied - skipping';
+    return;
+  end if;
+
+  execute $sql33a$
+  create table if not exists public.invoice_payments (
+    id uuid primary key default gen_random_uuid(),
+    clinic_id uuid not null references public.clinics(id) on delete cascade,
+    invoice_id uuid not null references public.invoices(id) on delete cascade,
+    -- 'payment' takes money in. 'reversal' takes it back out, and always says which row it undoes.
+    kind text not null default 'payment' check (kind in ('payment', 'reversal')),
+    amount_paise bigint not null check (amount_paise > 0),
+    method text not null default 'cash' check (method in ('cash','upi','card','insurance','credit')),
+    reference text not null default '' check (char_length(reference) <= 60),
+    reason text not null default '' check (char_length(reason) <= 200),
+    reverses_id uuid references public.invoice_payments(id),
+    paid_on date not null default current_date,
+    taken_by uuid references public.staff(id) on delete set null,
+    created_at timestamptz not null default now(),
+    check (kind = 'payment' or reverses_id is not null),
+    check (kind = 'reversal' or reverses_id is null)
+  );
+  create index if not exists invoice_payments_invoice_idx on public.invoice_payments(invoice_id, created_at);
+  create index if not exists invoice_payments_clinic_day_idx on public.invoice_payments(clinic_id, paid_on);
+  -- A payment can be reversed once. Reversing it twice would refund money that was taken once.
+  create unique index if not exists invoice_payments_one_reversal
+    on public.invoice_payments(reverses_id) where reverses_id is not null;
+  $sql33a$;
+
+  execute $sql33b$
+  alter table public.invoice_payments enable row level security;
+
+  -- The same seats that may read a bill may read what was paid against it. No write policy exists, and
+  -- none should: appending is the definer functions' job.
+  drop policy if exists invoice_payments_read on public.invoice_payments;
+  create policy invoice_payments_read on public.invoice_payments for select to authenticated
+    using (public.has_role(clinic_id, array['owner','frontdesk']));
+
+  revoke insert, update, delete on public.invoice_payments from anon, authenticated;
+  $sql33b$;
+
+  revoke insert on public.invoices from anon, authenticated;
+
+  execute $sql33c$
+  -- The ledger's total, and the status it implies. One definition, used by both functions, so the two
+  -- can never disagree about what a bill owes.
+  create or replace function public.invoice_paid_total(p_invoice uuid)
+  returns bigint language sql stable security definer set search_path = public as $fn$
+    select coalesce(sum(case p.kind when 'payment' then p.amount_paise else -p.amount_paise end), 0)
+      from public.invoice_payments p where p.invoice_id = p_invoice;
+  $fn$;
+
+  create or replace function public.record_payment(p_request_id uuid, p_payment jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_invoice_id uuid;
+    v_amount bigint;
+    v_method text;
+    v_reference text;
+    v_paid_on date;
+    v_invoice public.invoices;
+    v_paid bigint;
+    v_status text;
+    v_pay public.invoice_payments;
+    v_staff uuid;
+    v_prior jsonb;
+    v_unknown text;
+    v_keys text[] := array['clinic_id', 'invoice_id', 'amount_paise', 'method', 'reference', 'paid_on'];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_payment is null or jsonb_typeof(p_payment) <> 'object' then
+      raise exception 'a payment payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_payment->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+
+    -- Money is the counter's: the same two seats that raise a bill settle it.
+    if not public.has_role(v_clinic, array['owner', 'frontdesk']) then
+      raise exception 'only the clinic owner or the front desk can record a payment'
+        using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before taking a payment'
+        using errcode = '42501';
+    end if;
+
+    select string_agg(k, ', ' order by k) into v_unknown
+      from jsonb_object_keys(p_payment) k
+     where not (k = any (v_keys));
+    if v_unknown is not null then
+      raise exception 'unknown payment field(s): % - refusing rather than dropping them',
+        v_unknown using errcode = '22023';
+    end if;
+
+    v_invoice_id := nullif(btrim(coalesce(p_payment->>'invoice_id', '')), '')::uuid;
+    v_amount := coalesce(nullif(btrim(coalesce(p_payment->>'amount_paise', '')), '')::bigint, 0);
+    v_method := lower(coalesce(nullif(btrim(coalesce(p_payment->>'method', '')), ''), 'cash'));
+    v_reference := btrim(coalesce(p_payment->>'reference', ''));
+    v_paid_on := coalesce(nullif(btrim(coalesce(p_payment->>'paid_on', '')), '')::date, current_date);
+
+    if v_invoice_id is null then
+      raise exception 'the invoice is required' using errcode = '22023';
+    end if;
+    if v_amount <= 0 then
+      raise exception 'a payment must be more than zero' using errcode = '22023';
+    end if;
+    if v_method not in ('cash','upi','card','insurance','credit') then
+      raise exception '% is not a payment method this clinic accepts', v_method using errcode = '22023';
+    end if;
+    if v_paid_on > current_date then
+      raise exception 'a payment cannot be dated in the future' using errcode = '22023';
+    end if;
+
+    -- The row lock is the whole point: two counters taking the last ₹500 of one bill at the same moment
+    -- cannot both succeed, because the second waits here and then reads a balance of zero.
+    select * into v_invoice from public.invoices i
+     where i.id = v_invoice_id and i.clinic_id = v_clinic
+     for update;
+    if v_invoice.id is null then
+      raise exception 'that invoice is not in this clinic' using errcode = 'P0002';
+    end if;
+    if v_invoice.status = 'void' then
+      raise exception 'this invoice is void, so no payment can be taken against it' using errcode = '22023';
+    end if;
+
+    -- Never less than the column: an invoice paid by a build from before the write stop carries a
+    -- balance the ledger cannot see, and the server must not forget money the clinic has already counted.
+    v_paid := greatest(coalesce(v_invoice.paid_paise, 0), public.invoice_paid_total(v_invoice.id));
+    if v_paid + v_amount > v_invoice.total_paise then
+      raise exception 'the payment is more than the balance (% due)', 
+        to_char((v_invoice.total_paise - v_paid) / 100.0, 'FM999999990.00')
+        using errcode = '22023';
+    end if;
+
+    select s.id into v_staff from public.staff s
+     where s.clinic_id = v_clinic and s.user_id = auth.uid() and s.active;
+
+    insert into public.invoice_payments
+      (clinic_id, invoice_id, kind, amount_paise, method, reference, paid_on, taken_by)
+    values (v_clinic, v_invoice.id, 'payment', v_amount, v_method, left(v_reference, 60), v_paid_on, v_staff)
+    returning * into v_pay;
+
+    v_paid := v_paid + v_amount;
+    v_status := case
+      when v_paid >= v_invoice.total_paise then 'paid'
+      when v_paid > 0 then 'partial'
+      else 'unpaid'
+    end;
+
+    update public.invoices i set
+      paid_paise = v_paid,
+      status = v_status,
+      -- The document prints the last collection, which is what the desk was handed.
+      method = v_method,
+      paid_on = v_paid_on,
+      payment_ref = left(v_reference, 60)
+    where i.id = v_invoice.id;
+
+    select * into v_invoice from public.invoices i where i.id = v_invoice.id;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'record_payment',
+            jsonb_build_object('invoice', to_jsonb(v_invoice), 'payment', to_jsonb(v_pay)))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return jsonb_build_object('invoice', to_jsonb(v_invoice), 'payment', to_jsonb(v_pay));
+  end $fn$;
+
+  -- Reversal: the owner's correction, with a reason. The payment it undoes is chosen under the same lock
+  -- the payment was taken under, so two owners pressing at once cannot reverse one payment twice (the
+  -- unique index on reverses_id would refuse the second anyway).
+  create or replace function public.reverse_payment(p_request_id uuid, p_reversal jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_invoice_id uuid;
+    v_payment_id uuid;
+    v_reason text;
+    v_invoice public.invoices;
+    v_pay public.invoice_payments;
+    v_rev public.invoice_payments;
+    v_paid bigint;
+    v_status text;
+    v_staff uuid;
+    v_prior jsonb;
+    v_unknown text;
+    v_keys text[] := array['clinic_id', 'invoice_id', 'payment_id', 'reason'];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_reversal is null or jsonb_typeof(p_reversal) <> 'object' then
+      raise exception 'a reversal payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_reversal->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+
+    if not public.has_role(v_clinic, array['owner']) then
+      raise exception 'only the clinic owner can reverse a payment' using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before reversing a payment'
+        using errcode = '42501';
+    end if;
+
+    select string_agg(k, ', ' order by k) into v_unknown
+      from jsonb_object_keys(p_reversal) k
+     where not (k = any (v_keys));
+    if v_unknown is not null then
+      raise exception 'unknown reversal field(s): % - refusing rather than dropping them',
+        v_unknown using errcode = '22023';
+    end if;
+
+    v_invoice_id := nullif(btrim(coalesce(p_reversal->>'invoice_id', '')), '')::uuid;
+    v_payment_id := nullif(btrim(coalesce(p_reversal->>'payment_id', '')), '')::uuid;
+    v_reason := btrim(coalesce(p_reversal->>'reason', ''));
+    if v_reason = '' then
+      raise exception 'a reversal needs a reason' using errcode = '22023';
+    end if;
+    if v_invoice_id is null then
+      raise exception 'the invoice is required' using errcode = '22023';
+    end if;
+
+    select * into v_invoice from public.invoices i
+     where i.id = v_invoice_id and i.clinic_id = v_clinic
+     for update;
+    if v_invoice.id is null then
+      raise exception 'that invoice is not in this clinic' using errcode = 'P0002';
+    end if;
+
+    -- With no payment named, the newest payment that still stands is the one that gets undone — the
+    -- mistake the desk just made, rather than one from last week.
+    if v_payment_id is null then
+      select p.* into v_pay from public.invoice_payments p
+       where p.invoice_id = v_invoice.id and p.kind = 'payment'
+         and not exists (select 1 from public.invoice_payments r
+                          where r.reverses_id = p.id and r.kind = 'reversal')
+       order by p.created_at desc, p.id desc limit 1;
+    else
+      select p.* into v_pay from public.invoice_payments p
+       where p.id = v_payment_id and p.invoice_id = v_invoice.id and p.kind = 'payment';
+    end if;
+    if v_pay.id is null then
+      raise exception 'there is no payment to reverse on this invoice' using errcode = 'P0002';
+    end if;
+    if exists (select 1 from public.invoice_payments r where r.reverses_id = v_pay.id) then
+      raise exception 'that payment has already been reversed' using errcode = '22023';
+    end if;
+
+    select s.id into v_staff from public.staff s
+     where s.clinic_id = v_clinic and s.user_id = auth.uid() and s.active;
+
+    insert into public.invoice_payments
+      (clinic_id, invoice_id, kind, amount_paise, method, reference, reason, reverses_id, paid_on, taken_by)
+    values (v_clinic, v_invoice.id, 'reversal', v_pay.amount_paise, v_pay.method, v_pay.reference,
+            left(v_reason, 200), v_pay.id, current_date, v_staff)
+    returning * into v_rev;
+
+    v_paid := greatest(coalesce(v_invoice.paid_paise, 0) - v_pay.amount_paise, 0);
+    v_status := case
+      when v_paid >= v_invoice.total_paise then 'paid'
+      when v_paid > 0 then 'partial'
+      else 'unpaid'
+    end;
+
+    update public.invoices i set paid_paise = v_paid, status = v_status
+     where i.id = v_invoice.id;
+    select * into v_invoice from public.invoices i where i.id = v_invoice.id;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'reverse_payment',
+            jsonb_build_object('invoice', to_jsonb(v_invoice), 'reversal', to_jsonb(v_rev)))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return jsonb_build_object('invoice', to_jsonb(v_invoice), 'reversal', to_jsonb(v_rev));
+  end $fn$;
+  $sql33c$;
+
+  revoke all on function public.record_payment(uuid, jsonb) from public, anon;
+  revoke all on function public.reverse_payment(uuid, jsonb) from public, anon;
+  grant execute on function public.record_payment(uuid, jsonb) to authenticated;
+  grant execute on function public.reverse_payment(uuid, jsonb) to authenticated;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (33, 'server-confirmed-payments', '1.51.0',
+          'a payment is an append-only row in invoice_payments, written only by record_payment() under the invoice row lock; invoices.paid_paise is the ledger''s cached total, never a typed number; a reversal is an owner-only row with a reason that undoes one payment exactly once; the ledger has no write grant at all')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 33, applied_at = now(),
+    notes = 'server-confirmed writes (5/7) - a payment is an append-only ledger row taken under the invoice lock, an invoice''s paid total is the ledger''s sum, and a reversal is an owner-only row with a reason'
+   where schema_version < 33;
+end $migration33$;
 
 
 commit;

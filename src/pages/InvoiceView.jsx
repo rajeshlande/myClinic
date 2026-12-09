@@ -6,7 +6,7 @@ import {
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
 import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
-import { useToast, Badge, Button, Card, EmptyState } from '../components/ui.jsx';
+import { useToast, Badge, Button, Card, EmptyState, Field, Input, Modal } from '../components/ui.jsx';
 import {
   PAYMENT_METHODS, amountInWords, downloadFile, formatDate, formatMoney, invoiceBalance, invoiceStatus, toCSV,
 } from '../lib/logic.mjs';
@@ -44,6 +44,9 @@ export default function InvoiceView() {
   const toast = useToast();
   const [collectOpen, setCollectOpen] = useState(false);
   const [msgOpen, setMsgOpen] = useState(false);
+  const [reverseOpen, setReverseOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [reversing, setReversing] = useState(false);
   const invoice = store.invoices.find((i) => i.id === id);
 
   if (!invoice) {
@@ -287,6 +290,44 @@ export default function InvoiceView() {
         </td></tr></tbody></table>
       </article>
 
+      {/* The owner's correction. A payment is never edited or deleted: this writes a second ledger row
+          naming the one it undoes, with a reason, and the bill's balance follows the ledger. */}
+      <Modal
+        open={reverseOpen}
+        onClose={() => { setReverseOpen(false); setReason(''); }}
+        title="Reverse a payment"
+        sub={`${invoice.number} · ${formatMoney(invoice.paid_paise)} recorded`}
+        footer={<>
+          <Button variant="ghost" type="button" onClick={() => { setReverseOpen(false); setReason(''); }}>Cancel</Button>
+          <Button
+            variant="primary"
+            loading={reversing}
+            disabled={!reason.trim()}
+            onClick={async () => {
+              setReversing(true);
+              try {
+                const { invoice: after } = await store.reversePayment(invoice.id, { reason });
+                toast.success(`Reversed. ${invoice.number} now shows ${formatMoney(after.paid_paise)} paid — both ledger rows are kept.`);
+                setReverseOpen(false);
+                setReason('');
+              } catch (e) {
+                toast.error(e.message ?? 'Could not reverse the payment.');
+              } finally { setReversing(false); }
+            }}
+          >
+            Reverse the last payment
+          </Button>
+        </>}
+      >
+        <Field label="Why is this being reversed? *">
+          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Wrong amount taken, paid twice, patient left…" maxLength={200} />
+        </Field>
+        <p className="tiny muted">
+          The last payment that still stands is the one reversed. Nothing is deleted: the bill keeps both
+          rows, who took each, and this reason, so the day’s cash can always be explained.
+        </p>
+      </Modal>
+
       {/* ------------------------------------------------------- on-screen actions */}
       <div className="doc-actions no-print">
         <Card className="pad" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -296,6 +337,9 @@ export default function InvoiceView() {
           <span className="spacer" />
           {!settled && invoice.status !== 'void' ? (
             <Button size="sm" variant="primary" icon={HandCoins} onClick={() => setCollectOpen(true)}>Collect payment</Button>
+          ) : null}
+          {store.mode === 'live' && store.role === 'owner' && !isVoid && Number(invoice.paid_paise || 0) > 0 ? (
+            <Button size="sm" variant="ghost" onClick={() => setReverseOpen(true)}>Reverse payment</Button>
           ) : null}
           <Button size="sm" variant="subtle" icon={ShieldCheck} onClick={() => navigate(`/app/patients/${invoice.patient_id}`)}>Patient chart</Button>
         </Card>
