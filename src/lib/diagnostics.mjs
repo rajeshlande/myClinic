@@ -39,19 +39,30 @@ export function schemaLine(status) {
 /**
  * Whether a patient record can be written right now, and if not, why.
  *
- * `probe` is the answer to "does upsert_patient() exist" — `'ready'`, `'missing'` or `'unknown'`.
- * Licence comes from the store's own gate, so this line and the save button agree by construction.
+ * This used to be answered by *calling* `upsert_patient()` with a null request id and reading the
+ * refusal: a real 400 in the browser console, on a page whose job is to reassure. A clinic owner
+ * read it as a failed save and reported it as one, which is the worst possible outcome for a
+ * diagnostic — the tool that should have answered the question raised a new one.
+ *
+ * The two facts it actually needs are already in hand: schema 29 is what defines the function, and
+ * the licence comes from the store's own gate. Both are reads. Nothing here writes, and nothing here
+ * is expected to fail.
+ *
+ * @param {{ server: number|null, client: number, writable: boolean|null, license: object|null }} facts
  */
-export function patientWriteLine({ probe, writable, license } = {}) {
-  if (probe === 'missing') {
-    return { tone: 'bad', text: 'Patient records: cannot be saved — the database is missing schema 29 (paste supabase/schema.sql)' };
+export function patientWriteLine({ server, client, writable, license } = {}) {
+  const hasFunction = Number.isFinite(server) ? server >= 29 : null;
+  if (hasFunction === false) {
+    return { tone: 'bad', text: `Patient records: cannot be saved — the database is on schema ${server}, and the patient write arrives in schema 29 (paste supabase/schema.sql)` };
   }
+  // The licence is only worth reporting when the function is known to exist: a read-only licence on
+  // a database without schema 29 hides the cause that actually has to be fixed first.
   if (writable === false) {
     const reason = license?.reason ?? license?.state ?? 'the subscription is not active';
     return { tone: 'bad', text: `Patient records: read-only — ${reason}` };
   }
-  if (probe === 'unknown') {
-    return { tone: 'warn', text: 'Patient records: not checked — the server did not answer' };
+  if (hasFunction === null) {
+    return { tone: 'warn', text: `Patient records: not checked — the server did not report its schema (this build needs ${client ?? 29} or newer)` };
   }
   return { tone: 'ok', text: 'Patient records: can be saved by the server' };
 }

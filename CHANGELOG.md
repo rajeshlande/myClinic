@@ -3,6 +3,25 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.48.1] — 2026-12-09 · schema 30
+
+**A diagnostic that raised the question it was meant to answer.** 1.47.3 made **About & version** check
+whether `upsert_patient()` existed by *calling* it with a null request id and reading the refusal. That
+is a genuine `400 Bad Request` in the browser console, on the one page in the product whose job is to
+reassure — and an owner read it as a failed patient save and reported it as one. A support tool that
+prints an error is worse than no support tool.
+
+Both facts the line needs were already in hand: schema 29 is what defines the function, and the licence
+comes from the store's own gate. `patientWriteLine()` now takes `{ server, client, writable, license }`
+and does no I/O. The page reads `app_schema_version()` and nothing else.
+
+**The banner named a table that works.** *"Appointments, consultations, invoices and day closes are
+disabled"* was true on 1.47.x and stopped being true when tokens became a server-confirmed write in
+1.48.0. It now reads **bookings**, and lists tokens among the things the server does save — a desk told
+that appointments are disabled does not try the one screen that works.
+
+No schema change. **Nothing to paste.**
+
 ## [1.48.0] — 2026-12-09 · schema 30
 
 **Issue a token, without a guess.** Row 2 of `docs/SERVER-CONFIRMED-WRITES.md`.

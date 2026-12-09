@@ -132,8 +132,10 @@ test('the stop still holds on the queue-backed path for patients', () => {
   // for a workaround to a problem that no longer exists.
   assert.doesNotMatch(layout, /Clinical and billing actions are temporarily disabled/);
   assert.doesNotMatch(layout, /patient-record and billing actions are temporarily disabled/);
-  assert.match(layout, /Appointments, consultations, invoices and day closes are disabled/);
-  assert.match(layout, /Patient records, clinic settings and your account <strong>are<\/strong> saved by the server/);
+  // 1.48.1: tokens became a server-confirmed write, so the banner may no longer list "appointments"
+  // wholesale — a desk told that appointments are disabled will not try to issue a token that works.
+  assert.match(layout, /Bookings, consultations, invoices and day closes are disabled/);
+  assert.match(layout, /Patient records, tokens, clinic settings and your account <strong>are<\/strong> saved by the server/);
   assert.match(layout, /Do not use this build for patient care or billing/);
   // ...and it must not claim a safety property for the four that are still closed.
   assert.match(layout, /nothing is queued and no form is kept as a draft/);

@@ -28,11 +28,25 @@ test('the schema line says what to do about being behind', () => {
 
 test('the write line distinguishes "no schema" from "no licence"', () => {
   // The two failures look identical from the desk and need opposite fixes.
-  assert.match(patientWriteLine({ probe: 'missing', writable: true }).text, /missing schema 29/);
-  assert.match(patientWriteLine({ probe: 'ready', writable: false, license: { reason: 'trial ended' } }).text, /read-only.*trial ended/);
-  assert.match(patientWriteLine({ probe: 'ready', writable: false }).text, /read-only/);
-  assert.equal(patientWriteLine({ probe: 'ready', writable: true }).tone, 'ok');
-  assert.match(patientWriteLine({ probe: 'unknown', writable: true }).text, /not checked/);
+  assert.match(patientWriteLine({ server: 28, client: 30, writable: true }).text, /schema 29/);
+  assert.match(patientWriteLine({ server: 30, client: 30, writable: false, license: { reason: 'trial ended' } }).text, /read-only.*trial ended/);
+  assert.match(patientWriteLine({ server: 30, client: 30, writable: false }).text, /read-only/);
+  assert.equal(patientWriteLine({ server: 30, client: 30, writable: true }).tone, 'ok');
+  assert.match(patientWriteLine({ server: null, client: 30, writable: true }).text, /not checked/);
+  // A database without the function must not be reported as a licence problem: the fix order differs.
+  assert.match(patientWriteLine({ server: 27, client: 30, writable: false }).text, /schema 29/);
+});
+
+test('the About tab raises no error of its own', () => {
+  // 1.48.1: the tab used to call `upsert_patient()` with a null request id to discover whether the
+  // function existed, which is a real 400 in the console on a page whose job is reassurance. An
+  // owner read that 400 as a failed patient save and reported it as one.
+  const tab = source('src/components/settings/AboutTab.jsx');
+  assert.doesNotMatch(tab, /rpc\('upsert_patient'/);
+  assert.doesNotMatch(tab, /setProbe/);
+  // It still reads the two facts it shows, and one of them is the schema the server reports.
+  assert.match(tab, /rpc\('app_schema_version'\)/);
+  assert.match(tab, /patientWriteLine\(\{/);
 });
 
 test('the copied line carries no clinic, patient or email', () => {
@@ -50,11 +64,15 @@ test('the copied line carries no clinic, patient or email', () => {
   assert.doesNotMatch(line, /clinic_id|patient_id|supabase\.co/i);
 });
 
-test('the tab probes the server instead of guessing, and writes nothing', () => {
+test('the tab reads the server instead of guessing, and writes nothing', () => {
   const tab = source('src/components/settings/AboutTab.jsx');
   assert.match(tab, /supabase\.rpc\('app_schema_version'\)/);
-  assert.match(tab, /supabase\.rpc\('upsert_patient', \{ p_request_id: null, p_patient: \{\} \}\)/,
-    'the probe is a null request id, which the function refuses before writing');
+  // 1.48.1 replaced the `upsert_patient(null, {})` probe — which answered "does it exist?" with a
+  // real 400 — with facts the page already has: the schema version and the store's licence gate.
+  // The ratchet now reads the other way: a diagnostic that is *expected to fail* is a diagnostic
+  // that will be misreported, so this page may not call a write function at all.
+  assert.doesNotMatch(tab, /supabase\.rpc\('upsert_patient'/);
+  assert.doesNotMatch(tab, /supabase\.rpc\('issue_token/);
   assert.doesNotMatch(tab, /\.from\('patients'\)/, 'a diagnostic must not touch the table');
   assert.doesNotMatch(tab, /saved_by|clinic\.name|profile\.email/, 'nothing identifying is read for the copy line');
 });

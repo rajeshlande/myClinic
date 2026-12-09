@@ -10,10 +10,11 @@
  *   · whether a patient record can be written at all — a lapsed licence refuses writes for a reason
  *     that has nothing to do with the database.
  *
- * Both are read, never assumed: the schema comes from `app_schema_version()`, and the write probe
- * calls `upsert_patient()` with a null request id, which the function refuses before writing anything
- * (`22023`, "a request id is required"). A missing function answers `PGRST202` instead. Nothing is
- * written by a probe.
+ * Both are reads, and neither can fail on purpose. The schema comes from `app_schema_version()`; the
+ * patient line is derived from that version plus the store's own licence gate. It used to call
+ * `upsert_patient()` with a null request id and read the refusal, which put a real 400 in the browser
+ * console on the one page meant to reassure — 1.48.1 removed it after an owner read that 400 as a
+ * failed patient save and reported it as one.
  *
  * Deliberately absent, as before: the schema tile, build tile, Recent problems, release notes, the
  * role matrix and the version buttons. Permissions are still enforced by Postgres; this is a display.
@@ -32,7 +33,6 @@ const toneClass = { ok: 'success', warn: 'warn', bad: 'danger' };
 export default function AboutTab({}) {
   const store = useStore();
   const [schema, setSchema] = useState({ state: 'unknown', server: null, client: SCHEMA_VERSION });
-  const [probe, setProbe] = useState('unknown');
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -48,26 +48,16 @@ export default function AboutTab({}) {
         // catches a thrown client, not a silently missing version.
       }
 
-      try {
-        const { error } = await supabase.rpc('upsert_patient', { p_request_id: null, p_patient: {} });
-        if (cancelled) return;
-        const code = error?.code ?? '';
-        const message = String(error?.message ?? '');
-        if (code === 'PGRST202' || /could not find the function/i.test(message)) setProbe('missing');
-        else if (code === '22023' || /request id is required/i.test(message)) setProbe('ready');
-        else if (/not allowed|permission denied/i.test(message)) setProbe('ready'); // exists; the seat decides
-        else setProbe(error ? 'ready' : 'ready');
-      } catch {
-        // The probe could not run at all (offline, or a thrown client); `unknown` is what the
-        // line then shows, which is the honest answer rather than "ready".
-        setProbe('unknown');
-      }
     })();
     return () => { cancelled = true; };
   }, []);
 
   const schemaInfo = schemaLine(schema);
-  const patientInfo = patientWriteLine({ probe, writable: store?.writable, license: store?.license });
+  // No probe: whether the function exists is what the schema version already says, and whether the
+  // licence permits a write is what the store already knows. This page must not raise an error.
+  const patientInfo = patientWriteLine({
+    server: schema.server, client: schema.client, writable: store?.writable, license: store?.license,
+  });
   const line = diagnosticText({ appVersion: APP_VERSION, buildId: BUILD?.id, schema: schemaInfo, patient: patientInfo });
 
   async function copy() {
