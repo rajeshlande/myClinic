@@ -79,6 +79,7 @@
 --    26  who wrote this, who looked      v1.46.0
 --    27  a confirmed email claims a seat  v1.46.0
 --    28  the schema version is not public v1.46.0
+--    29  server-confirmed patients      v1.47.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -6630,5 +6631,239 @@ begin
 end $migration28$;
 
 
+
+-- =============================================================================
+-- §29 · SERVER-CONFIRMED PATIENTS (schema 29)
+--
+-- A patient row is numbered by the clinic and read by everyone in it, so the number
+-- cannot come from a browser. Until now `next_patient_code()` derived it as
+-- `count(*) + 1` under an advisory lock: archive one patient and the next
+-- registration re-issues a code that already belongs to somebody else, and the count
+-- was never a reservation — it is a guess that happens to hold when nobody deletes.
+--
+-- Schema 29 moves the whole write onto the server:
+--
+--   * `clinic_counters` holds one locked row per (clinic, kind, scope) and is the only
+--     allocator. A counter never goes down, so a deleted row cannot free a number.
+--   * `write_requests` makes the call idempotent, so a lost response is a lookup
+--     rather than a guess and a retry cannot register the same patient twice.
+--   * `upsert_patient()` does the whole write in one transaction — authorise, allocate,
+--     insert or update, record the request — and returns the committed row.
+--   * the direct insert/update/delete grants *and* policies on `public.patients` go, so
+--     an old deployed build or a script cannot bypass any of it. The safety stop
+--     becomes a property of the database instead of a property of the build in the
+--     clinic.
+--
+-- What this does not do: nothing in the UI calls the function yet. The live guard on
+-- patient writes stays until the screen that writes them is repointed, which is the
+-- next step in docs/SERVER-CONFIRMED-WRITES.md. Applying this migration is safe on its
+-- own, and re-running it is a no-op.
+-- =============================================================================
+do $migration29$
+begin
+  if public.app_schema_version() >= 29 then
+    raise notice 'schema 29 (server-confirmed patients) already applied - skipping';
+    return;
+  end if;
+
+  execute $sql29a$
+  create table if not exists public.clinic_counters (
+    clinic_id uuid not null references public.clinics(id) on delete cascade,
+    kind text not null check (kind in ('patient','invoice','token')),
+    scope text not null default '' check (char_length(scope) <= 40),
+    next_value bigint not null default 1 check (next_value > 0),
+    primary key (clinic_id, kind, scope)
+  );
+  comment on table public.clinic_counters is
+    'The only allocator of patient codes, invoice numbers and tokens. One locked row per (clinic, kind, scope); a counter never moves backwards, so a deleted row cannot hand its number to the next patient.';
+
+  create table if not exists public.write_requests (
+    clinic_id uuid not null references public.clinics(id) on delete cascade,
+    request_id uuid not null,
+    rpc text not null check (char_length(rpc) <= 40),
+    result jsonb not null,
+    created_at timestamptz not null default now(),
+    primary key (clinic_id, request_id)
+  );
+  comment on table public.write_requests is
+    'Idempotency keys for server-confirmed writes. A replayed request returns what the first attempt committed, so a lost response cannot become a second patient, a second payment or a second invoice.';
+
+  -- Neither table is reachable through a policy: definer functions only.
+  alter table public.clinic_counters enable row level security;
+  alter table public.write_requests enable row level security;
+  revoke all on public.clinic_counters, public.write_requests from anon, authenticated;
+  $sql29a$;
+
+  -- Start each clinic's patient counter after the highest code the client-side allocator
+  -- already handed out, so the first server-allocated patient cannot collide with an
+  -- existing one. A clinic whose codes carry no digits starts at 1.
+  execute $sql29a2$
+  insert into public.clinic_counters (clinic_id, kind, scope, next_value)
+  select p.clinic_id, 'patient', '',
+         coalesce(max(nullif(regexp_replace(p.code, '\D', '', 'g'), '')::bigint), 0) + 1
+    from public.patients p
+   group by p.clinic_id
+  on conflict (clinic_id, kind, scope) do nothing;
+  $sql29a2$;
+
+  execute $sql29b$
+  create or replace function public.next_counter(p_clinic uuid, p_kind text, p_scope text default '')
+  returns bigint language plpgsql security definer set search_path = public as $fn$
+  declare n bigint;
+  begin
+    insert into public.clinic_counters (clinic_id, kind, scope)
+    values (p_clinic, p_kind, coalesce(p_scope, ''))
+    on conflict (clinic_id, kind, scope) do nothing;
+
+    -- The UPDATE takes the row lock, so two concurrent callers serialise here — not in a
+    -- count that they both read before either wrote.
+    update public.clinic_counters
+       set next_value = next_value + 1
+     where clinic_id = p_clinic and kind = p_kind and scope = coalesce(p_scope, '')
+    returning next_value - 1 into n;
+
+    return n;
+  end $fn$;
+  $sql29b$;
+
+  execute $sql29c$
+  create or replace function public.upsert_patient(p_request_id uuid, p_patient jsonb)
+  returns public.patients
+  language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_id uuid;
+    v_row public.patients;
+    v_prior jsonb;
+    v_tags text[];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required - it is what makes a retry safe' using errcode = '22023';
+    end if;
+    if p_patient is null or jsonb_typeof(p_patient) <> 'object' then
+      raise exception 'the patient payload must be an object' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(p_patient->>'clinic_id', '')::uuid;
+    if v_clinic is null then
+      raise exception 'a clinic id is required' using errcode = '22023';
+    end if;
+    if auth.uid() is null then
+      raise exception 'sign in first' using errcode = '42501';
+    end if;
+    -- The clinic id comes from the payload, so it is trusted only after this check binds the
+    -- caller to it. There is no path in which the body decides its own audience.
+    if not public.has_role(v_clinic, array['owner','doctor','frontdesk']) then
+      raise exception 'not allowed to write patient records in this clinic' using errcode = '42501';
+    end if;
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only - renew it before writing patient records' using errcode = '42501';
+    end if;
+
+    -- A replay returns what the first attempt committed, whatever that was.
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      select * into v_row from public.patients
+       where clinic_id = v_clinic and id = (v_prior->>'id')::uuid;
+      if v_row.id is null then
+        raise exception 'that request was committed for a patient that no longer exists' using errcode = 'P0002';
+      end if;
+      return v_row;
+    end if;
+
+    select coalesce(array_agg(t), '{}'::text[]) into v_tags
+      from jsonb_array_elements_text(coalesce(p_patient->'tags', '[]'::jsonb)) as t;
+
+    v_id := nullif(p_patient->>'id', '')::uuid;
+
+    if v_id is null then
+      -- The code is allocated here, in this transaction, and never accepted from the caller.
+      insert into public.patients (
+        clinic_id, code, full_name, phone, email, gender, dob, age_years, blood_group,
+        address, city, emergency_contact, tags, allergies, notes,
+        guardian_name, guardian_phone, guardian_relation, archived
+      ) values (
+        v_clinic,
+        'PT-' || lpad(public.next_counter(v_clinic, 'patient')::text, 5, '0'),
+        btrim(coalesce(p_patient->>'full_name', '')),
+        coalesce(p_patient->>'phone', ''),
+        coalesce(p_patient->>'email', ''),
+        coalesce(nullif(p_patient->>'gender', ''), 'Other'),
+        nullif(p_patient->>'dob', '')::date,
+        nullif(p_patient->>'age_years', '')::integer,
+        coalesce(p_patient->>'blood_group', ''),
+        coalesce(p_patient->>'address', ''),
+        coalesce(p_patient->>'city', ''),
+        coalesce(p_patient->>'emergency_contact', ''),
+        v_tags,
+        coalesce(p_patient->>'allergies', ''),
+        coalesce(p_patient->>'notes', ''),
+        coalesce(p_patient->>'guardian_name', ''),
+        coalesce(p_patient->>'guardian_phone', ''),
+        coalesce(p_patient->>'guardian_relation', ''),
+        coalesce((p_patient->>'archived')::boolean, false)
+      ) returning * into v_row;
+    else
+      -- An absent key means "leave it alone"; a present key means "set it", and an empty
+      -- string clears a text field. `tags`, `dob` and `archived` are only touched when the
+      -- caller actually sent them, so a partial form cannot silently wipe them.
+      update public.patients p set
+        full_name = case when p_patient ? 'full_name' then btrim(coalesce(p_patient->>'full_name', '')) else p.full_name end,
+        phone = case when p_patient ? 'phone' then coalesce(p_patient->>'phone', '') else p.phone end,
+        email = case when p_patient ? 'email' then coalesce(p_patient->>'email', '') else p.email end,
+        gender = case when p_patient ? 'gender' then coalesce(nullif(p_patient->>'gender', ''), 'Other') else p.gender end,
+        dob = case when p_patient ? 'dob' then nullif(p_patient->>'dob', '')::date else p.dob end,
+        age_years = case when p_patient ? 'age_years' then nullif(p_patient->>'age_years', '')::integer else p.age_years end,
+        blood_group = case when p_patient ? 'blood_group' then coalesce(p_patient->>'blood_group', '') else p.blood_group end,
+        address = case when p_patient ? 'address' then coalesce(p_patient->>'address', '') else p.address end,
+        city = case when p_patient ? 'city' then coalesce(p_patient->>'city', '') else p.city end,
+        emergency_contact = case when p_patient ? 'emergency_contact' then coalesce(p_patient->>'emergency_contact', '') else p.emergency_contact end,
+        tags = case when p_patient ? 'tags' then v_tags else p.tags end,
+        allergies = case when p_patient ? 'allergies' then coalesce(p_patient->>'allergies', '') else p.allergies end,
+        notes = case when p_patient ? 'notes' then coalesce(p_patient->>'notes', '') else p.notes end,
+        guardian_name = case when p_patient ? 'guardian_name' then coalesce(p_patient->>'guardian_name', '') else p.guardian_name end,
+        guardian_phone = case when p_patient ? 'guardian_phone' then coalesce(p_patient->>'guardian_phone', '') else p.guardian_phone end,
+        guardian_relation = case when p_patient ? 'guardian_relation' then coalesce(p_patient->>'guardian_relation', '') else p.guardian_relation end,
+        archived = case when p_patient ? 'archived' then coalesce((p_patient->>'archived')::boolean, p.archived) else p.archived end
+       where p.id = v_id and p.clinic_id = v_clinic
+      returning * into v_row;
+
+      if v_row.id is null then
+        raise exception 'that patient is not in this clinic' using errcode = 'P0002';
+      end if;
+    end if;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'upsert_patient', jsonb_build_object('id', v_row.id))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return v_row;
+  end $fn$;
+  $sql29c$;
+
+  -- Reached over RPC, never directly: the allocator is definer-only and the write function is
+  -- granted to signed-in callers, where it authorises for itself.
+  revoke all on function public.next_counter(uuid, text, text) from public, anon, authenticated;
+  revoke all on function public.upsert_patient(uuid, jsonb) from public, anon;
+  grant execute on function public.upsert_patient(uuid, jsonb) to authenticated;
+
+  -- The stop becomes the database's. Policies go with the grants: a revoke is a grant-table
+  -- fact and `using (true)` is a policy fact, so leaving the policy behind means the next
+  -- person who grants insert re-opens the hole without noticing.
+  revoke insert, update, delete on public.patients from anon, authenticated;
+  drop policy if exists patients_write on public.patients;
+  drop policy if exists patients_update on public.patients;
+  drop policy if exists patients_delete on public.patients;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (29, 'server-confirmed-patients', '1.47.0',
+          'patients are written only by upsert_patient(): clinic_counters allocates the code under a row lock, write_requests makes the call idempotent, and the direct insert, update and delete grants and policies are revoked so no build can bypass it')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 29, applied_at = now(),
+    notes = 'server-confirmed writes (1/6) - a patient row is allocated, numbered and committed by the database, and no client may write patients directly'
+   where schema_version < 29;
+end $migration29$;
 
 commit;

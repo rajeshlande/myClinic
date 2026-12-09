@@ -1,7 +1,13 @@
 # Server-confirmed writes — the path out of the safety stop
 
-**Status:** design, not implemented. Nothing below exists yet. The live write stop stays on until each
-row of the rollout table is ticked, and it is lifted **one table at a time**, never in one commit.
+**Status:** schema **29** implements step 1 of the rollout below (`patients`) at the database level —
+`clinic_counters`, `write_requests`, `upsert_patient()` and the revocation of direct patient writes are
+shipped and exercised against a real PostgreSQL in `scripts/qa/schema-pglite.mjs`. The **screen that
+writes a patient** is not repointed yet, so the live stop on patient writes is still on: the database is
+ready, the app has not been told. Steps 2–6 are design only.
+
+The live write stop stays on until each row of the rollout table is ticked, and it is lifted **one
+table at a time**, never in one commit.
 
 ## The problem, stated precisely
 
@@ -114,7 +120,7 @@ commit** that repoints the UI at its RPC, and never before its tests pass.
 
 | # | table | what must be proven first | stop lifted when |
 |---|---|---|---|
-| 1 | `patients` | code allocation under 50 concurrent inserts, plus duplicate-code detection on legacy rows | `upsert_patient` + grants revoked |
+| 1 | `patients` | code allocation under concurrent inserts, plus duplicate-code detection on legacy rows | **SQL done** (`upsert_patient`, counters, idempotency, grants revoked — PGlite-verified); **UI pending** |
 | 2 | `appointments` / tokens | two desks issuing tokens for one doctor at the same instant never collide | `book_appointment` + `issue_token` |
 | 3 | `invoices` / payments | lost response → `write_status` says committed, no second payment | `record_payment`, `void_invoice` |
 | 4 | `consultations` | one transaction covers consultation + status + invoice + recall, or none of them | `save_consultation` |

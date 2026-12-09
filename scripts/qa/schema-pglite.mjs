@@ -206,41 +206,58 @@ const signIn = async (userId, email = '') => {
 const refuse = async (sql, params) => {
   try { await db.query(sql, params); return ''; } catch (e) { return String(e.message).split('\n')[0]; }
 };
-const archiveSql = 'update public.patients set archived = $1 where id = $2';
+// ---- schema 29 · the write path moved, so these checks moved with it
+// Before schema 29 every check below wrote `public.patients` directly as a seat. That is
+// now refused by the grant, which is the point of the migration — so the archive rule is
+// exercised through the one function that may write, and the refusal is asserted too.
+const newRequest = () => crypto.randomUUID();
+const upsertSql = 'select * from public.upsert_patient($1, $2::jsonb)';
+const payload = (clinic, fields) => JSON.stringify({ clinic_id: clinic, ...fields });
 
 await signIn(seat.deskA);
-const deskEdit = await refuse('update public.patients set phone = $1 where id = $2', ['9000000001', qaPatient]);
-const deskArchive = await refuse(archiveSql, [true, qaPatient]);
-const deskArchivedInsert = await refuse(`insert into public.patients (clinic_id, code, full_name, archived) values ($1, 'QA-GHOST', 'Ghost', true)`, [clinicA]);
-const deskNormalInsert = await refuse(`insert into public.patients (clinic_id, code, full_name) values ($1, 'QA-REAL', 'Real')`, [clinicA]);
-check('front desk can still edit a patient\u2019s contact details', deskEdit === '', deskEdit || 'allowed');
+const directEdit = await refuse('update public.patients set phone = $1 where id = $2', ['9000000001', qaPatient]);
+const directInsert = await refuse(`insert into public.patients (clinic_id, code, full_name) values ($1, 'QA-DIRECT', 'Direct')`, [clinicA]);
+const directDelete = await refuse('delete from public.patients where id = $1', [qaPatient]);
+check('a seat can no longer update a patient row directly', /permission denied/.test(directEdit), directEdit || 'ALLOWED');
+check('a seat can no longer insert one directly', /permission denied/.test(directInsert), directInsert || 'ALLOWED');
+check('a seat can no longer delete one directly', /permission denied/.test(directDelete), directDelete || 'ALLOWED');
+
+const deskEdit = await refuse(upsertSql, [newRequest(), payload(clinicA, { id: qaPatient, phone: '9000000001' })]);
+check('front desk can still edit a patient\u2019s contact details, through the function', deskEdit === '', deskEdit || 'refused');
+const deskArchive = await refuse(upsertSql, [newRequest(), payload(clinicA, { id: qaPatient, archived: true })]);
+const deskArchivedInsert = await refuse(upsertSql, [newRequest(), payload(clinicA, { full_name: 'Ghost', archived: true })]);
+const deskNormalInsert = await refuse(upsertSql, [newRequest(), payload(clinicA, { full_name: 'Real', phone: '9000000003' })]);
 check('front desk cannot archive a patient', /only a doctor or owner can change archive status/.test(deskArchive), deskArchive || 'ALLOWED');
 check('front desk cannot register a patient who arrives already archived', /only a doctor or owner can archive a patient/.test(deskArchivedInsert), deskArchivedInsert || 'ALLOWED');
-check('front desk can still register a patient normally', deskNormalInsert === '');
+check('front desk can still register a patient normally', deskNormalInsert === '', deskNormalInsert || 'allowed');
 
 await signIn(seat.ownerA);
-const ownerArchive = await refuse(archiveSql, [true, qaPatient]);
+const ownerArchive = await refuse(upsertSql, [newRequest(), payload(clinicA, { id: qaPatient, archived: true })]);
 await signIn(seat.deskA);
-const deskRestore = await refuse(archiveSql, [false, qaPatient]);
+const deskRestore = await refuse(upsertSql, [newRequest(), payload(clinicA, { id: qaPatient, archived: false })]);
 await signIn(seat.doctorA);
-const doctorRestore = await refuse(archiveSql, [false, qaPatient]);
-const doctorMove = await refuse('update public.patients set clinic_id = $1 where id = $2', [clinicB, qaPatient]);
+const doctorRestore = await refuse(upsertSql, [newRequest(), payload(clinicA, { id: qaPatient, archived: false })]);
 check('an owner may archive', ownerArchive === '', ownerArchive || 'allowed');
 check('front desk cannot restore either — it is one switch',
   /only a doctor or owner can change archive status/.test(deskRestore), deskRestore || 'ALLOWED');
 check('a doctor may restore', doctorRestore === '', doctorRestore || 'allowed');
-check('a patient cannot be moved to another clinic', /cannot be moved between clinics/.test(doctorMove), doctorMove || 'ALLOWED');
 
+// The clinic id travels in the payload, so the two ways to be wrong are distinguishable:
+// the wrong audience, and the right audience with somebody else's row.
 await signIn(seat.doctorB);
-const foreign = await rows('update public.patients set phone = $1 where id = $2 returning id', ['666', qaPatient]);
-check('another clinic\u2019s doctor changes nothing at all (RLS, not a trigger)', foreign.length === 0);
+const foreignAudience = await refuse(upsertSql, [newRequest(), payload(clinicA, { id: qaPatient, notes: 'x' })]);
+const foreignRow = await refuse(upsertSql, [newRequest(), payload(clinicB, { id: qaPatient, notes: 'x' })]);
+check('another clinic\u2019s doctor cannot write into this clinic', /not allowed to write patient records/.test(foreignAudience), foreignAudience || 'ALLOWED');
+check('naming its own clinic does not reach a patient that is not in it', /not in this clinic/.test(foreignRow), foreignRow || 'ALLOWED');
 
 await db.exec('reset role');
 await db.exec("select set_config('request.jwt.claims', '', false)");
 await db.exec('set role anon');
 const anonRows = await rows('select count(*)::int as n from public.patients');
+const anonWrite = await refuse(upsertSql, [newRequest(), payload(clinicA, { full_name: 'Anon' })]);
 await db.exec('reset role');
 check('anon sees no patient rows', anonRows[0].n === 0, `${anonRows[0].n} rows`);
+check('anon cannot call the write function at all', /permission denied for function|not allowed/.test(anonWrite), anonWrite || 'ALLOWED');
 
 // ---- schema 26 · who wrote this, and who looked
 // The log is the one table no seat may write and only the owner may read, so every read
@@ -253,10 +270,12 @@ const entryFor = (log, table, action = 'update') => log.find((r) => r.table_name
 
 await signIn(seat.deskA);
 const qaInvoice = (await rows(`insert into public.invoices (clinic_id, patient_id, number, total_paise, status) values ($1, $2, 'QA-INV-1', 50000, 'draft') returning id`, [clinicA, qaPatient]))[0].id;
-const attributed = (await rows('select created_by, updated_by from public.patients where code = \'QA-REAL\''))[0];
-check('a row written by a seat records that seat as its author', attributed.created_by === seat.deskA, String(attributed.created_by));
+// The row the front desk registered through the function is the one whose author is a seat.
+const deskPatientRow = (await rows("select id, code, created_by from public.patients where full_name = 'Real'"))[0];
+check('a row written through the function records the seat that called it', deskPatientRow.created_by === seat.deskA, String(deskPatientRow.created_by));
+check('and its code was allocated by the counter, not typed by the caller', /^PT-\d{5,}$/.test(deskPatientRow.code), deskPatientRow.code);
 
-await rows('update public.patients set allergies = $1, phone = $2 where id = $3', ['penicillin', '9000000002', qaPatient]);
+await rows(upsertSql, [newRequest(), payload(clinicA, { id: qaPatient, allergies: 'penicillin', phone: '9000000002' })]);
 const clinicalLog = await logRows();
 const clinicalEntry = entryFor(clinicalLog, 'patients');
 check('a change lands in the log with the seat that made it',
@@ -267,9 +286,12 @@ check('and keeps no copy of the clinical text itself', !clinicalDiff.includes('p
 
 // `QA-REAL` is the row the front desk registered above, so its author is a seat and not
 // the operator: rewriting `created_by` can only be detected on a row that has one.
-const deskPatient = (await rows("select id from public.patients where code = 'QA-REAL'"))[0].id;
+const deskPatient = deskPatientRow.id;
 await signIn(seat.doctorA);
-await rows('update public.patients set notes = $1, updated_by = $2, created_by = $2 where id = $3', ['forged', seat.deskA, deskPatient]);
+// Nothing in the payload can claim authorship: the keys are ignored and the trigger decides.
+await rows(upsertSql, [newRequest(), payload(clinicA, {
+  id: deskPatient, notes: 'forged', created_by: seat.deskA, updated_by: seat.deskA })]);
+await db.exec('reset role');
 const afterForge = (await rows('select created_by, updated_by from public.patients where id = $1', [deskPatient]))[0];
 check('a client cannot rewrite who created a record', afterForge.created_by === seat.deskA, String(afterForge.created_by));
 check('nor claim somebody else made the change', afterForge.updated_by === seat.doctorA, String(afterForge.updated_by));
@@ -399,15 +421,47 @@ check('the permissive policies are gone, not merely unused', policiesLeft === 0,
 
 // SEC-12 · a minor's record can name the adult who consented.
 await signIn(seat.deskA);
-const guardian = await refuse(`insert into public.patients (clinic_id, code, full_name, dob, guardian_name, guardian_phone, guardian_relation)
-  values ($1, 'QA-MINOR', 'Aarav Minor', '2021-04-02', 'Priya Joshi', '9876543210', 'Mother')`, [clinicA]);
-const guardianRow = (await rows("select guardian_name, guardian_relation from public.patients where code = 'QA-MINOR'"))[0];
-const guardianTooLong = await refuse(`insert into public.patients (clinic_id, code, full_name, guardian_name)
-  values ($1, 'QA-MINOR-2', 'X', repeat('a', 121))`, [clinicA]);
+const guardian = await refuse(upsertSql, [newRequest(), payload(clinicA, {
+  full_name: 'Aarav Minor', dob: '2021-04-02',
+  guardian_name: 'Priya Joshi', guardian_phone: '9876543210', guardian_relation: 'Mother' })]);
+const guardianRow = (await rows("select guardian_name, guardian_relation from public.patients where full_name = 'Aarav Minor'"))[0];
+const guardianTooLong = await refuse(upsertSql, [newRequest(), payload(clinicA, {
+  full_name: 'X', guardian_name: 'a'.repeat(121) })]);
 check('a guardian can be named on a patient record',
   guardian === '' && guardianRow?.guardian_name === 'Priya Joshi', guardian || guardianRow?.guardian_name || 'missing');
 check('and a 121-character guardian name is refused', /violates check constraint|value too long/.test(guardianTooLong),
   guardianTooLong || 'ALLOWED');
+
+// ---- schema 29 · the counter, the idempotency key, and who may look at them
+await signIn(seat.deskA);
+const replayRequest = newRequest();
+const replayFirst = (await rows(upsertSql, [replayRequest, payload(clinicA, { full_name: 'Replay Once', phone: '9000000011' })]))[0];
+const replaySecond = (await rows(upsertSql, [replayRequest, payload(clinicA, { full_name: 'Replay Twice', phone: '9000000012' })]))[0];
+check('a replayed request returns the row the first attempt committed', replayFirst.id === replaySecond.id && replaySecond.full_name === 'Replay Once',
+  `${replayFirst.code} → ${replaySecond.code} / ${replaySecond.full_name}`);
+const replayRows = (await operatorRows('select count(*)::int as n from public.patients where phone in ($1, $2)', ['9000000011', '9000000012']))[0].n;
+check('and does not create a second patient', replayRows === 1, `${replayRows} rows`);
+
+const missingKey = await refuse('select * from public.upsert_patient(null, $1::jsonb)', [payload(clinicA, { full_name: 'No Key' })]);
+check('a write without a request id is refused', /request id is required/.test(missingKey), missingKey || 'ALLOWED');
+
+// A counter that moved backwards would re-issue a number that already belongs to somebody.
+const beforeDelete = (await rows(upsertSql, [newRequest(), payload(clinicA, { full_name: 'Numbered Once' })]))[0].code;
+await operatorRows('delete from public.patients where code = $1', [beforeDelete]);
+const afterDelete = (await rows(upsertSql, [newRequest(), payload(clinicA, { full_name: 'Numbered Twice' })]))[0].code;
+check('deleting a patient does not hand its code to the next one', afterDelete !== beforeDelete, `${beforeDelete} → ${afterDelete}`);
+check('the counter only moves forward', Number(afterDelete.slice(3)) > Number(beforeDelete.slice(3)), `${beforeDelete} → ${afterDelete}`);
+
+// Each clinic numbers its own patients.
+await signIn(seat.doctorB);
+const clinicBPatient = (await rows(upsertSql, [newRequest(), payload(clinicB, { full_name: 'Other Clinic' })]))[0];
+check('counters are per clinic, not global', /^PT-\d{5,}$/.test(clinicBPatient.code) && clinicBPatient.clinic_id === clinicB, clinicBPatient.code);
+
+await signIn(seat.deskA);
+const countersVisible = await refuse('select * from public.clinic_counters');
+const requestsVisible = await refuse('select * from public.write_requests');
+check('a seat cannot read the counters', /permission denied/.test(countersVisible), countersVisible || 'VISIBLE');
+check('a seat cannot read the idempotency log', /permission denied/.test(requestsVisible), requestsVisible || 'VISIBLE');
 
 await db.exec('reset role');
 await db.close();

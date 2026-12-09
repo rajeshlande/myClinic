@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { ROLES, can } from '../src/lib/permissions.js';
-import { APP_VERSION } from '../src/lib/version.js';
+import { APP_VERSION, SCHEMA_VERSION } from '../src/lib/version.js';
+import { registryProblems, rowFor, releasedVersions } from './helpers/schema-registry.mjs';
 
 /**
  * Guards on `supabase/schema.sql`.
@@ -16,13 +17,13 @@ import { APP_VERSION } from '../src/lib/version.js';
 const sql = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
 
 /**
- * The `app_version` a `schema_migrations` row records is the release that first shipped the level —
- * so it is `APP_VERSION`, not a literal. Hard-coding it here meant the bump that ships a level broke
- * the test that guards the level, and the tempting fix is to edit the number in two places and hope.
- * The version is escaped because it is a semver string, not a regex.
+ * A `schema_migrations` row records the release that *first* shipped its level — so the version in it
+ * is history, not `APP_VERSION`. Comparing every row with the current build asserted that no level can
+ * be older than the release in progress, which went red on the first patch bump and invited a rewrite
+ * of the historical rows. The per-section assertions below check that the level and its name are
+ * registered; `tests/helpers/schema-registry.mjs` checks what the recorded version must be.
  */
-const versionPattern = APP_VERSION.replace(/\./g, '\\.');
-const registryRow = (n, name) => new RegExp(`\\(${n}, '${name}', '${versionPattern}'`);
+const registryRow = (n, name) => new RegExp(`\\(${n}, '${name}', '\\d+\\.\\d+\\.\\d+'`);
 
 /** SQL with `--` comments removed, so prose about a bug is not read as the bug. */
 const code = sql.replace(/--[^\n]*/g, '');
@@ -406,4 +407,89 @@ test('a refused archive is explained, not printed as a database error', async ()
   // and a different 42501 still gets the generic seat message
   const generic = explainError({ code: '42501', message: 'permission denied for table invoices' }, { context: 'Invoice' });
   assert.match(generic.title, /this seat is not allowed to change that/i);
+});
+
+test('every schema level records a release that exists, and the newest records this one', () => {
+  // Rules, in tests/helpers/schema-registry.mjs: a recorded version must be a released CHANGELOG
+  // heading, must not be newer than this build, levels must be contiguous, and the level this build
+  // requires (SCHEMA_VERSION) must name this release. That last clause is the one the old assertion
+  // was reaching for when it pinned *every* row to APP_VERSION.
+  const changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
+  const problems = registryProblems({ sql, changelog, schemaVersion: SCHEMA_VERSION, appVersion: APP_VERSION });
+  assert.deepEqual(problems, []);
+  assert.ok(releasedVersions(changelog).includes(APP_VERSION), `CHANGELOG has a heading for this build (${APP_VERSION})`);
+});
+
+test('the registry gate rejects a version that never shipped', () => {
+  // The gate is only worth having if it fails for the reason it claims, so feed it the mistakes it
+  // exists to catch rather than trusting its shape.
+  const changelog = '## [1.46.0] — 2026-12-02\n\n## [1.47.0] — 2026-12-09\n';
+  const row = (level, version) => `values (${level}, 'level-${level}', '${version}', 'x')`;
+  const sql = `${row(1, '1.46.0')}\n${row(2, '9.9.9')}`;
+  const problems = registryProblems({ sql, changelog, schemaVersion: 2, appVersion: '1.47.0' });
+  assert.ok(problems.some((p) => /9\.9\.9.*not a released heading/.test(p)), 'invented version is caught');
+  assert.ok(problems.some((p) => /§2 must record this release/.test(p)), 'the newest level must name this build');
+  const future = `${row(1, '1.46.0')}\n${row(2, '1.99.0')}`;
+  assert.ok(registryProblems({ sql: future, changelog, schemaVersion: 2, appVersion: '1.47.0' })
+    .some((p) => /newer than this build/.test(p)), 'a future release is caught');
+  const gap = `${row(1, '1.46.0')}\n${row(3, '1.47.0')}`;
+  assert.ok(registryProblems({ sql: gap, changelog, schemaVersion: 3, appVersion: '1.47.0' })
+    .some((p) => /contiguous/.test(p)), 'a gap is caught');
+});
+
+/* ------------------------------------------------------------ schema 29 · patients */
+
+test('schema 29 allocates patient codes under a lock, not by counting rows', () => {
+  const from = sql.indexOf('§29 · SERVER-CONFIRMED PATIENTS');
+  assert.ok(from > 0, 'schema 29 is in the file');
+  const block = sql.slice(from, sql.indexOf('end $migration29$;', from));
+  assert.ok(block.length > 2000, 'the block is there in full');
+  assert.match(block, registryRow(29, 'server-confirmed-patients'));
+
+  // The allocator: one locked row, incremented in the writing transaction.
+  assert.match(block, /create table if not exists public\.clinic_counters/);
+  assert.match(block, /primary key \(clinic_id, kind, scope\)/);
+  assert.match(block, /update public\.clinic_counters[\s\S]*?set next_value = next_value \+ 1[\s\S]*?returning next_value - 1 into n/);
+  // The mistake this level exists to remove: `count(*) + 1`, which re-issues the code of every
+  // patient who was ever deleted. Comments are stripped first — the block explains the old
+  // allocator, and prose about a bug is not the bug.
+  assert.doesNotMatch(block.replace(/--[^\n]*/g, ''), /count\(\*\)\s*\+\s*1/);
+  // Starting the counter after the codes the old allocator already handed out.
+  assert.match(block, /coalesce\(max\(nullif\(regexp_replace\(p\.code/);
+});
+
+test('schema 29 writes patients from one definer function and nothing else', () => {
+  const from = sql.indexOf('§29 · SERVER-CONFIRMED PATIENTS');
+  const block = sql.slice(from, sql.indexOf('end $migration29$;', from));
+  const fn = block.slice(block.indexOf('create or replace function public.upsert_patient('),
+                         block.indexOf('$fn$;', block.indexOf('create or replace function public.upsert_patient(')));
+  // Definer, and it authorises for itself: the clinic id in the payload is only trusted after
+  // `has_role` binds the caller to it.
+  assert.match(fn, /security definer/);
+  assert.match(fn, /set search_path = public/);
+  assert.match(fn, /public\.has_role\(v_clinic, array\['owner','doctor','frontdesk'\]\)/);
+  assert.match(fn, /public\.clinic_can_write\(v_clinic\)/);
+  // The code is allocated here, never accepted from the caller.
+  assert.match(fn, /'PT-' \|\| lpad\(public\.next_counter\(v_clinic, 'patient'\)::text, 5, '0'\)/);
+  assert.doesNotMatch(fn, /p_patient->>'code'/);
+  // Idempotent: the request row is read first and written last.
+  assert.match(fn, /from public\.write_requests w[\s\S]*?w\.request_id = p_request_id/);
+  assert.match(fn, /insert into public\.write_requests \(clinic_id, request_id, rpc, result\)/);
+});
+
+test('schema 29 revokes the direct patient writes and their policies', () => {
+  const from = sql.indexOf('§29 · SERVER-CONFIRMED PATIENTS');
+  const block = sql.slice(from, sql.indexOf('end $migration29$;', from));
+  // A revoke is a grant-table fact and a permissive policy is a policy fact: leaving the policy
+  // behind re-opens the hole for whoever grants next, which is why both go.
+  assert.match(block, /revoke insert, update, delete on public\.patients from anon, authenticated/);
+  for (const policy of ['patients_write', 'patients_update', 'patients_delete']) {
+    assert.match(block, new RegExp(`drop policy if exists ${policy} on public\\.patients`), policy);
+  }
+  // The function is reachable over RPC; the allocator is not reachable at all.
+  assert.match(block, /grant execute on function public\.upsert_patient\(uuid, jsonb\) to authenticated/);
+  assert.match(block, /revoke all on function public\.next_counter\(uuid, text, text\) from public, anon, authenticated/);
+  assert.match(block, /revoke all on public\.clinic_counters, public\.write_requests from anon, authenticated/);
+  // Idempotent migration: it skips itself rather than failing on a second run.
+  assert.match(block, /raise notice 'schema 29 \(server-confirmed patients\) already applied - skipping'/);
 });

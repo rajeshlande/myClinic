@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { APP_VERSION } from '../src/lib/version.js';
+import { APP_VERSION, compareVersions } from '../src/lib/version.js';
+import { rowFor } from './helpers/schema-registry.mjs';
 
 /**
  * SEC-08: a seat is claimed by a *confirmed* address.
@@ -29,10 +30,13 @@ const body = (() => {
 test('schema 27 replaces accept_invite and lands on 27', () => {
   assert.ok(section.length > 1000, '§27 is present');
   assert.match(stripped, /update public\.app_meta set schema_version = 27, applied_at = now\(\)/);
-  // The registry row names the release that first shipped §27, so it is APP_VERSION — a literal
-  // here breaks on the bump that ships it, which is exactly when nobody wants a red suite.
-  assert.ok(section.includes(`values (27, 'verified-email-invites', '${APP_VERSION}'`),
-    `§27 must record the release that ships it (${APP_VERSION})`);
+  // The registry row names the release that first shipped §27. It must be a release that exists and
+  // must not be newer than this build; it must not be APP_VERSION, because later releases ship other
+  // levels and §27's history does not move. tests/schema.test.mjs owns the whole-registry rules.
+  const row = rowFor(schema, 27);
+  assert.ok(row, '§27 is registered');
+  assert.equal(row.name, 'verified-email-invites');
+  assert.ok(compareVersions(row.version, APP_VERSION) <= 0, `§27 records ${row.version}, not a future release`);
   assert.match(section, /if public\.app_schema_version\(\) >= 27 then/);
   // idempotent: the block skips itself rather than failing on a second run
   assert.match(section, /raise notice 'schema 27 \(verified-email invites\) already applied - skipping'/);

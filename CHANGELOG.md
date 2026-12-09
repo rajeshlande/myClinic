@@ -3,6 +3,35 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.47.0] — 2026-12-09 · schema 29
+
+**The first clinical write moves onto the server.** Patients were the last table still written straight
+from a browser, and the last one to join the safety stop. Schema 29 gives them the machinery the other
+five will follow: a counter row that allocates the next number under a lock, an idempotency key that
+turns a lost response into a lookup, and a single defining function that authorises, allocates, writes
+and records the request in one transaction.
+
+**Why the old allocator had to go.** `next_patient_code()` computed `count(*) + 1` under an advisory
+lock. Archive one patient and the next registration is issued a code that already belongs to somebody
+else; the lock serialised the two callers but the count was never a reservation. `clinic_counters` never
+moves backwards, so a deleted row cannot free its number.
+
+**What the database now refuses.** `insert`, `update` and `delete` on `public.patients` are revoked from
+`authenticated`, and the write policies are dropped with them — a revoke is a grant-table fact and
+`using (true)` is a policy fact, so leaving the policy would re-open the hole for whoever grants next.
+An old deployed build, a script or the public booking function cannot bypass the new path; the public
+booking RPC still writes patients, because it runs as its definer.
+
+**This release does not change the app.** No screen calls `upsert_patient()` yet: the live guard on
+patient writes stays until the screen is repointed, which is the next step in
+`docs/SERVER-CONFIRMED-WRITES.md`. Applying the migration on its own is safe, additive and idempotent.
+
+**The release gate no longer forbids patch releases.** A `schema_migrations` row records the release
+that *first* shipped its level, but the test compared every row against `APP_VERSION` — so the first
+patch bump would have turned it red and invited a rewrite of history. It now checks what it always
+meant: a recorded version must be a released `CHANGELOG` heading, must not be newer than this build,
+levels must stay contiguous, and the level this build requires must name this release.
+
 ## [1.46.0] — 2026-12-02 · schema 28
 
 **A clinic's data, a browser's trust, and one database paste.** This release is mostly about who

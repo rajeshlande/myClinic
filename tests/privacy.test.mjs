@@ -67,7 +67,9 @@ test('a child’s record can name the adult who consented, and the chart shows i
 });
 
 test('schema 28 stores those fields and refuses an absurd one', () => {
-  assert.equal(SCHEMA_VERSION, 28);
+  // "28 or later": the columns are the thing being asserted, and pinning the current level here
+  // made every later migration look like a regression in schema 28.
+  assert.ok(SCHEMA_VERSION >= 28, `guardian columns exist from schema 28 (this build is ${SCHEMA_VERSION})`);
   for (const column of ['guardian_name', 'guardian_phone', 'guardian_relation']) {
     assert.match(schema, new RegExp(`alter table public\\.patients add column if not exists ${column}`));
   }

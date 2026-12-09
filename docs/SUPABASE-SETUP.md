@@ -114,6 +114,7 @@ For this branch, the expected installed version is `22`, with a migration ledger
 | 26 | §26 | every record now says who wrote it (`created_by`/`updated_by`, set by a trigger, not by the client) and every create/change/delete plus every chart open lands in the append-only `audit_events` table; only the clinic owner can read it, through `audit_trail()` |
 | 27 | §27 | an invitation can only be claimed by an address that has been **confirmed**: `accept_invite()` checks `auth.users.email_confirmed_at`, so the guarantee no longer depends on the dashboard's *Confirm email* switch |
 | 28 | §28 | `app_meta` and `schema_migrations` are no longer readable by any seat — the app reads the version through `app_schema_version()`, which is now a definer function; `patients` gains `guardian_name` / `guardian_phone` / `guardian_relation` for consent on behalf of a minor |
+| 29 | §29 | `patients` is written only by `upsert_patient()`: `clinic_counters` allocates the code under a row lock, `write_requests` makes a retry idempotent, and the direct insert/update/delete grants **and** policies on `patients` are revoked so no build — old or new — can bypass the safety stop |
 
 Confirm the licensing and branding objects exist:
 
