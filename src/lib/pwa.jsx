@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { noteFault } from './global-errors.mjs';
+import { APP_VERSION } from './version.js';
 
 const PWAContext = createContext(null);
 
@@ -53,7 +54,10 @@ export function PWAProvider({ children, register = true }) {
     const teardown = [];
     const onController = () => setOfflineReady(true);
 
-    navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).then((reg) => {
+    // The version in the URL is what makes an update check land on a fresh script even while the host is
+    // still serving the previous sw.js from its own cache (GitHub Pages ignores public/_headers).
+    const script = `${base}sw.js?v=${encodeURIComponent(APP_VERSION)}`;
+    navigator.serviceWorker.register(script, { scope: base }).then((reg) => {
       if (cancelled) return;
       if (navigator.serviceWorker.controller) setOfflineReady(true);
       const offer = (worker) => setUpdateReady(worker);

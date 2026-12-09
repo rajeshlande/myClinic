@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.53.0';
+export const APP_VERSION = '1.53.1';
 export const SCHEMA_VERSION = 35;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.53.1', date: '2026-12-10', schema: 35,
+    highlights: [
+      'The service worker is stamped with each build, so every release can actually tell an open tab that a new version exists.',
+      'A tab left open all day no longer keeps showing an older build after a deploy.',
+      'Nothing in the database, the schema or the RPCs changed.',
+    ],
+  },
   {
     version: '1.53.0', date: '2026-12-10', schema: 35,
     highlights: [

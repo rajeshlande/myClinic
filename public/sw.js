@@ -1,6 +1,15 @@
 /* myClinic service worker — offline app shell.
    Clinical data is never cached: Supabase/auth traffic always goes to the network. */
-const VERSION = '1.2.1';
+/* The cache namespace is stamped by the build (vite.config.js → myclinic:sw-version), so every release
+   gets a new SW body, a new cache name, and an "update available" prompt that can actually fire.
+
+   It used to be a hand-typed constant ('1.2.1') that nobody bumped. That made this file byte-identical
+   across releases, which means the browser's update check found nothing new, `updatefound` never fired,
+   and a tab left open — the front desk leaves one open all day — kept running the bundle it loaded. Then
+   a screen can show a two-release-old sentence while the database is at the current schema, which reads
+   as a lie about what the app refuses. A raw checkout (dev, no build) keeps a 'dev' namespace. */
+const BUILD_ID = '__BUILD_ID__';
+const VERSION = BUILD_ID.startsWith('__') ? 'dev' : BUILD_ID;
 const SHELL_CACHE = `myclinic-shell-v${VERSION}`;
 const ASSET_CACHE = `myclinic-assets-v${VERSION}`;
 

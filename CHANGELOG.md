@@ -3,6 +3,24 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.53.1] — 2026-12-10 · schema 35 (no schema change)
+
+**A stale banner, and the reason it could happen.** The safety strip is one sentence in one component, so
+the only way a screen shows an older one is that the screen is running an older bundle. It could, and the
+cause was `public/sw.js`: its cache namespace was a hand-typed `VERSION = '1.2.1'` that nobody ever bumped.
+That made the service worker byte-identical across every release since 1.2.1, so the browser's update check
+found nothing new, `updatefound` never fired, and the app never offered *"a new version is ready"*. A tab
+left open — which is how a front desk uses this app — kept running the bundle it loaded, and GitHub Pages
+ignores `public/_headers`, so `index.html` can also sit in the browser's HTTP cache for ten minutes.
+
+Now the build stamps the worker (`vite.config.js` → `myclinic:sw-version`, `1.53.1+<commit>`), the cache
+namespace changes with it so `activate` deletes the previous one, and the registration URL carries the
+version so an update check cannot land on a cached script. If the placeholder is ever missing the build says
+so loudly rather than shipping a worker that cannot update anything.
+
+**This release changes no schema, no RPC and no screen.** Paste nothing. It exists so that from 1.53.1
+onward, every release can reach an open tab.
+
 ## [1.53.0] — 2026-12-10 · schema 35
 
 **A bill can be voided — and only in the right order.** Until now an invoice created by mistake had no way

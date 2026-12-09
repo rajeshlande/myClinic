@@ -120,12 +120,48 @@ function securityHeaders() {
   };
 }
 
+/**
+ * Stamp the service worker with this build's identity.
+ *
+ * `public/sw.js` ships a `__BUILD_ID__` placeholder. Without a stamp it never changes between releases,
+ * so the browser's SW update check finds identical bytes, the "update available" prompt never appears,
+ * and a long-lived tab keeps an old bundle — the exact way a screen ends up showing a stale safety banner
+ * while the database is current. Stamping also gives the SW a cache namespace per release, so `activate`
+ * deletes the previous one instead of accumulating it.
+ *
+ * A silent failure here is the bug, not a cosmetic detail: if the placeholder is gone, say so loudly.
+ */
+function swVersion() {
+  const version = readFileSync('src/lib/version.js', 'utf8').match(/APP_VERSION = '([^']+)'/)?.[1];
+  if (!version) throw new Error('[sw-version] src/lib/version.js has no APP_VERSION — the service worker cannot be stamped');
+  const build = `${version}+${commitId()}`;
+  return {
+    name: 'myclinic:sw-version',
+    apply: 'build',
+    writeBundle() {
+      let source;
+      try {
+        source = readFileSync('dist/sw.js', 'utf8');
+      } catch {
+        this.warn('[sw-version] dist/sw.js is missing — the app will run without an offline shell');
+        return;
+      }
+      if (!source.includes("'__BUILD_ID__'")) {
+        this.warn('[sw-version] dist/sw.js has no __BUILD_ID__ placeholder — it was NOT stamped, and this release cannot push an update to open tabs');
+        return;
+      }
+      writeFileSync('dist/sw.js', source.replace("'__BUILD_ID__'", `'${build}'`));
+      this.warn(`[sw-version] service worker stamped ${build}`);
+    },
+  };
+}
+
 const override = process.env.VITE_BASE;
 const base = override ? (override.endsWith('/') ? override : `${override}/`) : './';
 
 export default defineConfig({
   base,
-  plugins: [react(), tailwindcss(), scopedObfuscation(), securityHeaders()],
+  plugins: [react(), tailwindcss(), scopedObfuscation(), securityHeaders(), swVersion()],
   // Spike only: BoardUI components import through "@/". The rest of the app keeps
   // its relative imports.
   resolve: {
