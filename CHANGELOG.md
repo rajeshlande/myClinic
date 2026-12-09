@@ -3,6 +3,23 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.47.4] — 2026-12-09 · schema 29
+
+**Two licence views, and the clinic saw the wrong one.** Central is the vendor's record of a
+subscription and is what the banner has always displayed. The clinic's own database decides, in
+`clinic_can_write()`, whether a write is accepted. They can disagree — and they did: the banner said
+"Subscription renews soon" while `upsert_patient()` refused every save with "this clinic licence is
+read-only". Both halves were working correctly and the clinic was being told the opposite of the truth.
+
+The store now reads `license_state()` — the same function the refusal comes from — and takes its
+`can_write` as final for *whether writes are accepted*. Central stays the source for plan, seats and
+dates. When the two disagree the banner says so plainly ("Read-only until the licence is renewed", with
+the reason), and a patient save refuses before the round trip instead of after it.
+
+An unread probe never blocks a write: `can_write` is null when it has not been fetched (offline, no
+session, an older database), and null is treated as "no opinion" rather than as a refusal. The client may
+still be stricter than the server — a lapsed client gate stays lapsed — but it can no longer be looser.
+
 ## [1.47.3] — 2026-12-09 · schema 29
 
 **About & version now answers the two questions a support call starts with.** It said one thing — the

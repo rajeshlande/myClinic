@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
+const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
 import { DEFAULT_PLAN, FALLBACK_PLAN } from '../src/lib/plans.mjs';
 import { TRIAL_DAYS, canWrite, licenseState } from '../src/lib/license.mjs';
 import { CENTRAL_MANAGED_MESSAGE } from '../src/lib/central-sync.mjs';
@@ -192,4 +194,44 @@ test('the provider delegates the licence instead of composing it', () => {
   assert.doesNotMatch(code, /supabase/i);
   const lines = store.replace(/\n$/, '').split('\n').length;
   assert.ok(lines < 1300, `store.jsx is ${lines} lines — the split has been undone`);
+});
+
+/* ------------------------------------------------ the licence the database actually enforces */
+
+test('the server’s answer wins over the client’s view of the licence', async () => {
+  const { reconcileWriteGate, licenceDisagreement } = await import('../src/lib/licensing-adapter.js');
+  const open = { writable: true, readOnly: false };
+
+  // The failure this exists for: Central says the plan is live, the database refuses every write.
+  assert.deepEqual(reconcileWriteGate({ gate: open, serverCanWrite: false }),
+    { writable: false, readOnly: true, because: 'server' });
+  assert.deepEqual(reconcileWriteGate({ gate: open, serverCanWrite: true }),
+    { writable: true, readOnly: false, because: 'server-agrees' });
+  // Unread is not refused: a probe that failed is not a licence that lapsed.
+  assert.equal(reconcileWriteGate({ gate: open, serverCanWrite: null }).writable, true);
+  assert.equal(reconcileWriteGate({ gate: open }).because, 'client');
+  // The client may still be stricter than the server, never looser.
+  assert.equal(reconcileWriteGate({ gate: { writable: false, readOnly: true }, serverCanWrite: true }).writable, false);
+
+  // The banner line appears only for the disagreement.
+  assert.equal(licenceDisagreement({ licenseStatus: 'active', serverCanWrite: false }).title,
+    'Read-only until the licence is renewed');
+  assert.equal(licenceDisagreement({ licenseStatus: 'read_only', serverCanWrite: false }), null);
+  assert.equal(licenceDisagreement({ licenseStatus: 'active', serverCanWrite: true }), null);
+  assert.equal(licenceDisagreement({ licenseStatus: 'trial', serverCanWrite: null }), null);
+});
+
+test('the store reads the licence the server enforces, and refuses early on it', () => {
+  const store = source('src/lib/store.jsx');
+  assert.match(store, /supabase\.rpc\('license_state', \{ p_clinic: clinicIdForLicense \}\)/);
+  assert.match(store, /reconcileWriteGate\(\{ gate: clientGate, serverCanWrite \}\)/);
+  // savePatient refuses before the round trip, in the RPC's own words, when the answer is known.
+  const body = store.slice(store.indexOf('const savePatient = useCallback'), store.indexOf('const updateNow = useCallback'));
+  assert.match(body, /if \(serverCanWrite === false\)/);
+  assert.match(body, /licence is read-only/);
+  // A demo workspace has no server licence and must not be blocked by an unread probe.
+  assert.match(body, /if \(mode !== 'live'\)/);
+
+  const banner = source('src/components/LicenseBanner.jsx');
+  assert.match(banner, /store\.licenceNotice/);
 });

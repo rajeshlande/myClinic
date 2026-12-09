@@ -127,3 +127,39 @@ export function demoTrial({ current = {}, plan = undefined, now = new Date() }) 
     trial_ends_at: new Date(now.getTime() + TRIAL_DAYS * 86400000).toISOString(),
   };
 }
+
+/**
+ * Which licence the write path should obey (1.47.4).
+ *
+ * There are two licence views in this app and they can disagree: **Central** is the vendor's record
+ * and is what the banner has always displayed, while the **clinic's own database** decides, in
+ * `clinic_can_write()`, whether a write is accepted. A clinic whose database says read-only while
+ * Central still shows "renews soon" gets exactly the failure that prompted this: a form that looks
+ * enabled, a banner that says the subscription is fine, and a server that refuses — correctly.
+ *
+ * Rather than pick a winner in prose, the two are reconciled where it matters: the database's answer
+ * is final for *whether writes are accepted*, Central stays the source for plan, seats and dates.
+ *
+ * `serverCanWrite` is `license_state().can_write`, or null when it has not been read (offline, no
+ * session, or an older database). Null means "no opinion" — it never blocks a write, because a probe
+ * that failed is not a licence that lapsed.
+ */
+export function reconcileWriteGate({ gate, serverCanWrite = null }) {
+  if (serverCanWrite === false) return { writable: false, readOnly: true, because: 'server' };
+  return { ...gate, because: serverCanWrite === true ? 'server-agrees' : 'client' };
+}
+
+/**
+ * The banner sentence when the two views disagree, or nothing when they do not.
+ *
+ * Only the disagreement needs saying: the ordinary states already have their own copy
+ * (`LicenseBanner`), and repeating them here would be two places to keep in step.
+ */
+export function licenceDisagreement({ licenseStatus, serverCanWrite = null } = {}) {
+  if (serverCanWrite !== false) return null;
+  if (licenseStatus === 'read_only' || licenseStatus === 'expired') return null; // already honest
+  return {
+    title: 'Read-only until the licence is renewed',
+    body: 'This clinic\u2019s database is refusing new records because the subscription has lapsed, even though the plan shown here still looks current. Renew, then reload.',
+  };
+}

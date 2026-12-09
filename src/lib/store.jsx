@@ -22,7 +22,7 @@ import { clinicSlug } from './public-booking.mjs';
 import { TRIAL_DAYS, seatUsage } from './license.mjs';
 import {
   assertCanWrite, assertPlanIsLocal, demoPlanChange, demoRenewal, demoTrial,
-  resolveLicense, seatUsageCounts, writeGate,
+  resolveLicense, seatUsageCounts, writeGate, licenceDisagreement, reconcileWriteGate,
 } from './licensing-adapter.js';
 import {
   CENTRAL_SYNC_INTERVAL_MS, centralHostLabel, centralStateFromResult,
@@ -558,6 +558,31 @@ export function StoreProvider({ children, session }) {
    * Offline live saves fail rather than queue; demo saves remain local.
    */
   /**
+   * What the *database* says about writing (1.47.4).
+   *
+   * `license_state()` is the same function `clinic_can_write()` uses to refuse a write, so its
+   * `can_write` is the answer the server will give — not a second opinion. The banner used to show
+   * Central's view alone, which is how a clinic could be told "renews soon" while every write was
+   * being refused. `null` means it has not been read; that is never treated as a refusal.
+   */
+  const [serverCanWrite, setServerCanWrite] = useState(null);
+  const clinicIdForLicense = state.clinic?.id ?? null;
+  useEffect(() => {
+    if (mode !== 'live' || !supabase || !clinicIdForLicense) { setServerCanWrite(null); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data, error } = await supabase.rpc('license_state', { p_clinic: clinicIdForLicense });
+        if (cancelled || error || !data) return;
+        setServerCanWrite(data.can_write === true);
+      } catch {
+        // Offline or an older database: leave it unread, which never blocks a write.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [mode, clinicIdForLicense]);
+
+  /**
    * Save one patient (schema 29).
    *
    * In a live workspace this is the only way a patient row may be written: one RPC that
@@ -582,6 +607,10 @@ export function StoreProvider({ children, session }) {
       throw new Error('Patient records are saved by the server, so this one was not saved while you are offline. Nothing was queued.');
     }
 
+    // The server said no already; say so before the round trip, in the same words the RPC uses.
+    if (serverCanWrite === false) {
+      throw new Error('That patient was not saved: this clinic’s licence is read-only. Renew the subscription first.');
+    }
     const payload = patientPayload(draft, { clinicId, id });
     const { data, error } = await supabase.rpc('upsert_patient', {
       p_request_id: newClientId(),
@@ -598,7 +627,7 @@ export function StoreProvider({ children, session }) {
       patients: [row, ...(prev.patients ?? []).filter((p) => p.id !== row.id)],
     }));
     return row;
-  }, [mode, persistLocal, update, create]);
+  }, [mode, persistLocal, update, create, serverCanWrite]);
 
   const updateNow = useCallback(async (table, id, patch) => {
     const target = table === 'clinic' ? 'clinics' : table === 'profile' ? 'profiles' : table;
@@ -896,8 +925,13 @@ export function StoreProvider({ children, session }) {
   // `writable` is what a screen shows; `readOnly` is what the write path enforces.
   // A demo workspace shows itself writable and still refuses a write on a lapsed
   // sandbox trial — the one divergence, and it is deliberate (licensing-adapter.js).
-  const gate = useMemo(() => writeGate({ mode, license }), [mode, license]);
+  const clientGate = useMemo(() => writeGate({ mode, license }), [mode, license]);
+
+
+  const gate = useMemo(() => reconcileWriteGate({ gate: clientGate, serverCanWrite }), [clientGate, serverCanWrite]);
   const writable = gate.writable;
+  const licenceNotice = useMemo(() => licenceDisagreement({ licenseStatus: license?.status, serverCanWrite }),
+    [license?.status, serverCanWrite]);
   const assertWritable = useCallback(() => {
     const currentLicense = resolveLicense({ ...licenseInputRef.current, now: new Date() });
     assertCanWrite({ readOnly: writeGate({ mode: 'live', license: currentLicense }).readOnly });
@@ -1187,7 +1221,7 @@ export function StoreProvider({ children, session }) {
     // drug directory (schema 14) — searched on the server, always optional
     searchDrugDirectory,
     // licensing
-    license, licenseSeats, licenseUsage, writable,
+    license, licenseSeats, licenseUsage, writable, licenceNotice, serverCanWrite,
     changePlan, renewSubscription, startTrial,
     // keyless central auto-sync (no licence key, no key pair, no Edge Function)
     centralSync: { enabled: centralEnabled, ...centralState },
@@ -1200,7 +1234,7 @@ export function StoreProvider({ children, session }) {
     resetDemo, bootDemo, refresh, searchDrugDirectory,
     currentStaff, role, allowedBranchIds, scopedRows, branchScope, branchOptions, switchable,
     dayCloseData, dayCloseScope, legacyBranchId,
-    license, licenseSeats, licenseUsage, writable,
+    license, licenseSeats, licenseUsage, writable, licenceNotice, serverCanWrite,
     changePlan, renewSubscription, startTrial,
     centralEnabled, centralState, centralDiagnostics, syncCentralNow, probeCentral]);
 

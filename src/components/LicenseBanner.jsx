@@ -14,6 +14,32 @@ import { Badge } from './ui.jsx';
 export function LicenseBanner() {
   const store = useStore();
   const license = store.license;
+
+  // The database and Central can disagree about the licence, and the database wins: it is what
+  // refuses a write. Saying so is the whole point — a clinic was told "renews soon" while every
+  // save was being rejected (1.47.4).
+  if (store.licenceNotice) {
+    return (
+      <div
+        className="licence-banner"
+        role="alert"
+        style={{
+          display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+          background: 'var(--danger-bg)', color: 'var(--danger)', borderRadius: 5,
+          padding: '10px 14px', margin: '0 0 14px',
+          border: '1px solid color-mix(in srgb, var(--danger) 30%, transparent)',
+        }}
+      >
+        <AlertTriangle size={16} />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <strong>{store.licenceNotice.title}</strong>
+          <div className="small">{store.licenceNotice.body}</div>
+        </div>
+        <Link className="btn subtle" to="/app/settings?tab=plan">{'Renew'}</Link>
+      </div>
+    );
+  }
+
   if (!license) return null;
 
   const { status, daysLeft } = license;
