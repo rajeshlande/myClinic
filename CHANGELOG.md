@@ -3,6 +3,20 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.49.2] — 2026-12-09 · schema 31
+
+**The banner was a release behind.** 1.49.0 gave bookings a server path and repointed `AppointmentForm`
+at `book_appointment()`, but left the banner saying *"Bookings, consultations, invoices and day closes are
+disabled"*. A desk told that bookings are disabled does not try the calendar that now works — the same
+mistake as the one 1.48.1 fixed for tokens, made in the opposite direction: that time the sentence was
+too broad, this time too narrow.
+
+It now reads **"Consultations, invoices and day closes are disabled"**, with bookings listed among what
+the server does save. The ratchet in `tests/patient-write.test.mjs` pins the sentence, so the next table
+that gains a write path has to move it in the same commit — which is the rule this release broke.
+
+No schema change, nothing to paste.
+
 ## [1.49.1] — 2026-12-09 · schema 31
 
 **A constraint that could not be created.** The exclusion constraint documented for schema 31 wrote its
