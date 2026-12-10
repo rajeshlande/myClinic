@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.58.0';
-export const SCHEMA_VERSION = 40;
+export const APP_VERSION = '1.59.0';
+export const SCHEMA_VERSION = 41;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,16 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.59.0', date: '2026-12-10', schema: 41,
+    highlights: [
+      'No browser can write a clinic’s licence any more — the read stays, the write is gone.',
+      'An outside verdict lowers a licence and can never raise one; raising it needs a single-use payment receipt.',
+      'A replayed licence answer is refused, and an old one cannot outrank a fresh one.',
+      '“Check now” queues a row; the browser never holds a key, a signature or an unverified answer.',
+      'Fail-open is unchanged: an outage leaves the licence as it was, and the screen says when it was last confirmed.',
+    ],
+  },
   {
     version: '1.58.0', date: '2026-12-10', schema: 40,
     highlights: [

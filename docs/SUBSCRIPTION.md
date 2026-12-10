@@ -1,5 +1,11 @@
 # Subscriptions: local plans, and Central Auto-Sync
 
+> **As of 1.59.0 (schema 41) the browser holds no licence authority.** The client-side path described below is on
+> its way out — see `docs/LICENSE-AUTHORITY.md` for the architecture that replaces it, the Edge Function that does
+> the talking, and the deletion checklist. What has already changed in the database: `clinic_subscriptions` takes
+> no write from `anon` or `authenticated`, an outside verdict can only lower a licence, and raising one needs a
+> single-use payment receipt. The rest of this file is still accurate about *what the plans mean*.
+
 myClinic sells itself in two ways, and both end on the same screen
 (**Settings → Subscription**). What differs is who decides the plan.
 

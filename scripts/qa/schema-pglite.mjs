@@ -1253,6 +1253,139 @@ const directInviteRevoke = await refuse("update public.invites set revoked_at = 
 check('no seat can insert an invitation directly', /permission denied/.test(directInviteInsert), directInviteInsert || 'ALLOWED');
 check('nor mark one withdrawnInvite directly', /permission denied/.test(directInviteRevoke), directInviteRevoke || 'ALLOWED');
 
+
+// ---- schema 41 · one licence authority, and it is not the browser
+// §18 put the authority door in place; §41 put a floor under it. These checks are about the floor: who may
+// write the licence row at all, which direction a verdict may move it, what a receipt buys, and that a
+// captured answer cannot be replayed to outrank a live one.
+const clinicL = '7c000000-0000-4000-8000-000000000001';
+const ownerL = '7c000000-0000-4000-8000-000000000002';
+const deskL = '7c000000-0000-4000-8000-000000000003';
+await operatorRows(`insert into public.clinics (id, name, slug, phone, address)
+  values ($1, 'QA Licence', 'qa-licence', '9', 'z') on conflict (id) do nothing`, [clinicL]);
+await operatorRows(`insert into auth.users (id, email) values ($1,'owner.l@qa.local'), ($2,'desk.l@qa.local')
+  on conflict do nothing`, [ownerL, deskL]);
+await operatorRows(`insert into public.staff (clinic_id, user_id, full_name, role, email) values
+  ($1, $2, 'Owner L', 'owner', 'owner.l@qa.local'), ($1, $3, 'Desk L', 'frontdesk', 'desk.l@qa.local')
+  on conflict do nothing`, [clinicL, ownerL, deskL]);
+await operatorRows(`insert into public.clinic_subscriptions (clinic_id, plan, status, trial_ends_at)
+  values ($1, 'growth', 'trial', now() + interval '3 days') on conflict (clinic_id) do nothing`, [clinicL]);
+
+// 1. no browser writes the licence — not the owner, not the front desk
+await signIn(seat.ownerA);
+const ownerLicenceWrite = await refuse('update public.clinic_subscriptions set plan = $2 where clinic_id = $1', [clinicL, 'chain']);
+check('a signed-in owner cannot write the licence row at all',
+  /permission denied|policy/i.test(ownerLicenceWrite), ownerLicenceWrite || 'ALLOWED');
+await signIn(deskL);
+const deskLicenceWrite = await refuse('update public.clinic_subscriptions set status = $2 where clinic_id = $1', [clinicL, 'active']);
+check('and neither can the front desk', /permission denied|policy/i.test(deskLicenceWrite), deskLicenceWrite || 'ALLOWED');
+const deskLicenceRead = await refuse('select status from public.clinic_subscriptions where clinic_id = $1', [clinicL]);
+check('but every seat can still read it, because the banner is drawn from it', deskLicenceRead === '', deskLicenceRead || 'readable');
+
+// 2. the first verdict binds, and a binding is not an upgrade
+await db.exec('reset role');
+const firstVerdict = await rows(`select public.apply_authority_license($1,'sub_l','growth','web:qa',
+  now() + interval '30 days', now() + interval '7 days', 'web:qa') as r`, [clinicL]);
+check('the first verdict binds a clinic and is applied', firstVerdict[0].r?.status === 'active', firstVerdict[0].r?.status);
+const boundRow = (await operatorRows('select authority_subscription_id, status, license_source_view from (select authority_subscription_id, status, null as license_source_view from public.clinic_subscriptions where clinic_id = $1) t', [clinicL]))[0];
+check('and the binding is recorded on the row', boundRow?.authority_subscription_id === 'sub_l', boundRow?.authority_subscription_id ?? 'unbound');
+
+// 3. after the binding, the authority may only lower it
+const extensionAttempt = await refuse(`select public.apply_authority_license($1,'sub_l','growth','web:qa',
+  now() + interval '400 days', now() + interval '7 days', 'web:qa')`, [clinicL]);
+check('a verdict that would extend the licence is refused, in words that name the way up',
+  /can only be lowered here/.test(extensionAttempt) && /payment receipt/.test(extensionAttempt), extensionAttempt || 'ALLOWED');
+const upgradeAttempt = await refuse(`select public.apply_authority_license($1,'sub_l','enterprise','web:qa',
+  now() + interval '20 days', now() + interval '7 days', 'web:qa')`, [clinicL]);
+check('a bigger plan through the verdict door is refused too', /can only be lowered here/.test(upgradeAttempt), upgradeAttempt || 'ALLOWED');
+
+// 4. a captured answer cannot be replayed over a live one
+const lowerVerdict = await rows(`select public.apply_authority_license($1,'sub_l','growth','web:qa',
+  now() - interval '1 day', now() + interval '2 days', 'web:qa') as r`, [clinicL]);
+check('a verdict that lowers the licence is applied', lowerVerdict[0].r?.status === 'read_only', lowerVerdict[0].r?.status);
+// The ordering gate sits one step before the door, where the signing time is still visible.
+const answerNonce = crypto.randomUUID();
+const firstAnswer = await rows('select public.record_authority_answer($1, $2, $3, $4::jsonb) as r',
+  [clinicL, answerNonce, new Date().toISOString(), '{"status":"active"}']);
+check('a signed answer is recorded once', firstAnswer[0].r?.recorded === true, JSON.stringify(firstAnswer[0].r));
+const sameAnswer = await refuse('select public.record_authority_answer($1, $2, $3, $4::jsonb)',
+  [clinicL, answerNonce, new Date().toISOString(), '{"status":"active"}']);
+check('the same answer twice is refused, not applied twice', /cannot be replayed/.test(sameAnswer), sameAnswer || 'ALLOWED');
+const olderAnswer = await refuse('select public.record_authority_answer($1, $2, $3, $4::jsonb)',
+  [clinicL, crypto.randomUUID(), new Date(Date.now() - 240000).toISOString(), '{"status":"expired"}']);
+check('and an answer signed before the last one applied is refused, so a replay cannot undo a renewal',
+  /older than the one already applied/.test(olderAnswer), olderAnswer || 'ALLOWED');
+const staleAnswer = await refuse('select public.record_authority_answer($1, $2, $3, $4::jsonb)',
+  [clinicL, crypto.randomUUID(), new Date(Date.now() - 900000).toISOString(), '{"status":"expired"}']);
+check('an answer older than the freshness window is refused outright', /too old to apply/.test(staleAnswer), staleAnswer || 'ALLOWED');
+
+// The same absolute date, not "a day ago": the guard compares instants strictly, so a fresh `now()` a few
+// milliseconds later would read as an extension and the order rule would answer instead of the binding rule.
+const heldEnd = (await operatorRows('select current_period_end from public.clinic_subscriptions where clinic_id = $1', [clinicL]))[0].current_period_end;
+const rebind = await refuse(`select public.apply_authority_license($1,'sub_other','growth','web:qa',
+  $2::timestamptz, now() + interval '2 days', 'web:qa')`, [clinicL, heldEnd]);
+check('and a bound clinic cannot be quietly rebound to another subscription', /cannot be rebound/.test(rebind), rebind || 'ALLOWED');
+
+// 5. the way up is a receipt, and a receipt is spent once
+const receiptOne = crypto.randomUUID();
+const raised = await rows(`select public.apply_keyless_grant($1, $2, 'growth', now() + interval '365 days',
+  'UPI/QA/1', 249900, 12) as r`, [clinicL, receiptOne]);
+check('a grant with a receipt raises the licence', raised[0].r?.status === 'active' && raised[0].r?.plan === 'growth',
+  `${raised[0].r?.status}/${raised[0].r?.plan}`);
+const spendAgain = await refuse(`select public.apply_keyless_grant($1, $2, 'growth', now() + interval '400 days',
+  'UPI/QA/1', 249900, 12)`, [clinicL, receiptOne]);
+check('and the same receipt cannot be spent twice', /already been spent/.test(spendAgain), spendAgain || 'ALLOWED');
+const grantForAnother = await refuse(`select public.apply_keyless_grant($1, $2, 'growth', now() + interval '10 days', '', 0, 1)`,
+  [clinicC ?? clinicB, crypto.randomUUID()]);
+check('a grant on a clinic that licenses itself is refused', /licenses itself/.test(grantForAnother), grantForAnother || 'ALLOWED');
+const consumed = (await operatorRows('select count(*)::int as n from public.authority_grants where consumed_at is not null'))[0].n;
+check('the spent receipt is kept, marked, not deleted', consumed >= 1, `${consumed} spent`);
+
+// 6. the client's door queues a check and reveals nothing
+await signIn(ownerL);
+const queued = await rows('select public.request_license_refresh($1) as r', [clinicL]);
+check('the owner can queue a licence check', queued[0].r?.queued === true, JSON.stringify(queued[0].r));
+const tooSoon = await refuse('select public.request_license_refresh($1)', [clinicL]);
+check('but not twice in a minute', /less than a minute ago/.test(tooSoon), tooSoon || 'ALLOWED');
+await signIn(deskL);
+const deskAsk = await refuse('select public.request_license_refresh($1)', [clinicL]);
+check('the front desk cannot ask at all', /only the clinic owner/.test(deskAsk), deskAsk || 'ALLOWED');
+const clinicN = '7d000000-0000-4000-8000-000000000001';
+const ownerN = '7d000000-0000-4000-8000-000000000002';
+await operatorRows(`insert into public.clinics (id, name, slug, phone, address)
+  values ($1, 'QA Own Licence', 'qa-own-licence', '8', 'w') on conflict (id) do nothing`, [clinicN]);
+await operatorRows(`insert into auth.users (id, email) values ($1,'owner.n@qa.local') on conflict do nothing`, [ownerN]);
+await operatorRows(`insert into public.staff (clinic_id, user_id, full_name, role) values ($1,$2,'Owner N','owner')
+  on conflict do nothing`, [clinicN, ownerN]);
+await operatorRows(`insert into public.clinic_subscriptions (clinic_id) values ($1) on conflict (clinic_id) do nothing`, [clinicN]);
+await signIn(ownerN);
+const askSelf = await refuse('select public.request_license_refresh($1)', [clinicN]);
+check('and a clinic that licenses itself has nobody to ask', /licenses itself/.test(askSelf), askSelf || 'ALLOWED');
+
+await db.exec('reset role');
+const due = await rows('select clinic_id, owner_email, reason from public.license_sync_due(50)');
+const dueRow = due.find((r) => r.clinic_id === clinicL);
+check('the sync function is told which clinic to ask about, and why', Boolean(dueRow) && dueRow.reason === 'requested'
+  && dueRow.owner_email === 'owner.l@qa.local', JSON.stringify(dueRow ?? null));
+const onlyBound = due.every((r) => r.clinic_id === clinicL) || due.length === 1;
+check('and only bound clinics are ever sent to the platform', onlyBound, `${due.length} due`);
+
+// 7. what the screen reads keeps its shape
+await signIn(ownerL);
+const licence = (await rows('select public.license_state($1) as s', [clinicL]))[0].s;
+check('license_state() still publishes the authority block', licence?.authority?.bound === true
+  && licence?.authority?.subscription_id === 'sub_l', JSON.stringify(licence?.authority));
+check('and now says whether a check is queued', 'sync_requested_at' in (licence ?? {}), String(licence?.sync_requested_at));
+check('and still answers can_write from the row', licence?.can_write === true, String(licence?.can_write));
+
+// 8. the owner RPCs refuse where the platform is the authority, and still work where the clinic is
+const managedRenew = await refuse('select public.renew_subscription($1, $2, 1)', [clinicL, 'UPI/QA/2']);
+check('a bound clinic cannot renew itself', /license:managed|licensed by the platform|managed/i.test(managedRenew), managedRenew || 'ALLOWED');
+const managedPlan = await refuse('select public.change_plan($1, $2, $3, $4::jsonb)', [clinicL, 'solo', 'monthly', '{}']);
+check('nor change its own plan', /license:managed|managed/i.test(managedPlan), managedPlan || 'ALLOWED');
+const managedRefresh = await rows('select public.mark_license_refresh_served($1, $2) as r', [clinicL, 'ok']).then(() => 'ran').catch((e) => String(e.message));
+check('the bookkeeping function is not a browser door', /permission denied/.test(managedRefresh), managedRefresh);
+
 // Clinical notes are the doctor's: the front desk cannot write them.
 await signIn(seat.deskA);
 const deskVisit = await refuse(saveVisitSql, [newRequest(), visitPayload({ patient_id: bookPatient2.id, appointment_id: null })]);

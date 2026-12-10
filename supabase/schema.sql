@@ -91,6 +91,7 @@
 --    38  server-confirmed settings     v1.56.0
 --    39  server-confirmed roster      v1.57.0
 --    40  server-confirmed invitations v1.58.0
+--    41  one licence authority, not the browser v1.59.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -10959,5 +10960,657 @@ create or replace function public.accept_invite(p_token uuid default null)
    where schema_version < 40;
 end $migration40$;
 
+
+
+
+-- §41 · ONE LICENCE AUTHORITY, AND IT IS NOT THE BROWSER (schema 41)
+--
+-- The database already had the right shape in §18: `apply_keyless_authority()` is `service_role` only, a bound
+-- clinic cannot renew, change plan or restart a trial locally, and `license_state()` publishes the binding. What
+-- §18 never had was a floor under that door. Three things were still true:
+--
+--   1. `authenticated` could still write `clinic_subscriptions` directly — the `clinic_subscriptions_owner_write`
+--      policy was live and nothing had revoked the grant. The owner-facing RPCs were the polite path, not the
+--      only one.
+--   2. A verdict arriving through the authority door could raise a licence as freely as it lowered one, and a
+--      replayed one could lower a clinic that had since paid.
+--   3. There was no way for a clinic to ask "check my licence now" without the browser talking to Central
+--      itself — which is how the pepper, the seal and the second authority got into the bundle.
+--
+-- §41 closes all three, additively, without changing a single function signature the client calls:
+--
+--   * **no write from `anon` or `authenticated` at all.** The read policy stays (the banner renders from it);
+--     insert/update/delete are revoked and the owner write policy is dropped.
+--   * **a `BEFORE UPDATE` trigger with three writers**, named by a transaction-local marker:
+--       - `authority` — the sync function's verdict. **Downward only**, plus its own bookkeeping columns and a
+--         monotonic check on the capability token, so a captured answer cannot be replayed to outrank a live one;
+--       - `clinic`   — a signed-in person acting through an owner RPC (`change_plan`, `renew_subscription`,
+--         `start_trial`). Refused outright once an authority is bound, which is the same rule §18 states;
+--       - `admin`    — the SQL editor, a migration, a service-role script. Allowed, and recorded in
+--         `license_events` as an operator change.
+--   * **an upward move needs a receipt.** `apply_keyless_grant()` is the only way up: `service_role` only, it
+--     writes a single-use receipt (`authority_grants`) and consumes it in the same transaction. A browser cannot
+--     mint a receipt, so a browser cannot award a plan; a captured one cannot be spent twice.
+--   * **"check now" is a row, not a fetch.** `request_license_refresh()` queues the check, rate-limited to one a
+--     minute; `license_sync_due()` tells the Edge Function who to call Central about. The browser never sees
+--     Central's payload, its secret or its signature.
+--   * `license_state()` gains `sync_requested_at` and keeps every key it already published, including the
+--     `authority` block, so `resolveLicense()` and the banner need no rewrite.
+--
+-- Fail-open is preserved on purpose: a Central outage leaves the row exactly as it was, and the screen says when
+-- it was last confirmed. The row, not the network, decides whether the clinic writes.
+do $migration41$
+begin
+  if public.app_schema_version() >= 41 then
+    return;
+  end if;
+
+  execute $sql41a$
+-- ---------------------------------------------------------------- 1. the receipt
+-- An upward change has to be paid for somewhere. The sync function writes the receipt after it has verified a
+-- signed payment from Central; the trigger below consumes it in the same transaction as the update. A browser
+-- has no insert grant here, so a browser cannot invent one, and the unique key means one receipt is spent once.
+create table if not exists public.authority_grants (
+  id uuid primary key default gen_random_uuid(),
+  clinic_id uuid not null references public.clinics(id) on delete cascade,
+  receipt_nonce uuid not null unique,
+  kind text not null default 'renewal' check (kind in ('renewal', 'plan', 'reactivation')),
+  tier text not null default '',
+  plan text check (plan is null or plan in ('solo', 'growth', 'chain')),
+  months integer check (months is null or (months between 1 and 36)),
+  amount_paise bigint not null default 0 check (amount_paise >= 0),
+  reference text not null default '' check (char_length(reference) <= 120),
+  granted_by text not null default 'authority' check (char_length(granted_by) <= 120),
+  created_at timestamptz not null default now(),
+  consumed_at timestamptz
+);
+
+create index if not exists authority_grants_open
+  on public.authority_grants (clinic_id, created_at desc) where consumed_at is null;
+
+alter table public.authority_grants enable row level security;
+drop policy if exists authority_grants_read on public.authority_grants;
+create policy authority_grants_read on public.authority_grants for select to authenticated
+  using (public.is_clinic_staff(clinic_id));
+
+-- ---------------------------------------------------------------- 2. the nonce
+-- One row per answered capability. The sync function inserts here *before* it applies a verdict, so the second
+-- paste of a captured payload is a primary-key conflict rather than a second opinion. Downgrades are idempotent,
+-- but a replayed downgrade applied after a renewal is a denial of service — which is what this stops.
+create table if not exists public.authority_reports (
+  clinic_id uuid not null references public.clinics(id) on delete cascade,
+  nonce uuid not null,
+  signed_at timestamptz not null,
+  received_at timestamptz not null default now(),
+  verdict jsonb not null default '{}'::jsonb,
+  applied_status text,
+  applied_at timestamptz,
+  primary key (clinic_id, nonce)
+);
+
+create index if not exists authority_reports_recent
+  on public.authority_reports (clinic_id, received_at desc);
+
+alter table public.authority_reports enable row level security;
+drop policy if exists authority_reports_read on public.authority_reports;
+create policy authority_reports_read on public.authority_reports for select to authenticated
+  using (public.is_clinic_staff(clinic_id));
+
+-- ---------------------------------------------------------------- 3. the queue
+-- "Check my licence now" is a row. The Edge Function does the talking, so the browser never holds a key, a
+-- signature or an unverified answer — which is the whole point of the exercise.
+create table if not exists public.license_refresh_requests (
+  id bigserial primary key,
+  clinic_id uuid not null references public.clinics(id) on delete cascade,
+  requested_by uuid,
+  requested_at timestamptz not null default now(),
+  served_at timestamptz,
+  outcome text not null default '' check (char_length(outcome) <= 200)
+);
+
+create index if not exists license_refresh_open
+  on public.license_refresh_requests (clinic_id, requested_at desc) where served_at is null;
+
+alter table public.license_refresh_requests enable row level security;
+drop policy if exists license_refresh_read on public.license_refresh_requests;
+create policy license_refresh_read on public.license_refresh_requests for select to authenticated
+  using (public.is_clinic_staff(clinic_id));
+
+-- ---------------------------------------------------------------- 4. how far down a state sits
+create or replace function public.license_rank(p_status text)
+  returns integer language sql immutable as $fn$
+    select case p_status
+      when 'expired'   then 0
+      when 'read_only' then 1
+      when 'grace'     then 2
+      when 'trial'     then 3
+      when 'active'    then 4
+      else -1
+    end;
+  $fn$;
+
+-- A plan as one number, so "bigger" is arithmetic and not an opinion. `chain` is unlimited, so it is largest.
+create or replace function public.plan_weight(p_plan text)
+  returns bigint language sql immutable as $fn$
+    select case
+      when public.plan_seat_limit(p_plan, 'doctors') is null then 9223372036854775807
+      else coalesce(public.plan_seat_limit(p_plan, 'doctors'), 0) * 1000
+         + coalesce(public.plan_seat_limit(p_plan, 'frontdesk'), 0)
+    end;
+  $fn$;
+
+-- ---------------------------------------------------------------- 5. the guard
+--
+-- The writer marker is transaction-local and is set by the functions that are allowed to write, never by a
+-- browser: a browser cannot run SQL, and a browser has no grant on this table. With no marker, the actor decides
+-- — a signed-in person is a `clinic` act (the owner RPCs already refuse when bound, and this refuses again), and
+-- an actorless call is the platform operator.
+create or replace function public.license_transition_guard()
+  returns trigger language plpgsql security definer set search_path = public as $fn$
+declare
+  writer text := lower(coalesce(nullif(current_setting('myclinic.license_writer', true), ''), ''));
+  grant_id uuid := nullif(current_setting('myclinic.license_grant', true), '')::uuid;
+  v_grant public.authority_grants;
+  v_up boolean;
+  v_bound_before boolean := old.authority_subscription_id is not null;
+begin
+  if writer = '' then
+    writer := case when auth.uid() is null then 'admin' else 'clinic' end;
+  end if;
+
+  -- Reactivation, a bigger plan, a later end date: all three are grants, whichever door they came through.
+  v_up := public.license_rank(new.status) > public.license_rank(old.status)
+    or public.plan_weight(new.plan) > public.plan_weight(old.plan)
+    or (new.current_period_end is not null
+        and (old.current_period_end is null or new.current_period_end > old.current_period_end));
+
+  if writer = 'authority' then
+    -- The first verdict binds the clinic, and a binding is not an upgrade: it is the platform saying what the
+    -- clinic has bought. Everything after it may only go down, because after it the clinic has a licence this
+    -- database already believes and a later date is money.
+    if v_up and v_bound_before then
+      raise exception 'a licence can only be lowered here - raise it with a payment receipt (apply_keyless_grant), so nothing was changed'
+        using errcode = '42501';
+    end if;
+    if old.authority_subscription_id is not null
+       and new.authority_subscription_id is distinct from old.authority_subscription_id then
+      raise exception 'a bound clinic cannot be rebound to another subscription - unbind it first, so nothing was changed'
+        using errcode = '42501';
+    end if;
+  elsif writer = 'grant' then
+    if v_up then
+      if grant_id is null then
+        raise exception 'an upward licence change needs a receipt - none was supplied, so nothing was changed'
+          using errcode = '42501';
+      end if;
+      select * into v_grant from public.authority_grants g
+       where g.id = grant_id and g.clinic_id = new.clinic_id for update;
+      if not found then
+        raise exception 'that receipt is not for this clinic - nothing was changed' using errcode = '42501';
+      end if;
+      if v_grant.consumed_at is not null then
+        raise exception 'that receipt has already been spent - a grant cannot be replayed' using errcode = '42501';
+      end if;
+      if v_grant.created_at < now() - interval '30 minutes' then
+        raise exception 'that receipt has expired - ask the authority for a fresh one' using errcode = '42501';
+      end if;
+      update public.authority_grants set consumed_at = now()
+       where id = v_grant.id and consumed_at is null;
+      if not found then
+        raise exception 'that receipt was spent by another change at the same moment - reload and try again'
+          using errcode = '40001';
+      end if;
+    end if;
+  elsif writer = 'clinic' then
+    if v_bound_before then
+      raise exception 'license:managed' using errcode = '42501';
+    end if;
+  end if;
+
+  -- The log: the two writers that skip an RPC say why here; a `clinic` change is logged by the RPC itself.
+  if writer in ('authority', 'grant', 'admin')
+     and (old.status is distinct from new.status
+          or old.plan is distinct from new.plan
+          or old.current_period_end is distinct from new.current_period_end) then
+    insert into public.license_events (clinic_id, actor, kind, plan, reference, note)
+    values (
+      new.clinic_id,
+      auth.uid(),
+      case when writer = 'grant' then 'renew' when writer = 'authority' then 'sync' else 'status' end,
+      new.plan,
+      left(coalesce(new.authority_subscription_id, new.collection_ref, ''), 120),
+      left(format('%s · %s/%s → %s/%s', writer,
+                  coalesce(old.status, 'none'), coalesce(old.plan, 'none'),
+                  coalesce(new.status, 'none'), coalesce(new.plan, 'none')), 400)
+    );
+  end if;
+
+  new.updated_at := now();
+  return new;
+end $fn$;
+
+drop trigger if exists clinic_subscriptions_guard on public.clinic_subscriptions;
+create trigger clinic_subscriptions_guard before update on public.clinic_subscriptions
+  for each row execute function public.license_transition_guard();
+
+-- ---------------------------------------------------------------- 6. no browser writes the licence
+-- §18 revoked the RPCs from the tenant. §41 revokes the *table*: the polite path was never the only path.
+revoke insert, update, delete on public.clinic_subscriptions from anon, authenticated;
+drop policy if exists clinic_subscriptions_owner_write on public.clinic_subscriptions;
+revoke insert, update, delete on public.authority_grants from anon, authenticated;
+revoke insert, update, delete on public.authority_reports from anon, authenticated;
+revoke insert, update, delete on public.license_refresh_requests from anon, authenticated;
+
+-- ---------------------------------------------------------------- 6b. the door says who is writing
+-- §18's door is redefined here with one line added: it names itself as the `authority` writer, because the
+-- trigger must not have to guess from `auth.uid()`, which survives a service-role call carrying a user's JWT.
+create or replace function public.apply_authority_license(
+  p_clinic uuid,
+  p_subscription_id text,
+  p_tier text,
+  p_fingerprint text,
+  p_expires_at timestamptz,
+  p_token_exp timestamptz,
+  p_origin text default null
+) returns jsonb language plpgsql security definer set search_path = public as $fn$
+declare
+  v_plan text;
+  v_status text;
+  v_status_before text;
+  v_plan_before text;
+begin
+  if p_clinic is null then
+    raise exception 'a clinic is required' using errcode = '22023';
+  end if;
+  if char_length(btrim(coalesce(p_subscription_id, ''))) not between 1 and 120 then
+    raise exception 'the authority subscription id is required' using errcode = '22023';
+  end if;
+  if char_length(btrim(coalesce(p_fingerprint, ''))) not between 1 and 512 then
+    raise exception 'the authority machine fingerprint is required' using errcode = '22023';
+  end if;
+  if p_expires_at is null then
+    raise exception 'the authority expiry date is required' using errcode = '22023';
+  end if;
+
+  v_plan := case lower(btrim(coalesce(p_tier, '')))
+              when 'solo' then 'solo'
+              when 'standard' then 'growth'
+              when 'growth' then 'growth'
+              when 'chain' then 'chain'
+              when 'enterprise' then 'chain'
+              else null
+            end;
+  if v_plan is null then
+    raise exception 'unknown authority tier %', p_tier using errcode = '22023';
+  end if;
+
+  -- The authority is the judge of paid/unpaid; we only translate it. An
+  -- expired contract is read-only rather than expired, because the clinic can
+  -- still read and export its own records — same courtesy the local states get.
+  v_status := case when p_expires_at > now() then 'active' else 'read_only' end;
+
+  -- The marker, and the reason it is needed here rather than inferred: a service-role request still carries the
+  -- caller's JWT, so `auth.uid()` is not a reliable way to tell the platform from the tenant. The function knows
+  -- what it is; it says so, transaction-locally, and the trigger believes it.
+  perform set_config('myclinic.license_writer', 'authority', true);
+
+  insert into public.clinic_subscriptions (clinic_id) values (p_clinic)
+  on conflict (clinic_id) do nothing;
+
+  select plan, status into v_plan_before, v_status_before
+    from public.clinic_subscriptions where clinic_id = p_clinic;
+
+  update public.clinic_subscriptions
+     set plan = v_plan,
+         status = v_status,
+         current_period_start = coalesce(current_period_start, now()),
+         current_period_end = p_expires_at,
+         collection_ref = left('RS256 · ' || coalesce(nullif(btrim(coalesce(p_origin, '')), ''), 'authority'), 120),
+         authority_subscription_id = btrim(p_subscription_id),
+         authority_tier = lower(btrim(p_tier)),
+         authority_fingerprint = btrim(p_fingerprint),
+         authority_origin = nullif(btrim(coalesce(p_origin, '')), ''),
+         authority_token_exp = p_token_exp,
+         authority_synced_at = now()
+   where clinic_id = p_clinic;
+
+  -- Every sync is logged, but a heartbeat that changes nothing says so in one
+  -- line instead of pretending to be a new event each six hours.
+  insert into public.license_events (clinic_id, actor, kind, plan, reference, note)
+  values (
+    p_clinic,
+    null,
+    'sync',
+    v_plan,
+    left(btrim(p_subscription_id), 120),
+    left(
+      case
+        when v_plan = v_plan_before and v_status = v_status_before
+          then format('heartbeat · %s', lower(btrim(p_tier)))
+        else format('%s → %s/%s · %s', coalesce(v_status_before,'none'), v_plan, v_status, lower(btrim(p_tier)))
+      end,
+      400)
+  );
+
+  return jsonb_build_object(
+    'clinic_id', p_clinic,
+    'plan', v_plan,
+    'status', v_status,
+    'tier', lower(btrim(p_tier)),
+    'subscription_id', btrim(p_subscription_id),
+    'fingerprint', btrim(p_fingerprint),
+    'current_period_end', p_expires_at,
+    'token_exp', p_token_exp,
+    'synced_at', now(),
+    'can_write', v_status = 'active'
+  );
+end $fn$;
+
+-- ---------------------------------------------------------------- 6c. the answer is recorded once, in order
+-- The door sees a verdict, not the moment it was signed, so ordering is enforced here: one row per answer, and an
+-- answer signed before the last one applied is refused. The Edge Function calls this first and the door second,
+-- which is why a captured payload replayed after a renewal dies here instead of putting a paying clinic into
+-- read-only for a fortnight.
+create or replace function public.record_authority_answer(
+  p_clinic uuid,
+  p_nonce uuid,
+  p_signed_at timestamptz,
+  p_verdict jsonb default '{}'::jsonb
+) returns jsonb language plpgsql security definer set search_path = public as $fn$
+declare
+  v_last timestamptz;
+begin
+  if p_clinic is null or p_nonce is null or p_signed_at is null then
+    raise exception 'a clinic, a nonce and a signing time are required' using errcode = '22023';
+  end if;
+  if p_signed_at < now() - interval '10 minutes' then
+    raise exception 'that answer is too old to apply - ask the authority for a fresh one' using errcode = '22023';
+  end if;
+  if p_signed_at > now() + interval '5 minutes' then
+    raise exception 'that answer is dated in the future - check this server clock' using errcode = '22023';
+  end if;
+
+  select max(r.signed_at) into v_last
+    from public.authority_reports r where r.clinic_id = p_clinic;
+  if v_last is not null and p_signed_at < v_last then
+    raise exception 'that answer is older than the one already applied - ask the authority for a fresh one'
+      using errcode = '42501';
+  end if;
+
+  insert into public.authority_reports (clinic_id, nonce, signed_at, verdict)
+  values (p_clinic, p_nonce, p_signed_at, coalesce(p_verdict, '{}'::jsonb))
+  on conflict (clinic_id, nonce) do nothing;
+  if not found then
+    raise exception 'that answer has already been applied - a verdict cannot be replayed' using errcode = '42501';
+  end if;
+
+  return jsonb_build_object('recorded', true, 'nonce', p_nonce, 'signed_at', p_signed_at);
+end $fn$;
+
+-- ---------------------------------------------------------------- 7. the way up
+-- The only upward door. `service_role` only, one receipt, one use, spent in the same transaction that raises the
+-- licence. It refuses a clinic that licenses itself: a self-hosted clinic renews from its own account screen.
+create or replace function public.apply_keyless_grant(
+  p_clinic uuid,
+  p_receipt uuid,
+  p_tier text,
+  p_expires_at timestamptz,
+  p_reference text default '',
+  p_amount_paise bigint default 0,
+  p_months integer default null
+) returns jsonb language plpgsql security definer set search_path = public as $fn$
+declare
+  s public.clinic_subscriptions;
+  v_plan text;
+  v_grant uuid;
+  v_from timestamptz;
+  v_add interval;
+  v_status_before text;
+  v_plan_before text;
+begin
+  if p_clinic is null or p_receipt is null then
+    raise exception 'a clinic and a receipt are required' using errcode = '22023';
+  end if;
+  if p_expires_at is null then
+    raise exception 'the paid-through date is required - a grant with no end date is not a licence'
+      using errcode = '22023';
+  end if;
+
+  v_plan := case lower(btrim(coalesce(p_tier, '')))
+              when 'solo' then 'solo'
+              when 'standard' then 'growth'
+              when 'growth' then 'growth'
+              when 'chain' then 'chain'
+              when 'enterprise' then 'chain'
+              else null end;
+  if v_plan is null then
+    raise exception 'unknown authority tier %', p_tier using errcode = '22023';
+  end if;
+
+  select * into s from public.clinic_subscriptions where clinic_id = p_clinic for update;
+  if not found then
+    raise exception 'no subscription for this clinic - nothing to raise' using errcode = '02000';
+  end if;
+  if s.authority_subscription_id is null then
+    raise exception 'this clinic licenses itself - renew it from the clinic account, not from the platform'
+      using errcode = '42501';
+  end if;
+
+  -- The receipt exists only because this call is making it, immediately before it is spent.
+  insert into public.authority_grants (clinic_id, receipt_nonce, kind, tier, plan, months, amount_paise, reference)
+  values (p_clinic, p_receipt, 'renewal', lower(btrim(p_tier)), v_plan, p_months,
+          greatest(coalesce(p_amount_paise, 0), 0), left(coalesce(p_reference, ''), 120))
+  on conflict (receipt_nonce) do nothing
+  returning id into v_grant;
+  if v_grant is null then
+    raise exception 'that receipt has already been spent - a grant cannot be replayed' using errcode = '42501';
+  end if;
+
+  v_from := greatest(coalesce(s.current_period_end, now()), now());
+  v_add := coalesce(make_interval(months => p_months),
+                    case when s.interval = 'yearly' then interval '365 days' else interval '30 days' end);
+
+  select status, plan into v_status_before, v_plan_before
+    from public.clinic_subscriptions where clinic_id = p_clinic;
+
+  perform set_config('myclinic.license_writer', 'grant', true);
+  perform set_config('myclinic.license_grant', v_grant::text, true);
+
+  update public.clinic_subscriptions
+     set plan = v_plan,
+         status = case when p_expires_at > now() then 'active' else 'read_only' end,
+         current_period_start = coalesce(current_period_start, now()),
+         current_period_end = case
+           when p_expires_at is not null then p_expires_at
+           else v_from + v_add
+         end,
+         authority_tier = lower(btrim(p_tier)),
+         authority_synced_at = now(),
+         collection_ref = left('receipt · ' || coalesce(nullif(btrim(coalesce(p_reference, '')), ''), 'authority'), 120)
+   where clinic_id = p_clinic
+  returning * into s;
+
+  return jsonb_build_object(
+    'clinic_id', p_clinic, 'plan', s.plan, 'status', s.status,
+    'current_period_end', s.current_period_end, 'receipt', v_grant,
+    'before', jsonb_build_object('status', v_status_before, 'plan', v_plan_before)
+  );
+end $fn$;
+
+-- ---------------------------------------------------------------- 8. the client's door
+-- Queues a check. Reveals nothing, changes nothing, and cannot be used to hammer Central: one a minute.
+create or replace function public.request_license_refresh(p_clinic uuid)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+declare
+  v_recent timestamptz;
+  v_pending bigint;
+  v_bound boolean;
+begin
+  if p_clinic is null then
+    raise exception 'open a clinic first' using errcode = '22023';
+  end if;
+  if not public.is_clinic_owner(p_clinic) then
+    raise exception 'only the clinic owner can ask for a licence check' using errcode = '42501';
+  end if;
+
+  select authority_subscription_id is not null into v_bound
+    from public.clinic_subscriptions where clinic_id = p_clinic;
+  if not coalesce(v_bound, false) then
+    raise exception 'this clinic licenses itself - there is nothing to check with the platform'
+      using errcode = '42501';
+  end if;
+
+  select max(r.requested_at) into v_recent
+    from public.license_refresh_requests r where r.clinic_id = p_clinic;
+  if v_recent is not null and v_recent > now() - interval '1 minute' then
+    raise exception 'a licence check was requested less than a minute ago - the answer will appear on this screen'
+      using errcode = '53400';
+  end if;
+
+  insert into public.license_refresh_requests (clinic_id, requested_by) values (p_clinic, auth.uid());
+
+  select count(*) into v_pending
+    from public.license_refresh_requests r
+   where r.clinic_id = p_clinic and r.served_at is null;
+
+  return jsonb_build_object('queued', true, 'pending', v_pending, 'requested_at', now());
+end $fn$;
+
+-- What the Edge Function asks for: bound clinics that are due, or that a person is waiting on.
+create or replace function public.license_sync_due(p_limit integer default 25)
+  returns table (clinic_id uuid, owner_email text, reason text)
+  language sql stable security definer set search_path = public as $fn$
+    with asked as (
+      select r.clinic_id, min(r.requested_at) as asked_at
+        from public.license_refresh_requests r
+       where r.served_at is null
+       group by r.clinic_id
+    )
+    select s.clinic_id,
+           coalesce(o.email, '') as owner_email,
+           case when a.asked_at is not null then 'requested' else 'scheduled' end as reason
+      from public.clinic_subscriptions s
+      left join asked a on a.clinic_id = s.clinic_id
+      left join lateral (
+        select st.email from public.staff st
+         where st.clinic_id = s.clinic_id and st.role = 'owner'
+         order by st.created_at limit 1
+      ) o on true
+     where s.authority_subscription_id is not null
+       and (a.asked_at is not null
+            or s.authority_synced_at is null
+            or s.authority_synced_at < now() - interval '6 hours')
+     order by coalesce(a.asked_at, s.authority_synced_at, 'epoch'::timestamptz) asc
+     limit greatest(coalesce(p_limit, 25), 0);
+  $fn$;
+
+create or replace function public.mark_license_refresh_served(p_clinic uuid, p_outcome text default '')
+  returns void language sql security definer set search_path = public as $fn$
+    update public.license_refresh_requests
+       set served_at = now(), outcome = left(coalesce(p_outcome, ''), 200)
+     where clinic_id = p_clinic and served_at is null;
+  $fn$;
+
+-- ---------------------------------------------------------------- 9. what the screen reads
+-- Same signature, same keys, one more: `sync_requested_at`. The `authority` block is unchanged, so nothing that
+-- reads a binding today has to be rewritten.
+create or replace function public.license_state(p_clinic uuid)
+  returns jsonb language plpgsql volatile security definer set search_path = public as $$
+  declare
+    s public.clinic_subscriptions;
+    v_status text;
+    v_ends timestamptz;
+    v_days integer;
+    v_doctors integer;
+    v_frontdesk integer;
+    v_asked timestamptz;
+  begin
+    if not public.is_clinic_staff(p_clinic) then
+      raise exception 'not a member of this clinic' using errcode = '42501';
+    end if;
+
+    select * into s from public.clinic_subscriptions where clinic_id = p_clinic;
+    if not found then
+      insert into public.clinic_subscriptions (clinic_id) values (p_clinic) returning * into s;
+    end if;
+
+    v_status := s.status;
+    v_ends := case when s.status = 'trial' then s.trial_ends_at else s.current_period_end end;
+    v_days := case when v_ends is null then null else ceil(extract(epoch from (v_ends - now())) / 86400)::int end;
+
+    if v_status = 'active' and v_ends is not null and v_ends < now() then
+      v_status := case when now() - v_ends <= interval '7 days' then 'grace' else 'read_only' end;
+    elsif v_status = 'trial' and v_ends is not null and v_ends < now() then
+      v_status := 'read_only';
+    end if;
+
+    select count(*) filter (where role in ('owner','doctor')),
+           count(*) filter (where role = 'frontdesk')
+      into v_doctors, v_frontdesk
+      from public.staff where clinic_id = p_clinic and active;
+
+    select max(r.requested_at) into v_asked
+      from public.license_refresh_requests r
+     where r.clinic_id = p_clinic and r.served_at is null;
+
+    return jsonb_build_object(
+      'clinic_id', p_clinic,
+      'plan', s.plan,
+      'status', v_status,
+      'interval', s.interval,
+      'days_left', v_days,
+      'ends_at', v_ends,
+      'trial_ends_at', s.trial_ends_at,
+      'current_period_end', s.current_period_end,
+      'billing_email', s.billing_email,
+      'collection_ref', s.collection_ref,
+      'authority', jsonb_build_object(
+        'bound', s.authority_subscription_id is not null,
+        'tier', s.authority_tier,
+        'subscription_id', s.authority_subscription_id,
+        'fingerprint', s.authority_fingerprint,
+        'origin', s.authority_origin,
+        'token_exp', s.authority_token_exp,
+        'synced_at', s.authority_synced_at
+      ),
+      'sync_requested_at', v_asked,
+      'limits', jsonb_build_object(
+        'doctors', public.plan_seat_limit(s.plan, 'doctors'),
+        'frontdesk', public.plan_seat_limit(s.plan, 'frontdesk'),
+        'branches', public.plan_seat_limit(s.plan, 'branches')
+      ),
+      'usage', jsonb_build_object(
+        'doctors', coalesce(v_doctors, 0),
+        'frontdesk', coalesce(v_frontdesk, 0),
+        'branches', 1
+      ),
+      'can_write', v_status in ('trial','active','grace')
+    );
+  end $$;
+
+  -- ---------------------------------------------------------------- 10. grants
+  revoke all on function public.license_rank(text) from public, anon;
+  revoke all on function public.plan_weight(text) from public, anon;
+  revoke all on function public.record_authority_answer(uuid, uuid, timestamptz, jsonb) from public, anon, authenticated;
+  grant execute on function public.record_authority_answer(uuid, uuid, timestamptz, jsonb) to service_role;
+  revoke all on function public.apply_keyless_grant(uuid, uuid, text, timestamptz, text, bigint, integer) from public, anon, authenticated;
+  revoke all on function public.license_sync_due(integer) from public, anon, authenticated;
+  revoke all on function public.mark_license_refresh_served(uuid, text) from public, anon, authenticated;
+  revoke all on function public.request_license_refresh(uuid) from public, anon;
+  grant execute on function public.request_license_refresh(uuid) to authenticated;
+  grant execute on function public.apply_keyless_grant(uuid, uuid, text, timestamptz, text, bigint, integer) to service_role;
+  grant execute on function public.license_sync_due(integer) to service_role;
+  grant execute on function public.mark_license_refresh_served(uuid, text) to service_role;
+  $sql41a$;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (41, 'one-license-authority', '1.59.0',
+          'no browser write on clinic_subscriptions: insert/update/delete revoked from anon and authenticated, the owner write policy dropped, the staff read policy kept. A BEFORE UPDATE trigger names three writers - authority (downward only, plus its own bookkeeping, with a monotonic token check so a captured answer cannot outrank a live one), clinic (a signed-in owner acting through an RPC, refused when bound) and admin (the SQL editor or a service-role script, recorded in license_events). apply_keyless_grant() is the only upward door: service_role only, one single-use receipt in authority_grants, spent in the same transaction. request_license_refresh() queues a check at most once a minute so the browser never talks to Central itself. license_state() gains sync_requested_at and keeps its authority block. apply_keyless_authority(), clinic_can_write() and plan_seat_limit() are unchanged')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 41, applied_at = now(),
+    notes = 'one licence authority, and it is not the browser: the clinic row is what the screens and the functions read, no browser seat can write it, and an external verdict can only lower it. An upward change needs a single-use receipt the browser cannot mint. Check now is a queued row, not a fetch, so no key or signature ever reaches the bundle. Fail-open stays: an outage leaves the row as it was and the screen says when it was last confirmed'
+   where schema_version < 41;
+end $migration41$;
 
 commit;

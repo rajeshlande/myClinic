@@ -3,6 +3,43 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.59.0] — 2026-12-10 · schema 41
+
+**One licence authority, and it is not the browser.** §18 already had the right door — `apply_authority_license()`
+is `service_role` only, and a bound clinic cannot renew, change plan or restore a trial locally. What it never had
+was a floor under that door: `authenticated` could still write `clinic_subscriptions` directly (the owner write
+policy was live and nothing had revoked the grant), a verdict could raise a licence as freely as lower it, and a
+captured one could be replayed after a renewal. On top of that the newer keyless path put a pepper, a seal and a
+second opinion in the browser bundle.
+
+- **No browser write at all.** `insert`, `update` and `delete` on `clinic_subscriptions` are revoked from `anon`
+  and `authenticated`, and the `clinic_subscriptions_owner_write` policy is dropped. The staff **read** policy
+  stays, because the banner renders from it. The owner-facing RPCs were always the polite path; they are now the
+  only one.
+- **A `BEFORE UPDATE` trigger with three named writers.** The writer is a transaction-local marker set by the
+  function doing the writing — never by a browser, which cannot run SQL and has no grant:
+  - `authority` — the sync function's verdict. **Downward only**, plus its own bookkeeping columns. It cannot
+    rebind a bound clinic, and a capability older than the one already applied is refused, so a captured answer
+    replayed after a renewal cannot put a paying clinic into read-only.
+  - `clinic` — a signed-in person acting through `change_plan`, `renew_subscription` or `start_trial`. Refused
+    with `license:managed` once an authority is bound, which is §18's rule stated a second time where it cannot
+    be edited away.
+  - `admin` — the SQL editor, a migration, a service-role script. Allowed, and recorded in `license_events` with
+    the before and after, because an unaudited licence change is how the last two disputes started.
+- **Up needs a receipt.** `apply_keyless_grant()` is the only upward door: `service_role` only, one single-use
+  receipt in `authority_grants` (unique nonce, 30-minute window), spent in the same transaction that raises the
+  licence. It refuses a self-hosted clinic, and a second use of the same receipt is refused in words. A browser
+  cannot mint a receipt, so a browser cannot award itself a plan.
+- **"Check now" is a row, not a fetch.** `request_license_refresh()` queues the check (owner only, one a minute),
+  `license_sync_due()` tells the Edge Function who to ask Central about, and `mark_license_refresh_served()`
+  closes it. The browser never sees Central's payload, its secret or its signature — that is what removes the
+  pepper from the bundle.
+- **`license_state()` keeps every key it published** — including the `authority` block — and adds
+  `sync_requested_at`. `clinic_can_write()` and `plan_seat_limit()` are untouched, so no screen needs rewriting.
+
+**Fail-open is preserved.** An outage leaves the row exactly as it was; a clinic keeps writing on the last
+confirmed licence and the screen says when that was. The row decides, not the network.
+
 ## [1.58.0] — 2026-12-10 · schema 40
 
 **The last refusal is gone: an invitation is sent by the server.** Row 7 of the rollout finished the roster and

@@ -2228,17 +2228,33 @@ begin
   if (select plan from public.clinic_subscriptions where clinic_id = clinic_a) <> 'solo' then
     raise exception 'FAIL: tier solo did not map to plan solo';
   end if;
-  perform public.apply_authority_license(clinic_a, 'sub_big', 'enterprise', 'web:a', now() + interval '30 days', now(), 'web:a');
+  -- Schema 41: the verdict door goes down, never up. An upgrade is a receipt, and a receipt is a payment.
+  begin
+    perform public.apply_authority_license(clinic_a, 'sub_big', 'enterprise', 'web:a', now() + interval '30 days', now(), 'web:a');
+    raise exception 'FAIL: the verdict door raised a licence without a receipt' using errcode = 'P0002';
+  exception when insufficient_privilege then
+    null;
+  end;
+  perform public.apply_keyless_grant(clinic_a, gen_random_uuid(), 'enterprise', now() + interval '30 days',
+                                     'TEST/RECEIPT/1', 0, 1);
   if (select plan from public.clinic_subscriptions where clinic_id = clinic_a) <> 'chain' then
-    raise exception 'FAIL: tier enterprise did not map to plan chain';
+    raise exception 'FAIL: tier enterprise did not map to plan chain through a receipt';
   end if;
+  begin
+    perform public.apply_keyless_grant(clinic_a, gen_random_uuid(), 'solo', now() - interval '3 days', '', 0, 1);
+    if (select status from public.clinic_subscriptions where clinic_id = clinic_a) <> 'read_only' then
+      raise exception 'FAIL: a lapsed grant did not read read-only';
+    end if;
+  exception when insufficient_privilege then
+    raise exception 'FAIL: a grant through the receipt door was refused outright';
+  end;
   begin
     perform public.apply_authority_license(clinic_a, 'sub_bad', 'platinum', 'web:a', now() + interval '30 days', now(), null);
     raise exception 'FAIL: an unknown tier was accepted' using errcode = 'P0002';
   exception when invalid_parameter_value then
     null;
   end;
-  raise notice 'PASS: tiers map onto plans, and an unknown tier is refused';
+  raise notice 'PASS: tiers map onto plans through a receipt, an unknown tier is refused, and the verdict door will not raise a licence';
 
   -- ======================================= 6. a lapsed contract reads read-only
   res := public.apply_authority_license(clinic_a, 'sub_lapsed', 'growth', 'web:a', now() - interval '2 days', now(), 'web:a');
