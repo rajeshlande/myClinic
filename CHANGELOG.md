@@ -3,6 +3,26 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.59.2] — 2026-12-10 · schema 41 (no migration)
+
+**No banner on the queue, and a refusal that names the button you pressed.** 1.59.1 corrected the queue banner's
+wording; the correction was not the fix. A standing strip above the day's work is the thing that had to go.
+
+- **The banner is gone.** What it carried that was useful — *refresh* — is now a **Refresh** control in the queue's
+  own header, which is where a person looks for it, and it is not amber. The page had no other refresh affordance,
+  which is why the strip had grown one.
+- **The refusal speaks at the point of the action.** Pressing *called in*, *arrived*, *completed* or *no-show* in a
+  live clinic still cannot be saved, and now says so in the toast, naming the action rather than the state of the
+  project.
+- **And it stops listing features that were fixed.** The old message read *"This live clinical, billing,
+  patient-record, staff or clinic-settings action is temporarily disabled"* — five of those six gained a
+  server-confirmed path between 1.56.0 and 1.58.0, so the one sentence a person saw when a write failed described a
+  build from four releases ago. Per-table now: the queue names the four attendance actions and says what still
+  works; everything else says what did not happen and that nothing was queued.
+
+`tests/live-banners.test.mjs` holds all of it: no banner on the queue, no `--warn-bg` strip on the page, the refresh
+in the header, and the refusal wording pinned to the actions it refuses.
+
 ## [1.59.1] — 2026-12-10 · schema 41 (no migration)
 
 **The warnings now say what is true.** A patch release with no schema change, because all three findings were

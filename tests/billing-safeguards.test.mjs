@@ -67,7 +67,7 @@ test('void invoice requests no payment, QR or WhatsApp', () => {
 test('a live day close goes to the database, and the direct write stays guarded', () => {
   // The guard is still the backstop for any build that writes the row itself (schema 34 revokes the
   // grant as well), but the screen no longer refuses: it asks close_day().
-  assert.throws(() => assertFinalWriteAvailable('live', 'day_closes'), /temporarily disabled/);
+  assert.throws(() => assertFinalWriteAvailable('live', 'day_closes'), /was not saved.*Nothing was queued/s);
   const page = read('src/pages/DayClose.jsx');
   assert.match(page, /store\.closeDay\(\{/);
   assert.doesNotMatch(page, /Day close is unavailable until payment history is complete and server-confirmed/);

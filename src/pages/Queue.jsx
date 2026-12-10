@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  CheckCircle2, Clock, CreditCard, HandCoins, LogIn, MessageSquare, PlayCircle, RotateCcw, Ticket, Timer, UserPlus, UserX, Users, Volume2, ChevronLeft, ChevronRight,
+  CheckCircle2, Clock, CreditCard, HandCoins, LogIn, MessageSquare, PlayCircle, RefreshCw, RotateCcw, Ticket, Timer, UserPlus, UserX, Users, Volume2, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
@@ -291,6 +291,13 @@ export default function Queue() {
           </div>
           <Button size="sm" variant="ghost" icon={ChevronRight} onClick={() => setDate(addDays(date, 1))} aria-label="Next day" />
           {date !== today() ? <Button size="sm" variant="subtle" onClick={() => setDate(today())}>Today</Button> : null}
+          {/* There is no live push: another device sees a token when it refreshes, so the refresh lives here as a
+              control, not as a warning strip across the page. A refusal hears about itself when it is pressed. */}
+          {store.mode === 'live' ? (
+            <Button size="sm" variant="ghost" icon={RefreshCw} onClick={() => store.refresh()} aria-label="Refresh clinic data">
+              Refresh
+            </Button>
+          ) : null}
         </div>
         <span className="spacer" />
         <Segmented
@@ -300,7 +307,6 @@ export default function Queue() {
       </div>
 
       {!isToday ? <p role="status" className="small muted">This is a historical or future queue. Attendance actions and token issuance are available only for today.</p> : null}
-      {store.mode === 'live' ? <div role="status" className="small" style={{ padding: 10, background: 'var(--warn-bg)', color: 'var(--warn-ink)' }}>Issuing a token is saved by the server, so another device sees it as soon as it refreshes — there is no live push. <strong>Called in, arrived, completed and no-show are not server-confirmed yet</strong>, so those are refused. <Button size="sm" variant="subtle" onClick={() => store.refresh()}>Refresh clinic data</Button></div> : null}
       <div className="grid kpis kpi-compactable queue-summary no-print">
         <Kpi quiet label="Tokens issued" value={board.totals.issued} icon={Ticket} meta={`${board.totals.done} completed`} accent />
         <Kpi quiet label="Waiting now" value={board.totals.waiting} icon={Users} meta={`${board.totals.serving} in the room`} />

@@ -30,7 +30,7 @@ test('quiet hours require real times', () => {
   for (const input of ['', '25:00-08:00','21:60-08:00','nope']) assert.equal(validQuietHours(input),false);
 });
 test('live clinic changes and legacy queued clinic writes are held', () => {
-  assert.throws(()=>assertFinalWriteAvailable('live','clinics'),/temporarily disabled/);
+  assert.throws(()=>assertFinalWriteAvailable('live','clinics'),/was not saved.*Nothing was queued/s);
   assert.doesNotThrow(()=>assertFinalWriteAvailable('demo','clinics'));
   assert.equal(containsGuardedWrites([{table:'clinics'}]),true);
 });
@@ -43,7 +43,7 @@ test('only updateNow may write a guarded table live, and only for clinics', () =
   for (const table of CONFIRM_FIRST_TABLES) assert.ok(GUARDED_FINAL_TABLES.includes(table), `${table} is exempted but not guarded`);
   assert.deepEqual([...CONFIRM_FIRST_TABLES], ['clinics'], 'a settings row is the only shape that qualifies today');
   // The exemption is invisible to the queue-backed path, which still refuses outright.
-  assert.throws(() => assertFinalWriteAvailable('live', 'clinics'), /temporarily disabled/);
+  assert.throws(() => assertFinalWriteAvailable('live', 'clinics'), /was not saved.*Nothing was queued/s);
 });
 
 test('the exemption lives in updateNow and nowhere else', () => {

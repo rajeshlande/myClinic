@@ -488,9 +488,33 @@ export function writeConflicts(userId, conflicts) { writeWorkList(CONFLICT_KEY(u
  *  server may never have confirmed. A patient code allocated on the client can also collide. Viewing,
  *  demo mode and every un-numbered table are unaffected. */
 export const GUARDED_FINAL_TABLES = Object.freeze(['patients', 'appointments', 'consultations', 'invoices', 'day_closes', 'staff', 'clinics']);
+/**
+ * What a refused write says.
+ *
+ * It used to list clinical work, billing, patient records, staff and clinic settings as disabled — which became
+ * untrue one slice at a time (§36–§40 gave every one of those a server path). What is still reached by this
+ * function is the *legacy queue-backed* path, and the only screen that still presses it in a live clinic is the
+ * queue's attendance row. So the sentence names the action in front of the person, says what did not happen, and
+ * says what still works — and it never lists a feature that has since been fixed.
+ */
+const GUARDED_LABELS = Object.freeze({
+  patients: 'patient', consultations: 'visit', invoices: 'bill', day_closes: 'day-close',
+  staff: 'roster', clinics: 'clinic-setting', appointments: 'queue',
+});
+
+export function guardedWriteMessage(table) {
+  if (table === 'appointments') {
+    return 'A queue status change — called in, arrived, completed or no-show — was not saved: the server does not '
+      + 'confirm that write yet. Issuing a token, saving a visit and taking a payment all still work. Nothing was queued.';
+  }
+  const label = GUARDED_LABELS[table] ?? 'that';
+  return `That ${label} change was not saved: this screen still uses a write path the server does not confirm. `
+    + 'Nothing was queued.';
+}
+
 export function assertFinalWriteAvailable(mode, table) {
   if (mode === 'live' && GUARDED_FINAL_TABLES.includes(table)) {
-    throw new Error('This live clinical, billing, patient-record, staff or clinic-settings action is temporarily disabled: server-confirmed, transaction-safe finalization is not yet available. No change was saved.');
+    throw new Error(guardedWriteMessage(table));
   }
 }
 export function containsGuardedWrites(ops) { return ops.some((op) => GUARDED_FINAL_TABLES.includes(op.table)); }

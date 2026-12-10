@@ -13,16 +13,22 @@ import { readFileSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('the queue says tokens work and attendance does not, because that is what the code does', () => {
+test('the queue carries no banner at all, and the refusal speaks when it is pressed', () => {
   const queue = read('src/pages/Queue.jsx');
-  // Token issuance is the server's (schema 30), so no live banner may claim otherwise.
-  assert.match(read('src/components/TokenForm.jsx'), /store\.issueToken\(/);
+  const offline = read('src/lib/offline.js');
+  // No standing strip: not the false one ("live token changes remain disabled"), not a true replacement for it.
   assert.doesNotMatch(queue, /[Ll]ive token( and status)? changes remain disabled/);
-  assert.match(queue, /Issuing a token is saved by the server/);
-  // Attendance and status still go through the queue-backed path, which refuses a guarded table in live mode.
+  assert.doesNotMatch(queue, /Issuing a token is saved by the server/);
+  assert.doesNotMatch(queue, /var\(--warn-bg\)/);
+  // The refresh affordance it carried is a control in the header now, where a refresh belongs.
+  assert.match(queue, /icon=\{RefreshCw\} onClick=\{\(\) => store\.refresh\(\)\}/);
+  // Attendance and status still go through the queue-backed path, which refuses a guarded table in live mode,
+  // and the refusal names the action in front of the person rather than listing features that were fixed.
   assert.match(queue, /await store\.update\('appointments', appt\.id, \{ status \}\)/);
-  assert.match(queue, /Called in, arrived, completed and no-show are not server-confirmed yet/);
-  assert.match(read('src/lib/offline.js'), /GUARDED_FINAL_TABLES = Object\.freeze\(\[[^\]]*'appointments'/);
+  assert.match(offline, /GUARDED_FINAL_TABLES = Object\.freeze\(\[[^\]]*'appointments'/);
+  assert.match(offline, /called in, arrived, completed or no-show — was not saved/);
+  assert.match(offline, /Issuing a token, saving a visit and taking a payment all still work/);
+  assert.doesNotMatch(offline, /clinical, billing, patient-record, staff or clinic-settings action is temporarily disabled/);
 });
 
 test('no live-mode screen carries a standing warning about healthy operation', () => {
