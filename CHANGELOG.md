@@ -3,6 +3,28 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.59.3] — 2026-12-10 · schema 41 (no migration)
+
+**Switching tabs is not a reason to lose the clinic.** Reported as "the app reloads every time I switch tab", and
+the description gave it away: the last screen came back behind a white splash reading *"Opening your clinic…"*.
+Nothing calls `location.reload()` on focus — the app was throwing the workspace away and fetching it again.
+
+- **A refreshed token was treated as a new person.** Supabase re-issues the access token when a tab comes forward
+  and hands back a new object; the auth listener put it straight into state, everything keyed on `session` re-ran,
+  and the loader cleared `ready` — the flag `DataGate` renders the splash for. `nextSession()` keeps the object we
+  already hold when the principal is unchanged, so React bails out and nothing downstream runs. Safe because no
+  screen reads `access_token` out of React state; the client carries the token itself.
+- **A reload for a clinic already on screen no longer blanks it.** Even if something else re-runs the loader, it
+  now refreshes in place: only a first load *for a principal* may show the splash (`bootPlan()` decides).
+- **A cold start shows this device's snapshot first.** The encrypted, scoped, TTL'd snapshot was already trusted
+  enough to rescue an offline boot, but only inside the `catch` branch — so a slow line or a discarded tab still
+  watched a white screen. `useWarmStart()` puts it up in milliseconds and the live load replaces it quietly.
+- **Refresh refreshes.** The button (and the queue's new one) updates the screen you are reading instead of
+  unmounting it.
+
+`tests/tab-switch.test.mjs` covers the identity rule, both ends of the splash guard, the warm start and its
+"held, not depended on" callbacks, and that no visibility handler anywhere reloads the document.
+
 ## [1.59.2] — 2026-12-10 · schema 41 (no migration)
 
 **No banner on the queue, and a refusal that names the button you pressed.** 1.59.1 corrected the queue banner's

@@ -20,6 +20,8 @@ import {
 } from './branch-scope.mjs';
 import { rememberError } from './errors.mjs';
 import { noteFault } from './global-errors.mjs';
+import { bootPlan } from './session-identity.mjs';
+import { useWarmStart } from './use-warm-start.js';
 import { clinicSlug } from './public-booking.mjs';
 import { TRIAL_DAYS, seatUsage } from './license.mjs';
 import {
@@ -183,9 +185,11 @@ export function StoreProvider({ children, session }) {
 
   const loadLiveRef = useRef(null);
 
+  const hasWorkspace = useRef(false);   // a clinic is on screen; DataGate splashes on `ready`, so a refresh keeps it
+
   const loadLive = useCallback(async ({ quiet = false, attempt = 0 } = {}) => {
     if (!session) return;
-    if (!quiet) { setError(''); setReady(false); }
+    if (!quiet) { setError(''); if (!hasWorkspace.current) setReady(false); }
     try {
       const { data: found, error: pErr } = await supabase.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
       if (pErr) throw pErr;
@@ -289,6 +293,7 @@ export function StoreProvider({ children, session }) {
         subscription: licenseRow ?? null,
       };
       setState(next);
+      hasWorkspace.current = true;
       writeCache(session.user.id, clinic.id, next);      // scoped + TTL'd
       setNeedsOnboarding(false);
       setMode('live');
@@ -298,14 +303,13 @@ export function StoreProvider({ children, session }) {
       setSyncState(navigator.onLine ? 'idle' : 'offline');
     } catch (e) {
       // Offline boot: fall back to this user's cached clinic rather than a blank screen.
-      // The snapshot is encrypted since SEC-05b, so reading it is asynchronous — and a
-      // snapshot that cannot be decrypted (shredded key, another device) reads as "no cache"
-      // and does a cold start rather than showing a white screen.
+      // Encrypted since SEC-05b, so the read is asynchronous; one that will not decrypt reads as no cache.
       const cached = mine ? await readCache(session.user.id, mine.clinic_id) : null;
       const anyCache = cached ?? await readAnyCache(session.user.id);
 
       if (anyCache?.state) {
         setState({ ...anyCache.state });
+        hasWorkspace.current = true;
         setMode('live');
         setUsingCache(true);
         setSyncState('offline');
@@ -321,10 +325,23 @@ export function StoreProvider({ children, session }) {
 
   loadLiveRef.current = loadLive;
 
+  const loadedPrincipal = useRef(null);   // the same person re-entering this effect is a refresh, not an arrival
   useEffect(() => {
-    if (supabaseConfigured && session) loadLive();
-    else bootDemo();
+    if (supabaseConfigured && session) {
+      const { principal, quiet } = bootPlan(loadedPrincipal.current, session); loadedPrincipal.current = principal;
+      if (!quiet) hasWorkspace.current = false;
+      loadLive({ quiet });
+    } else {
+      loadedPrincipal.current = null;
+      hasWorkspace.current = false;
+      bootDemo();
+    }
   }, [session, loadLive, bootDemo]);
+
+  useWarmStart({
+    enabled: supabaseConfigured && Boolean(session), userId, hasWorkspace, onFault: noteFault,
+    show: (c) => { setState({ ...c.state }); setMode('live'); setUsingCache(true); setSavedAt(new Date(c.savedAt)); hasWorkspace.current = true; setReady(true); },
+  });
 
   // The demo workspace lives in localStorage and the public booking page writes to
   // the same key — sometimes from this very document, when a reviewer opens
@@ -934,7 +951,7 @@ export function StoreProvider({ children, session }) {
     setConflicts(next);
   }, [userId]);
 
-  const refresh = useCallback(() => loadLive(), [loadLive]);
+  const refresh = useCallback(() => loadLive({ quiet: true }), [loadLive]);
 
   /* ------------------------------------------------------------------ licensing */
   // Defence in depth: every write path funnels through create/update/remove, so a

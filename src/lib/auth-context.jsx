@@ -3,6 +3,7 @@ import { supabase, supabaseConfigured, authErrorMessage } from './supabase.js';
 import { clearAllCache, pendingWork } from './offline.js';
 import { confirmEnrolment, presentCode, readMfaState, removeFactor, startEnrolment } from './mfa.mjs';
 import { PendingWorkError } from './sign-out.mjs';
+import { nextSession } from './session-identity.mjs';
 
 const AuthContext = createContext(null);
 
@@ -28,8 +29,11 @@ export function AuthProvider({ children }) {
       setLoading(false);
     });
     supabase.auth.getSession().then(() => { if (alive) refreshMfa(); });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
-      setSession(next);
+    const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
+      // Supabase re-issues the token when a tab comes forward, and hands back a new object each time.
+      // Setting that straight into state re-ran the workspace loader and blanked the app to a spinner on
+      // every tab switch; `nextSession` keeps the object we already have when the person is the same.
+      setSession((prev) => nextSession(prev, event, next));
       // A new token can mean a new assurance level: refresh rather than assume.
       if (next) refreshMfa();
     });
