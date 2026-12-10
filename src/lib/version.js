@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.59.0';
+export const APP_VERSION = '1.59.1';
 export const SCHEMA_VERSION = 41;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.59.1', date: '2026-12-10', schema: 41,
+    highlights: [
+      'Settings no longer greets the owner with a warning about normal operation.',
+      'The queue banner stopped claiming tokens cannot be issued live — they have been the server’s since 1.48.0.',
+      'Reminders are still refused in a live clinic, and that is now said on the controls that refuse them.',
+    ],
+  },
   {
     version: '1.59.0', date: '2026-12-10', schema: 41,
     highlights: [

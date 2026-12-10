@@ -77,8 +77,8 @@ export default function Queue() {
     } catch (e) { toast.error(e.message ?? 'Could not update the queue.'); }
   }
 
-  // Re-check this tab's current state and serialize its calls per doctor. This is
-  // not a cross-tab or database lock; live queue writes remain disabled.
+  // Re-check this tab's current state and serialize its calls per doctor. Token issuance is the server's; the
+  // attendance/status writes below are still refused in live mode, and the banner says exactly that.
   const storeRef = useRef(store);
   storeRef.current = store;
   const callingRef = useRef(new Set());
@@ -300,7 +300,7 @@ export default function Queue() {
       </div>
 
       {!isToday ? <p role="status" className="small muted">This is a historical or future queue. Attendance actions and token issuance are available only for today.</p> : null}
-      {store.mode === 'live' ? <div role="status" className="small" style={{ padding: 10, background: 'var(--warn-bg)', color: 'var(--warn-ink)' }}>This queue is not automatically synchronized across devices. Live token and status changes remain disabled. <Button size="sm" variant="subtle" onClick={() => store.refresh()}>Refresh clinic data</Button></div> : null}
+      {store.mode === 'live' ? <div role="status" className="small" style={{ padding: 10, background: 'var(--warn-bg)', color: 'var(--warn-ink)' }}>Issuing a token is saved by the server, so another device sees it as soon as it refreshes — there is no live push. <strong>Called in, arrived, completed and no-show are not server-confirmed yet</strong>, so those are refused. <Button size="sm" variant="subtle" onClick={() => store.refresh()}>Refresh clinic data</Button></div> : null}
       <div className="grid kpis kpi-compactable queue-summary no-print">
         <Kpi quiet label="Tokens issued" value={board.totals.issued} icon={Ticket} meta={`${board.totals.done} completed`} accent />
         <Kpi quiet label="Waiting now" value={board.totals.waiting} icon={Users} meta={`${board.totals.serving} in the room`} />

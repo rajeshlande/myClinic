@@ -37,7 +37,9 @@ test('the safety strip retired with the last refusal it named, and the locks did
   assert.doesNotMatch(layout, /Changing a bill is the owner's act/);
   assert.doesNotMatch(layout, /Do not use this build for patient care or billing/);
   const settings = read('src/pages/Settings.jsx');
-  assert.match(settings, /staff records and invitations are saved by the server/);
+  // 1.59.1: the Settings notice went the same way as the strip, for the same reason — a truthful sentence about
+  // normal operation, drawn as a warning. The locks below are what actually promises it.
+  assert.doesNotMatch(settings, /className="notice warn"/);
   assert.doesNotMatch(settings, /is the last thing not built/);
   // What the strip used to promise is held by code, which is where it always really lived.
   const offline = read('src/lib/offline.js');

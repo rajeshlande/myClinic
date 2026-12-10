@@ -43,8 +43,11 @@ test('blank clinical follow-up is explicit and migration restricts financial rem
 
 test('follow-up reminder writes fail closed in live mode pending server-confirmed logging',()=>{
   const page=readFileSync(new URL('../src/pages/FollowUps.jsx',import.meta.url),'utf8');
-  assert.match(page,/storeRef\.current\.mode === 'live'/);
-  assert.match(page,/Server-confirmed reminder logging and cross-device deduplication are not yet available/);
+  // The refusal is in the handler, and the reason is on the control that is refused — not in a standing banner.
+  // 1.59.1 removed the banner; the fail-closed guard is what the test is really about and it is untouched.
+  assert.match(page,/storeRef\.current\.mode === 'live'\).*Reminder actions are temporarily disabled until logging is server-confirmed/s);
+  assert.match(page,/Reminder actions are disabled in live mode/);
+  assert.doesNotMatch(page,/Server-confirmed reminder logging and cross-device deduplication are not yet available/);
 });
 test('a recall whose Remind is dead says why in the row, not only in a tooltip',()=>{
   const page=readFileSync(new URL('../src/pages/FollowUps.jsx',import.meta.url),'utf8');

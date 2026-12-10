@@ -3,6 +3,32 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.59.1] — 2026-12-10 · schema 41 (no migration)
+
+**The warnings now say what is true.** A patch release with no schema change, because all three findings were
+sentences, and one of them was telling the desk that a thing they use every day was switched off.
+
+- **Settings: the standing notice is gone.** Since 1.56.0 every tab carried a notice, drawn in the warning colour,
+  explaining that the server saves settings, branches, staff and invitations. Every word was true — and a warning
+  about normal operation is a lie of tone. It is the same mistake the yellow strip made in the other direction,
+  and it retires for the same reason. `SettingsShell` no longer takes a `notice` prop at all.
+- **The queue banner was wrong.** It said *"Live token and status changes remain disabled"*. Tokens have been
+  issued by `issue_token_confirmed()` since 1.48.0 (schema 30) — the desk has been using that path for eleven
+  releases under a banner denying it. What is actually refused is the attendance half: called in, arrived,
+  completed, no-show go through the queue-backed path, and `appointments` is a guarded table. The banner now says
+  that, and keeps the one true part of the old sentence: there is no live push, so another device sees a token
+  when it refreshes.
+- **Follow-ups: the admonition moved to the controls.** Reminder actions really are refused in a live clinic, so
+  the refusal guard, the disabled menu items and the row-level reason all stay. The permanent amber strip above
+  the list is gone — it repeated on every visit what each refused control already says where it is pressed.
+- **"The reminder log needs schema 7"** now reads *"The reminder log is missing from this database"*. The check
+  was always "are these tables readable"; the number in it was from a release two years and thirty-four schema
+  levels ago, and would have sent anyone who saw it to look for the wrong thing.
+
+`tests/live-banners.test.mjs` pins all three: the queue may not claim token issuance is disabled while
+`TokenForm` calls `store.issueToken()`, no live screen may carry a standing warning about healthy operation, and
+no schema warning may pin an ancient level.
+
 ## [1.59.0] — 2026-12-10 · schema 41
 
 **One licence authority, and it is not the browser.** §18 already had the right door — `apply_authority_license()`

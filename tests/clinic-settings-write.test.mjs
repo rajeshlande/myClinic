@@ -156,12 +156,15 @@ test('the screen saves settings through the server, not through the table', () =
   assert.match(body, /Nothing was queued/);
 });
 
-test('what is still refused is still stated where it is hit', () => {
-  // Schema 38 did settings, 39 the roster and branches, 40 the invitation. Nothing is left refused, so the
-  // Settings screen names what saves instead of what does not — and stops calling the invitation unfinished.
+test('nothing is refused any more, so nothing is announced any more', () => {
+  // Schema 38 did settings, 39 the roster and branches, 40 the invitation. The Settings screen used to carry a
+  // standing notice listing what the server saves — true, but drawn in the warning colour, which is a warning
+  // about normal operation. It is gone (1.59.1), and what it promised is asserted where it is held: the function.
   const settings = source('src/pages/Settings.jsx');
-  assert.match(settings, /An invitation holds a seat while it waits and is claimed by the person it names/);
+  assert.doesNotMatch(settings, /className="notice warn"/);
   assert.doesNotMatch(settings, /is the last thing not built/);
+  assert.doesNotMatch(settings, /notice=/);
+  assert.match(source('src/components/SettingsShell.jsx'), /export default function SettingsShell\(\{ groups, activeTab, onSelect, roleLabel, roleBlurb, children \}\)/);
   assert.doesNotMatch(settings, /Creating branches and changing staff are still paused/);
   assert.doesNotMatch(settings, /Clinic profile, fees, hours, branding, booking link and tax settings save only with an online/);
 });

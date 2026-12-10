@@ -371,11 +371,12 @@ export default function FollowUps() {
         </div>
       </div>
 
-      {store.mode === 'live' ? <div role="status" className="notice warn"><strong>Reminder actions are temporarily disabled.</strong><span className="tiny">Server-confirmed reminder logging and cross-device deduplication are not yet available. No action is saved as a draft.</span></div> : null}
-
+      {/* No standing strip. Reminder actions really are refused in a live clinic, and every control that is
+          refused says so where it is pressed ("Reminder actions are disabled in live mode") — the same rule that
+          retired the yellow safety strip in 1.55.1. A banner that repeats it on every visit is noise, not news. */}
       {store.mode === 'live' && store.schemaReady === false ? (
         <div className="notice warn">
-          <strong className="small">The reminder log needs schema 7</strong>
+          <strong className="small">The reminder log is missing from this database</strong>
           <span className="tiny">Run <code>supabase/schema.sql</code> in Supabase to record what was sent. The queue below still drafts messages meanwhile.</span>
         </div>
       ) : null}

@@ -13,7 +13,7 @@
 import { useEffect, useRef } from 'react';
 import { ShieldCheck } from 'lucide-react';
 
-export default function SettingsShell({ groups, activeTab, onSelect, roleLabel, roleBlurb, notice, children }) {
+export default function SettingsShell({ groups, activeTab, onSelect, roleLabel, roleBlurb, children }) {
   // On a phone the rail is a scrolling strip, so the section you are reading may be
   // off the edge of it. Whenever the section changes — including on first paint — the
   // selected chip is brought to the middle, so the strip always says where you are.
@@ -40,8 +40,6 @@ export default function SettingsShell({ groups, activeTab, onSelect, roleLabel, 
 
   return (
     <div className="page settings-page stack" style={{ gap: 14 }}>
-      {notice}
-
       <div className="settings-shell">
         <div
           ref={railRef}

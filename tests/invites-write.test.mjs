@@ -167,7 +167,9 @@ test('the claims on the screens are the claims the database makes', () => {
   // The false sentence: a seat added with an email is not claimed at sign-in unless an invitation exists.
   for (const page of [settings, team]) assert.doesNotMatch(page, /is the last thing not built/);
   assert.doesNotMatch(settings, /adding the seat works, and it is claimed when they sign in/);
-  assert.match(settings, /An invitation holds a seat while it waits and is claimed by the person it names/);
+  // 1.59.1 removed the standing notice from Settings entirely — a warning about normal operation. The invitation's
+  // behaviour is asserted where it is held: `invite_staff()` in the database and `store.inviteStaff()` below.
+  assert.doesNotMatch(settings, /className="notice warn"/);
   assert.match(team, /holds a seat while it waits/);
 
   // The screen calls the function; it does not write the table, and it does not invent a token.

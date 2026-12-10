@@ -251,6 +251,10 @@ export default function Settings() {
  };
 
 
+  // No standing strip above the settings. The one that lived here said the server saves these things — true, and
+  // enforced by the functions this screen calls — but it was drawn in the warning colour, and a warning about
+  // normal operation is a lie of tone. The strip that named what was refused was removed in 1.55.1 for the same
+  // reason; nothing in the app is refused any more, so nothing needs announcing here.
   return (
     <SettingsShell
       groups={railGroups}
@@ -258,9 +262,6 @@ export default function Settings() {
       onSelect={setTab}
       roleLabel={ROLE_LABEL[role]}
       roleBlurb={ROLE_BLURB[role]}
-      notice={store.mode === 'live' && canEdit
-        ? <div role="status" className="notice warn">Clinic settings, branches, staff records and invitations are saved by the server, and only by the clinic owner. An invitation holds a seat while it waits and is claimed by the person it names, once their email address is confirmed.</div>
-        : null}
     >
       {panels[activeTab] ?? null}
     </SettingsShell>
