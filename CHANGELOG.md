@@ -3,6 +3,39 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.56.0] — 2026-12-10 · schema 38
+
+**Clinic settings are saved by the server.** Row 7 of the rollout, settings half. The clinic row was the last
+table the app updated directly — the screen posted every column it held and PostgREST checked the table's
+`not null`s. That cannot answer the questions a clinic actually asks, so `save_clinic_settings()` does:
+
+- **owner only** — `has_role(clinic, array['owner'])`, not a policy a second device can race;
+- **the version you read travels with the change** (`expected_updated_at`), so two owners editing at once
+  means the second is told to *reload and review*, not that the first was silently overwritten;
+- **every value is checked before it is cast** — fees as whole paise, the 3–45 day follow-up window, one or
+  two non-overlapping sessions with the legacy open/close pair *derived* from them, weekday numbers, real
+  closed dates, the 15-character GSTIN shape, 0–28% tax, a UPI VPA, a logo data URL under the size the bill
+  can hold — so a typo comes back as a sentence and not a `22P02`;
+- **the invoice prefix is frozen once a bill has been issued under it**; changing it would split one series
+  into two shapes that sort apart in an export;
+- **the booking address keeps its proven function** — `set_clinic_slug()` runs inside the same transaction,
+  so an address another clinic answers on is stepped around, not taken, and a save cannot half-apply;
+- **replay is a lookup**: one `write_requests` row per request id, so a retry cannot save twice.
+
+`insert, update, delete on public.clinics` are revoked from `anon` and `authenticated`, and the old
+`clinics_owner_write` policy is dropped — `create_clinic()` and `set_clinic_slug()` are `security definer`
+and keep working, a browser holding the anon key no longer can. A read-only (lapsed) licence can still save
+settings, which is the behaviour the screen already chose: a lapsed clinic has to be able to fix its address.
+
+`Settings.jsx` drops 32 lines into `src/lib/settings-write.mjs` (`buildClinicPatch`, `clinicSettingsPayload`,
+`canEditSettings`, the refusal wording) and now calls `store.saveClinicSettings(...)` live; demo keeps
+`updateNow()` because its hours-vs-appointments check lives in the provider. Proven in PGlite: 22 new checks
+(196 ✓ total) — fixed *and* frozen prefix, stale version, a payload with one bad value writing none of it,
+the stepped-around slug, replay, the audit row naming the columns that moved, and the front desk and doctor
+refused.
+
+**Still refused:** staff and branches — row 7's other half, and the last of the seven. **Paste `supabase/schema.sql`.**
+
 ## [1.55.1] — 2026-12-10 · schema 37
 
 **The safety strip retires.** It has carried one job since 1.46: name the writes that are still refused, so

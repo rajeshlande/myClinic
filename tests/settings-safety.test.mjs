@@ -64,6 +64,9 @@ test('the exemption lives in updateNow and nowhere else', () => {
 test('settings tells the owner what is paused instead of refusing the whole screen', () => {
   const settings = source('src/pages/Settings.jsx');
   assert.doesNotMatch(settings, /Live clinic settings are temporarily disabled/);
+  // 1.56.0: live saves go through schema 38's function, and the demo workspace keeps the provider's path
+  // because its hours-vs-appointments check lives there.
+  assert.match(settings, /await store\.saveClinicSettings\(\{ section, patch, expectedUpdatedAt: store\.clinic\?\.updated_at \}\)/);
   assert.match(settings, /await store\.updateNow\('clinic', store\.clinic\.id, patch\)/);
   assert.match(settings, /Creating branches and changing staff are still paused/);
 });

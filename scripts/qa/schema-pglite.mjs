@@ -916,6 +916,106 @@ const discarded = (await rows(voidSql, [newRequest(),
 check('a draft can be discarded, with a reason, and stays a row',
   discarded?.invoice?.status === 'void' && !!discarded.invoice.voided_at, String(discarded?.invoice?.status));
 
+// ---- schema 38 · clinic settings, saved by the owner
+const saveSettingsSql = 'select public.save_clinic_settings($1, $2::jsonb) as r';
+const settingsPayload = (clinic, fields) => JSON.stringify({ clinic_id: clinic, ...fields });
+const saveSettings = async (clinic, fields) => (await rows(saveSettingsSql, [newRequest(), settingsPayload(clinic, fields)]))[0].r;
+const clinicRow = async (id) => (await rows('select * from public.clinics where id = $1', [id]))[0];
+
+await signIn(seat.ownerA);
+const savedFees = await saveSettings(clinicA, {
+  consultation_fee_paise: 60000, follow_up_fee_paise: 30000, follow_up_days: 21,
+  sessions: [{ start: '09:30', end: '13:00' }, { start: '17:00', end: '20:30' }],
+  closed_weekdays: [0], gstin: '27abcde1234f1z5', slot_minutes: 20,
+});
+check('the owner saves fees and hours, and the database keeps them',
+  savedFees?.clinic?.consultation_fee_paise === 60000 && savedFees.clinic.follow_up_days === 21,
+  `${savedFees?.clinic?.consultation_fee_paise} ${savedFees?.clinic?.follow_up_days}`);
+check('the legacy open/close pair is derived from the sessions, never trusted from the screen',
+  savedFees?.clinic?.open_time === '09:30:00' && savedFees.clinic.close_time === '20:30:00',
+  `${savedFees?.clinic?.open_time} ${savedFees?.clinic?.close_time}`);
+check('a lower-case GSTIN is stored in the one shape a return expects', savedFees?.clinic?.gstin === '27ABCDE1234F1Z5',
+  String(savedFees?.clinic?.gstin));
+
+const billedPrefix = await refuse(saveSettingsSql, [newRequest(), settingsPayload(clinicA, { invoice_prefix: 'BILL' })]);
+check('the invoice prefix is frozen once a bill has been issued under it',
+  /cannot change once a bill has been issued/.test(billedPrefix), billedPrefix || 'ALLOWED');
+const samePrefix = await refuse(saveSettingsSql, [newRequest(), settingsPayload(clinicA, { invoice_prefix: 'inv' })]);
+check('sending the prefix it already uses is not a change, and is allowed', samePrefix === '', samePrefix || 'refused');
+
+const tooLongFollowUp = await refuse(saveSettingsSql, [newRequest(), settingsPayload(clinicA, { follow_up_days: 90 })]);
+check('a follow-up window outside 3 to 45 days is refused in words', /follow-up window is 3 to 45 days/.test(tooLongFollowUp), tooLongFollowUp || 'ALLOWED');
+const badGstin = await refuse(saveSettingsSql, [newRequest(), settingsPayload(clinicA, { gstin: '27ABCDE1234' })]);
+check('a malformed GSTIN is refused before it is stored', /a GSTIN is 15 characters/.test(badGstin), badGstin || 'ALLOWED');
+const badHours = await refuse(saveSettingsSql, [newRequest(), settingsPayload(clinicA, { sessions: [{ start: '18:00', end: '09:00' }] })]);
+check('hours that end before they start are refused', /one or two sessions/.test(badHours), badHours || 'ALLOWED');
+const badUpi = await refuse(saveSettingsSql, [newRequest(), settingsPayload(clinicA, { upi_id: 'clinic at bank' })]);
+check('a UPI ID that is not one is refused, and says how to take the QR off', /looks like clinic@bank/.test(badUpi), badUpi || 'ALLOWED');
+
+const unknownKey = await refuse(saveSettingsSql, [newRequest(), settingsPayload(clinicA, { plan: 'not-a-setting' })]);
+check('the plan is not a setting, and a payload naming it is refused', /unknown setting\(s\): plan/.test(unknownKey), unknownKey || 'ALLOWED');
+
+const current = await clinicRow(clinicA);
+const stale = await refuse(saveSettingsSql, [newRequest(),
+  settingsPayload(clinicA, { expected_updated_at: '2020-01-01T00:00:00Z', consultation_fee_paise: 70000 })]);
+check('a save against a version that has moved is refused, and says to reload',
+  /changed on another device/.test(stale), stale || 'ALLOWED');
+const fresh = await refuse(saveSettingsSql, [newRequest(),
+  settingsPayload(clinicA, { expected_updated_at: current.updated_at.toISOString(), name: 'QA A Clinic' })]);
+check('a save against the current version is allowed', fresh === '', fresh || 'refused');
+
+// Nothing is half-applied: a payload with one good key and one bad key changes neither.
+const before = await clinicRow(clinicA);
+const partialSql = await refuse(saveSettingsSql, [newRequest(),
+  settingsPayload(clinicA, { consultation_fee_paise: 99000, upi_id: 'not-a-vpa' })]);
+const after = await clinicRow(clinicA);
+check('one bad value in a payload writes none of it',
+  /looks like clinic@bank/.test(partialSql) && after.consultation_fee_paise === before.consultation_fee_paise,
+  `${partialSql.slice(0, 40)} fee ${before.consultation_fee_paise} -> ${after.consultation_fee_paise}`);
+
+// The booking address keeps its own function: an address another clinic answers on is stepped around, not taken.
+const takenSlug = await saveSettings(clinicA, { slug: 'qa-b' });
+check('a booking address another clinic already answers on is stepped around',
+  takenSlug?.clinic?.slug === 'qa-b-1', String(takenSlug?.clinic?.slug));
+
+// A retry is a lookup, not a second write.
+const oneRequest = newRequest();
+const firstWrite = (await rows(saveSettingsSql, [oneRequest, settingsPayload(clinicA, { booking_note: 'Ring the bell' })]))[0].r;
+const replayWrite = (await rows(saveSettingsSql, [oneRequest, settingsPayload(clinicA, { booking_note: 'Something else' })]))[0].r;
+check('replaying one request id returns the row it wrote, and writes nothing new',
+  replayWrite?.clinic?.booking_note === 'Ring the bell' && replayWrite.clinic.updated_at === firstWrite.clinic.updated_at,
+  `${replayWrite?.clinic?.booking_note}`);
+
+const settingsEntry = entryFor(await logRows(), 'clinics');
+const settingsLog = (await logRows()).filter((r) => r.table_name === 'clinics');
+const feeEntry = settingsLog.find((r) => (r.diff?.changed ?? []).includes('consultation_fee_paise'));
+check('every settings change is in the audit trail, naming the columns that moved',
+  !!feeEntry && feeEntry.action === 'update' && feeEntry.actor_role === 'owner'
+    && feeEntry.diff?.after?.consultation_fee_paise === 60000,
+  String(feeEntry?.diff?.changed ?? settingsLog.length));
+
+await signIn(seat.deskA);
+const deskSettings = await refuse(saveSettingsSql, [newRequest(), settingsPayload(clinicA, { consultation_fee_paise: 1000 })]);
+check('the front desk cannot change clinic settings', /only the clinic owner can change clinic settings/.test(deskSettings), deskSettings || 'ALLOWED');
+await signIn(seat.doctorA);
+const doctorSettings = await refuse(saveSettingsSql, [newRequest(), settingsPayload(clinicA, { name: 'Dr A Clinic' })]);
+check('a doctor cannot change them either', /only the clinic owner can change clinic settings/.test(doctorSettings), doctorSettings || 'ALLOWED');
+
+// Row 7's other half: the direct write on the settings row is gone, exactly as it went for patients and bills.
+await signIn(seat.ownerA);
+const directClinic = await refuse('update public.clinics set name = $1 where id = $2', ['Hijacked', clinicA]);
+const directClinicInsert = await refuse(`insert into public.clinics (name, slug) values ('Ghost', 'ghost-clinic')`);
+check('even an owner can no longer update the clinic row directly', /permission denied/.test(directClinic), directClinic || 'ALLOWED');
+check('and no seat can insert a clinic row directly', /permission denied/.test(directClinicInsert), directClinicInsert || 'ALLOWED');
+
+await signIn(seat.doctorB);
+const foreignSettings = await refuse(saveSettingsSql, [newRequest(), settingsPayload(clinicA, { name: 'Not mine' })]);
+check('another clinic\\u2019s owner-facing path cannot reach this clinic', /only the clinic owner/.test(foreignSettings), foreignSettings || 'ALLOWED');
+
+await signIn(seat.ownerA);
+const stillReadable = (await rows('select name, consultation_fee_paise from public.clinics where id = $1', [clinicA]))[0];
+check('the clinic row is still readable by its own seats', !!stillReadable?.name, String(stillReadable?.name));
+
 // Clinical notes are the doctor's: the front desk cannot write them.
 await signIn(seat.deskA);
 const deskVisit = await refuse(saveVisitSql, [newRequest(), visitPayload({ patient_id: bookPatient2.id, appointment_id: null })]);

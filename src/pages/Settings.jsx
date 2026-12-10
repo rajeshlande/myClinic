@@ -15,6 +15,7 @@ import { BOOKING_HORIZON_DAYS, bookingUrl, clinicSlug } from '../lib/public-book
 import { clinicSessions, closure, normaliseDates, normaliseWeekdays, validateFollowUpDays, validateSessions } from '../lib/hours.mjs';
 import { rememberError } from '../lib/errors.mjs';
 import { validQuietHours } from '../lib/settings-safety.mjs';
+import { SECTION_LABELS, buildClinicPatch, canEditSettings } from '../lib/settings-write.mjs';
 import { DEFAULT_PREFERENCES, downloadFile, moneyToPaise, paiseToInput, addDays, profilePatch, today, toCSV } from '../lib/logic.mjs';
 import BrandingTab from '../components/settings/BrandingTab.jsx';
 import ClinicTab from '../components/settings/ClinicTab.jsx';
@@ -151,44 +152,22 @@ export default function Settings() {
  })();
 
   async function saveClinic(section) {
-    if (!canEdit) { toast.error('Only an active owner can change clinic settings.'); return; }
+    const editCheck = canEditSettings(role);
+    if (!canEdit || !editCheck.ok) { toast.error(canEdit ? editCheck.why : 'Only an active owner can change clinic settings.'); return; }
     setSaving(true);
     try {
-      let patch;
-      if (section === 'clinic') {
-        if (!String(clinic.name ?? '').trim()) throw new Error('Enter a clinic name.');
-        if (!String(clinic.fee ?? '').trim() || !String(clinic.follow_up_fee ?? '').trim()) throw new Error('Enter both fees; use 0 only when intentionally free.');
-        const fee = moneyToPaise(clinic.fee), followUp = moneyToPaise(clinic.follow_up_fee);
-        if (fee > 99999999 || followUp > 99999999) throw new Error('Fee exceeds the supported limit.');
-        const hours = validateSessions(clinic.sessions, { label: 'Clinic hours' });
-        if (!hours.ok) throw new Error(hours.error);
-        const problem = validateFollowUpDays(clinic.follow_up_days);
-        if (problem) throw new Error(problem);
-        patch = { name: clinic.name.trim(), clinic_type: clinic.clinic_type, phone: clinic.phone, email: clinic.email,
-          address: clinic.address, gstin: clinic.gstin, brand_color: clinic.brand_color,
-          consultation_fee_paise: fee, follow_up_fee_paise: followUp, follow_up_days: Number(clinic.follow_up_days),
-          slot_minutes: Number(clinic.slot_minutes) || 15, open_time: hours.sessions[0].start,
-          close_time: hours.sessions.at(-1).end, sessions: hours.sessions,
-          closed_weekdays: normaliseWeekdays(clinic.closed_weekdays), closed_dates: normaliseDates(clinic.closed_dates) };
-      } else if (section === 'booking') {
-        const slug = clinicSlug(clinic.slug || clinic.name);
-        if (!slug) throw new Error('Enter a booking link name.');
-        patch = { slug, booking_enabled: clinic.booking_enabled !== false,
-          booking_horizon_days: Number(clinic.booking_horizon_days) || BOOKING_HORIZON_DAYS,
-          booking_note: String(clinic.booking_note ?? '').slice(0, 120) };
-      } else if (section === 'branding') {
-        patch = { logo_square_url: clinic.logo_square_url ?? null, logo_wide_url: clinic.logo_wide_url ?? null,
-          logo_on_documents: clinic.logo_on_documents !== false };
-      } else if (section === 'billing') {
-        patch = { gst_enabled: Boolean(clinic.gst_enabled), gst_rate: Number(clinic.gst_rate) || 0 };
-      } else if (section === 'upi') {
-        const vpa = normaliseVpa(clinic.upi_id);
-        if (vpa && !isValidUpiId(vpa)) throw new Error('Enter a valid UPI ID or leave it blank.');
-        patch = { upi_id: vpa, upi_payee_name: String(clinic.upi_payee_name ?? '').trim(),
-          upi_qr_on_invoices: clinic.upi_qr_on_invoices !== false };
-      } else throw new Error('Choose a settings section to save.');
-      const result = await store.updateNow('clinic', store.clinic.id, patch);
-      toast.success(result?.unchanged ? 'Nothing to change.' : store.mode === 'live' ? 'Settings saved to the server.' : 'Demo settings saved.');
+      const patch = buildClinicPatch({ section, clinic });
+      // Live: one function, one transaction, the database checks the values and keeps the version this
+      // screen read (schema 38). Demo: the provider's own path, because its hours-vs-appointments check
+      // lives there and a fictional workspace has no server to ask.
+      const label = SECTION_LABELS[section] ?? 'Settings';
+      if (store.mode === 'live') {
+        await store.saveClinicSettings({ section, patch, expectedUpdatedAt: store.clinic?.updated_at });
+        toast.success(`${label} saved — confirmed by the server.`);
+      } else {
+        const result = await store.updateNow('clinic', store.clinic.id, patch);
+        toast.success(result?.unchanged ? 'Nothing to change.' : 'Demo settings saved.');
+      }
     } catch (e) {
       const explained = rememberError(e, 'Save clinic settings');
       toast.error(explained.message, explained.hint);
@@ -280,7 +259,7 @@ export default function Settings() {
       roleLabel={ROLE_LABEL[role]}
       roleBlurb={ROLE_BLURB[role]}
       notice={store.mode === 'live' && canEdit
-        ? <div role="status" className="notice warn">Clinic profile, fees, hours, branding, booking link and tax settings save only with an online, server-confirmed response — and only for the clinic owner. Creating branches and changing staff are still paused until their server-side safeguards are verified.</div>
+        ? <div role="status" className="notice warn">Clinic settings are saved by the server — profile, fees, hours, branding, the booking link and tax — and only by the clinic owner. Creating branches and changing staff are still paused until their server-side safeguards are verified.</div>
         : null}
     >
       {panels[activeTab] ?? null}

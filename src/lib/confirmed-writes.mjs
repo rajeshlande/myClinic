@@ -1,6 +1,7 @@
 /**
- * The eight writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
- * payments (33), the day close (34), the void (35), the bill written by hand (36).
+ * The nine writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
+ * payments (33), the day close (34), the void (35), the bill written by hand (36), the correction (37),
+ * and clinic settings (38).
  *
  * These lived in the provider until 1.49.0, and the line-budget ratchet in the test suite stopped it:
  * `store.jsx` must stay under 1300 lines, because a provider that absorbs every feature is how a
@@ -29,6 +30,7 @@ import { describeVoidError, readVoidResponse, voidPayload } from './invoice-void
 import {
   describeInvoiceWriteError, invoicePayload, issuePayload, readInvoiceResponse,
 } from './invoice-write.mjs';
+import { clinicSettingsPayload, describeSettingsWriteError, readSettingsResponse } from './settings-write.mjs';
 import { today } from './logic.mjs';
 
 /**
@@ -541,8 +543,41 @@ export function createConfirmedWrites({
     return { invoice: row };
   }
 
+  /**
+   * Save clinic settings (schema 38).
+   *
+   * The live path is the RPC and nothing else: no queue entry, no optimistic row, no direct table update —
+   * `insert/update/delete on public.clinics` is revoked from every seat, so this is the only door. The
+   * version the screen read is sent with the change, so two owners editing at once is a refusal that says
+   * *reload*, not a silent overwrite.
+   *
+   * Demo keeps its own path: the demo workspace is fictional and has no server to ask, and Settings calls
+   * `updateNow()` there because its hours-vs-appointments check lives in the provider.
+   */
+  async function saveClinicSettings({ section, patch, expectedUpdatedAt = null } = {}) {
+    if (mode !== 'live') {
+      throw new Error('Settings are saved by the server in a live workspace; the demo workspace uses its own path.');
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so no settings can be saved.');
+    if (!clinicId()) throw new Error('Open a clinic before saving settings.');
+    if (!isOnline()) {
+      throw new Error('Settings are confirmed by the server, so nothing was saved while you are offline. Nothing was queued.');
+    }
+
+    const { data, error } = await supabase.rpc('save_clinic_settings', {
+      p_request_id: newClientId(),
+      p_settings: clinicSettingsPayload({ clinicId: clinicId(), section, patch, expectedUpdatedAt }),
+    });
+    if (error) throw new Error(describeSettingsWriteError(error));
+
+    const { clinic } = readSettingsResponse(data);
+    persistLocal((prev) => ({ ...prev, clinic: { ...(prev.clinic ?? {}), ...clinic } }));
+    return { clinic };
+  }
+
   return {
     savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone,
     recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice,
+    saveClinicSettings,
   };
 }

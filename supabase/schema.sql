@@ -88,6 +88,7 @@
 --    35  server-confirmed void          v1.53.0
 --    36  server-confirmed bills         v1.54.0
 --    37  server-confirmed bill edit     v1.55.0
+--    38  server-confirmed settings     v1.56.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -9910,6 +9911,358 @@ create or replace function public.save_invoice(p_request_id uuid, p_invoice json
     notes = 'server-confirmed writes (6/7) - the owner can correct a bill that has already been issued: the database re-prices the lines, re-derives what has been paid from the ledger, refuses a total below it, and marks a correction to a closed drawer as late. Only staff/settings is still refused'
    where schema_version < 37;
 end $migration37$;
+
+
+-- §38 · CLINIC SETTINGS, SAVED BY THE OWNER (schema 38)
+--
+-- Row 7 of the rollout in `docs/SERVER-CONFIRMED-WRITES.md`, settings half. Until now the clinic row was the
+-- one table the app updated directly: the owner typed a fee, the screen posted the columns, and PostgREST
+-- enforced whatever the table's CHECKs happened to say. That is fine for a `not null` and useless for the
+-- questions a clinic actually asks — is this GSTIN the right shape, does this booking address already belong
+-- to another clinic, does this invoice prefix still match the series already issued under it, is this the row
+-- I read before I started typing.
+--
+-- So settings get the same shape as every clinical write: one function, one transaction, the owner only, and
+-- the checks in the database where an old build or a script cannot skip them.
+--
+--   * only the owner writes — `has_role(clinic, array['owner'])`, not a policy that a second device could race
+--   * `expected_updated_at` is honoured: two owners editing at once means the second is told to reload, not
+--     silently overwriting the first
+--   * every value is checked before it is cast, so a typo comes back as a sentence and not a `22P02`
+--   * the booking address keeps its own proven function, `set_clinic_slug()` — same behaviour as the link
+--     field always had, called inside this transaction so a save cannot half-apply
+--   * the invoice prefix is frozen once a bill has been issued under it: changing it would split one series
+--     into two shapes that sort apart in an export
+--   * `insert/update/delete` on `public.clinics` is revoked from `authenticated`, so this stops being a
+--     property of the build the clinic is running and becomes a property of the database
+--
+-- The clinic row still saves when the licence is read-only: a lapsed clinic has to be able to fix its
+-- address, and settings are not patient data. That is the behaviour `updateNow()` already chose.
+do $migration38$
+begin
+  if public.app_schema_version() >= 38 then
+    return;
+  end if;
+
+  execute $sql38a$
+create or replace function public.save_clinic_settings(p_request_id uuid, p_settings jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_current public.clinics;
+    v_next public.clinics;
+    v_row public.clinics;
+    v_prior jsonb;
+    v_unknown text;
+    v_expected timestamptz;
+    v_text text;
+    v_slug text;
+    v_keys text[] := array['clinic_id', 'expected_updated_at', 'name', 'clinic_type', 'phone', 'email',
+                           'address', 'gstin', 'brand_color', 'consultation_fee_paise', 'follow_up_fee_paise',
+                           'follow_up_days', 'slot_minutes', 'open_time', 'close_time', 'sessions',
+                           'closed_weekdays', 'closed_dates', 'gst_enabled', 'gst_rate', 'invoice_prefix',
+                           'logo_square_url', 'logo_wide_url', 'logo_on_documents', 'upi_id',
+                           'upi_payee_name', 'upi_qr_on_invoices', 'booking_enabled', 'booking_horizon_days',
+                           'booking_note', 'slug'];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_settings is null or jsonb_typeof(p_settings) <> 'object' then
+      raise exception 'a settings payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_settings->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+
+    if not public.has_role(v_clinic, array['owner']) then
+      raise exception 'only the clinic owner can change clinic settings' using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    -- The plan, the ids and the timestamps are not settings. A payload naming one is refused rather than
+    -- quietly ignored, so a build cannot start believing it owns the licence row.
+    select string_agg(k, ', ' order by k) into v_unknown
+      from jsonb_object_keys(p_settings) k
+     where not (k = any (v_keys));
+    if v_unknown is not null then
+      raise exception 'unknown setting(s): % - the plan, the ids and the timestamps are not settings',
+        v_unknown using errcode = '22023';
+    end if;
+
+    select * into v_current from public.clinics c where c.id = v_clinic for update;
+    if not found then
+      raise exception 'clinic not found' using errcode = 'P0002';
+    end if;
+
+    v_expected := nullif(btrim(coalesce(p_settings->>'expected_updated_at', '')), '')::timestamptz;
+    if v_expected is not null and v_expected <> v_current.updated_at then
+      raise exception 'these settings changed on another device - reload and review before saving'
+        using errcode = '40001';
+    end if;
+
+    -- ------------------------------------------------------------------ the name and the plain text
+    if p_settings ? 'name' then
+      v_text := btrim(coalesce(p_settings->>'name', ''));
+      if char_length(v_text) not between 1 and 120 then
+        raise exception 'a clinic needs a name of 1 to 120 characters' using errcode = '22023';
+      end if;
+    end if;
+    if p_settings ? 'clinic_type' then
+      v_text := btrim(coalesce(p_settings->>'clinic_type', ''));
+      if char_length(v_text) not between 1 and 60 then
+        raise exception 'a clinic type is 1 to 60 characters, like General Practice' using errcode = '22023';
+      end if;
+    end if;
+    if p_settings ? 'phone' and char_length(coalesce(p_settings->>'phone', '')) > 24 then
+      raise exception 'a phone number is at most 24 characters' using errcode = '22023';
+    end if;
+    if p_settings ? 'email' and char_length(coalesce(p_settings->>'email', '')) > 120 then
+      raise exception 'an email address is at most 120 characters' using errcode = '22023';
+    end if;
+    if p_settings ? 'address' and char_length(coalesce(p_settings->>'address', '')) > 400 then
+      raise exception 'an address is at most 400 characters' using errcode = '22023';
+    end if;
+
+    -- ------------------------------------------------------------------ money, as whole paise
+    if p_settings ? 'consultation_fee_paise' then
+      if btrim(coalesce(p_settings->>'consultation_fee_paise', '')) !~ '^[0-9]{1,9}$' then
+        raise exception 'the consultation fee must be a whole number of paise, 0 or more' using errcode = '22023';
+      end if;
+      if (p_settings->>'consultation_fee_paise')::bigint > 99999999 then
+        raise exception 'the consultation fee is above the supported limit' using errcode = '22023';
+      end if;
+    end if;
+    if p_settings ? 'follow_up_fee_paise' then
+      if btrim(coalesce(p_settings->>'follow_up_fee_paise', '')) !~ '^[0-9]{1,9}$' then
+        raise exception 'the follow-up fee must be a whole number of paise, 0 or more' using errcode = '22023';
+      end if;
+      if (p_settings->>'follow_up_fee_paise')::bigint > 99999999 then
+        raise exception 'the follow-up fee is above the supported limit' using errcode = '22023';
+      end if;
+    end if;
+    if p_settings ? 'follow_up_days' then
+      if btrim(coalesce(p_settings->>'follow_up_days', '')) !~ '^[0-9]{1,3}$'
+         or (p_settings->>'follow_up_days')::int not between 3 and 45 then
+        raise exception 'a follow-up window is 3 to 45 days' using errcode = '22023';
+      end if;
+    end if;
+
+    -- ------------------------------------------------------------------ hours and days off
+    if p_settings ? 'open_time'
+       and btrim(coalesce(p_settings->>'open_time', '')) !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then
+      raise exception 'opening time is a 24-hour time, like 09:00' using errcode = '22023';
+    end if;
+    if p_settings ? 'close_time'
+       and btrim(coalesce(p_settings->>'close_time', '')) !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then
+      raise exception 'closing time is a 24-hour time, like 20:00' using errcode = '22023';
+    end if;
+    if p_settings ? 'sessions' then
+      if jsonb_typeof(p_settings->'sessions') <> 'array' then
+        raise exception 'clinic hours are a list of sessions' using errcode = '22023';
+      end if;
+      if not public.sessions_valid(p_settings->'sessions') then
+        raise exception 'clinic hours must be one or two sessions, 15 minutes or longer, in order and not overlapping'
+          using errcode = '22023';
+      end if;
+      -- The legacy open/close pair is derived, not trusted: one shape, one source of truth.
+      if jsonb_array_length(p_settings->'sessions') > 0 then
+        if not (p_settings ? 'open_time') then
+          p_settings := p_settings || jsonb_build_object('open_time', p_settings->'sessions'->0->>'start');
+        end if;
+        if not (p_settings ? 'close_time') then
+          p_settings := p_settings || jsonb_build_object('close_time', p_settings->'sessions'->-1->>'end');
+        end if;
+      end if;
+    end if;
+    if p_settings ? 'closed_weekdays' then
+      if jsonb_typeof(p_settings->'closed_weekdays') <> 'array' then
+        raise exception 'days off are a list of weekday numbers' using errcode = '22023';
+      end if;
+      if exists (select 1 from jsonb_array_elements(p_settings->'closed_weekdays') e
+                  where not ((e #>> '{}') ~ '^[0-6]$')) then
+        raise exception 'days off are weekday numbers, 0 for Sunday to 6 for Saturday' using errcode = '22023';
+      end if;
+    end if;
+    if p_settings ? 'closed_dates' then
+      if jsonb_typeof(p_settings->'closed_dates') <> 'array' then
+        raise exception 'closed dates are a list of dates' using errcode = '22023';
+      end if;
+      if exists (select 1 from jsonb_array_elements(p_settings->'closed_dates') e
+                  where not ((e #>> '{}') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) then
+        raise exception 'a closed date looks like 2026-12-25' using errcode = '22023';
+      end if;
+      begin
+        perform (e #>> '{}')::date from jsonb_array_elements(p_settings->'closed_dates') e;
+      exception when others then
+        raise exception 'a closed date must be a real date, like 2026-12-25' using errcode = '22023';
+      end;
+    end if;
+    if p_settings ? 'slot_minutes' then
+      if btrim(coalesce(p_settings->>'slot_minutes', '')) !~ '^[0-9]{1,2}$'
+         or (p_settings->>'slot_minutes')::int not in (5, 10, 15, 20, 30, 45, 60) then
+        raise exception 'visits are 5, 10, 15, 20, 30, 45 or 60 minutes' using errcode = '22023';
+      end if;
+    end if;
+
+    -- ------------------------------------------------------------------ tax
+    if p_settings ? 'gst_enabled' and jsonb_typeof(p_settings->'gst_enabled') <> 'boolean' then
+      raise exception 'tax is on or off - true or false' using errcode = '22023';
+    end if;
+    if p_settings ? 'gst_rate' then
+      if btrim(coalesce(p_settings->>'gst_rate', '')) !~ '^[0-9]{1,2}(\.[0-9]{1,2})?$'
+         or (p_settings->>'gst_rate')::numeric > 28 then
+        raise exception 'a tax rate is between 0 and 28 percent, like 12 or 5.5' using errcode = '22023';
+      end if;
+    end if;
+    if p_settings ? 'gstin' then
+      v_text := upper(btrim(coalesce(p_settings->>'gstin', '')));
+      if v_text <> '' and v_text !~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]{3}$' then
+        raise exception 'a GSTIN is 15 characters, like 27ABCDE1234F1Z5 - clear it if the clinic is not registered'
+          using errcode = '22023';
+      end if;
+      p_settings := p_settings || jsonb_build_object('gstin', v_text);
+    end if;
+    if p_settings ? 'invoice_prefix' then
+      v_text := upper(btrim(coalesce(p_settings->>'invoice_prefix', '')));
+      if v_text !~ '^[A-Z0-9]{1,8}$' then
+        raise exception 'an invoice prefix is 1 to 8 letters or digits, like INV' using errcode = '22023';
+      end if;
+      if v_text <> v_current.invoice_prefix
+         and exists (select 1 from public.invoices i where i.clinic_id = v_clinic and i.status <> 'draft') then
+        raise exception 'the invoice prefix cannot change once a bill has been issued - it would split the numbering series'
+          using errcode = '22023';
+      end if;
+      p_settings := p_settings || jsonb_build_object('invoice_prefix', v_text);
+    end if;
+
+    -- ------------------------------------------------------------------ branding and the QR
+    if p_settings ? 'brand_color'
+       and coalesce(p_settings->>'brand_color', '') !~ '^#[0-9a-fA-F]{6}$' then
+      raise exception 'a brand colour is six hex digits, like #0f766e' using errcode = '22023';
+    end if;
+    if p_settings ? 'logo_square_url' and jsonb_typeof(p_settings->'logo_square_url') <> 'null' then
+      v_text := coalesce(p_settings->>'logo_square_url', '');
+      if v_text not like 'data:image/%' or char_length(v_text) > 700000 then
+        raise exception 'a square logo must be an image data URL under 700 KB' using errcode = '22023';
+      end if;
+    end if;
+    if p_settings ? 'logo_wide_url' and jsonb_typeof(p_settings->'logo_wide_url') <> 'null' then
+      v_text := coalesce(p_settings->>'logo_wide_url', '');
+      if v_text not like 'data:image/%' or char_length(v_text) > 900000 then
+        raise exception 'a wide logo must be an image data URL under 900 KB' using errcode = '22023';
+      end if;
+    end if;
+    if p_settings ? 'logo_on_documents' and jsonb_typeof(p_settings->'logo_on_documents') <> 'boolean' then
+      raise exception 'logos on documents is on or off - true or false' using errcode = '22023';
+    end if;
+    if p_settings ? 'upi_id' then
+      v_text := btrim(coalesce(p_settings->>'upi_id', ''));
+      if v_text <> '' and v_text !~ '^[A-Za-z0-9._-]{2,64}@[A-Za-z]{2,64}$' then
+        raise exception 'a UPI ID looks like clinic@bank - clear it to take the QR off the bill' using errcode = '22023';
+      end if;
+      p_settings := p_settings || jsonb_build_object('upi_id', v_text);
+    end if;
+    if p_settings ? 'upi_payee_name' and char_length(coalesce(p_settings->>'upi_payee_name', '')) > 60 then
+      raise exception 'the payee name is at most 60 characters' using errcode = '22023';
+    end if;
+    if p_settings ? 'upi_qr_on_invoices' and jsonb_typeof(p_settings->'upi_qr_on_invoices') <> 'boolean' then
+      raise exception 'the QR on bills is on or off - true or false' using errcode = '22023';
+    end if;
+
+    -- ------------------------------------------------------------------ the public booking page
+    if p_settings ? 'booking_enabled' and jsonb_typeof(p_settings->'booking_enabled') <> 'boolean' then
+      raise exception 'the booking page is on or off - true or false' using errcode = '22023';
+    end if;
+    if p_settings ? 'booking_horizon_days' then
+      if btrim(coalesce(p_settings->>'booking_horizon_days', '')) !~ '^[0-9]{1,3}$'
+         or (p_settings->>'booking_horizon_days')::int not between 1 and 90 then
+        raise exception 'the booking window is 1 to 90 days ahead' using errcode = '22023';
+      end if;
+    end if;
+    if p_settings ? 'booking_note' and char_length(coalesce(p_settings->>'booking_note', '')) > 120 then
+      raise exception 'the booking note is at most 120 characters' using errcode = '22023';
+    end if;
+
+    -- ------------------------------------------------------------------ the write
+    v_next := jsonb_populate_record(v_current, p_settings - 'clinic_id' - 'expected_updated_at' - 'slug');
+    if v_next.open_time >= v_next.close_time then
+      raise exception 'the closing time must be after the opening time - nothing was saved' using errcode = '22023';
+    end if;
+
+    update public.clinics c set
+      name = v_next.name,
+      clinic_type = v_next.clinic_type,
+      phone = v_next.phone,
+      email = v_next.email,
+      address = v_next.address,
+      gstin = v_next.gstin,
+      brand_color = v_next.brand_color,
+      consultation_fee_paise = v_next.consultation_fee_paise,
+      follow_up_fee_paise = v_next.follow_up_fee_paise,
+      follow_up_days = v_next.follow_up_days,
+      slot_minutes = v_next.slot_minutes,
+      open_time = v_next.open_time,
+      close_time = v_next.close_time,
+      sessions = v_next.sessions,
+      closed_weekdays = v_next.closed_weekdays,
+      closed_dates = v_next.closed_dates,
+      gst_enabled = v_next.gst_enabled,
+      gst_rate = v_next.gst_rate,
+      invoice_prefix = v_next.invoice_prefix,
+      logo_square_url = v_next.logo_square_url,
+      logo_wide_url = v_next.logo_wide_url,
+      logo_on_documents = v_next.logo_on_documents,
+      upi_id = v_next.upi_id,
+      upi_payee_name = v_next.upi_payee_name,
+      upi_qr_on_invoices = v_next.upi_qr_on_invoices,
+      booking_enabled = v_next.booking_enabled,
+      booking_horizon_days = v_next.booking_horizon_days,
+      booking_note = v_next.booking_note,
+      updated_at = now()
+     where c.id = v_clinic
+     returning * into v_row;
+
+    -- The booking address keeps its own function: same normalisation, same collision behaviour, inside this
+    -- transaction so a save either lands whole or not at all.
+    if p_settings ? 'slug' then
+      v_slug := public.set_clinic_slug(v_clinic, coalesce(p_settings->>'slug', ''));
+      select * into v_row from public.clinics c where c.id = v_clinic;
+    end if;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'save_clinic_settings', jsonb_build_object('clinic', to_jsonb(v_row)))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return jsonb_build_object('clinic', to_jsonb(v_row));
+  end $fn$;
+  $sql38a$;
+
+  revoke all on function public.save_clinic_settings(uuid, jsonb) from public, anon;
+  grant execute on function public.save_clinic_settings(uuid, jsonb) to authenticated;
+
+  -- The direct write on the settings row goes, exactly as it did for patients, bills and the day sheet.
+  -- `create_clinic()` and `set_clinic_slug()` are security definer and keep working; a browser holding the
+  -- anon key no longer can.
+  revoke insert, update, delete on public.clinics from anon, authenticated;
+  drop policy if exists clinics_owner_write on public.clinics;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (38, 'server-confirmed-clinic-settings', '1.56.0',
+          'save_clinic_settings() is the one path for the clinic row: owner only, expected_updated_at honoured so a second editor is told to reload, every value checked before it is cast (fees, follow-up window, sessions, days off, GSTIN shape, tax rate, UPI ID, logo data URL size), the invoice prefix frozen once a bill has been issued, the booking address still written by set_clinic_slug() inside the same transaction, and insert/update/delete on public.clinics revoked from authenticated')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 38, applied_at = now(),
+    notes = 'server-confirmed writes (7/7 rows, settings half) - the owner saves clinic settings through save_clinic_settings(): the database checks every value before casting, honours the version the screen was editing against, freezes the invoice prefix once a bill exists, and revokes the direct update on public.clinics. Staff and branches are the last refusals'
+   where schema_version < 38;
+end $migration38$;
 
 
 commit;

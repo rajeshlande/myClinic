@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.55.1';
-export const SCHEMA_VERSION = 37;
+export const APP_VERSION = '1.56.0';
+export const SCHEMA_VERSION = 38;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.56.0', date: '2026-12-10', schema: 38,
+    highlights: [
+      'Clinic settings are saved by the server — one function, one transaction, the owner only.',
+      'Every value is checked before it is stored: fees, hours, days off, GSTIN shape, tax rate, UPI ID, logo size.',
+      'A save made against a row that changed on another device is refused, and says to reload — nothing is overwritten.',
+      'The invoice prefix is frozen once a bill has been issued under it: one series, one shape.',
+    ],
+  },
   {
     version: '1.55.1', date: '2026-12-10', schema: 37,
     highlights: [

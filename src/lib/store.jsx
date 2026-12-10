@@ -598,7 +598,7 @@ export function StoreProvider({ children, session }) {
    */
   const serverCanWriteRef = useRef(serverCanWrite);
   serverCanWriteRef.current = serverCanWrite;
-  const { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice } = useMemo(() => createConfirmedWrites({
+  const { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings } = useMemo(() => createConfirmedWrites({
     mode,
     supabase,
     getState: () => stateRef.current,
@@ -662,18 +662,29 @@ export function StoreProvider({ children, session }) {
     return { row, queued: false };
   }, [mode, update, persistLocal]);
 
-  /** Demo-only slug helper. A live claim remains paused with clinic settings. */
+  /**
+   * Claim the public booking address (`slug`).
+   *
+   * Live it goes through `save_clinic_settings()` (schema 38), which calls `set_clinic_slug()` inside the same
+   * transaction — the address another clinic already answers on is stepped around, not taken, and the owner
+   * is the only seat that may claim it. Demo keeps the local write.
+   */
   const saveBookingSlug = useCallback(async (desired) => {
-    assertFinalWriteAvailable(mode, 'clinics');
-    if (mode !== 'demo') throw new Error('Live booking-link changes are temporarily disabled.');
-    assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
     const clinic = stateRef.current.clinic;
     if (!clinic?.id) throw new Error('Open a clinic before setting a booking link.');
+    if (mode === 'live') {
+      const { clinic: saved } = await saveClinicSettings({
+        section: 'booking', patch: { slug: desired || '' }, expectedUpdatedAt: clinic.updated_at,
+      });
+      return saved.slug;
+    }
+    assertFinalWriteAvailable(mode, 'clinics');
+    assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
     const wanted = clinicSlug(desired || clinic.slug || clinic.name || '');
     if (!wanted) throw new Error('Give the clinic a name, or type a link name.');
     await update('clinic', clinic.id, { slug: wanted });
     return wanted;
-  }, [mode, update, session]);
+  }, [mode, update, session, saveClinicSettings]);
 
   const createClinic = useCallback(async ({ clinic, owner }) => {
     if (mode === 'demo') {
@@ -1196,7 +1207,7 @@ export function StoreProvider({ children, session }) {
     // sync surface
     online, pending, conflicts, syncState, lastSyncedAt, usingCache,
     flushNow: flush, resolveConflict, dismissConflict,
-    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     refresh, resetDemo, enterDemo: bootDemo,
     // drug directory (schema 14) — searched on the server, always optional
@@ -1210,7 +1221,7 @@ export function StoreProvider({ children, session }) {
     syncCentralNow, probeCentral,
   }), [ready, error, savedAt, mode, needsOnboarding, state, session, online, pending, conflicts,
     syncState, lastSyncedAt, usingCache, flush, resolveConflict, dismissConflict,
-    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     resetDemo, bootDemo, refresh, searchDrugDirectory,
     currentStaff, role, allowedBranchIds, scopedRows, branchScope, branchOptions, switchable,

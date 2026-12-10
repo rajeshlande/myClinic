@@ -114,22 +114,34 @@ test('Settings shows the saved link, not a guessed one', () => {
 
 test('saving the clinic no longer writes a made-up slug into the row', () => {
   const body = code(settings);
-  // `slug: … || 'clinic'` on the update patch is what silently made the field and
-  // the database disagree; live writes remain paused until an atomic claim is verified.
+  // `slug: … || 'clinic'` on the patch is what silently made the field and the database disagree.
   assert.doesNotMatch(body, /slug: clinicState\.slug \|\|/);
-  // Live saves are allowed again — but only down the confirm-first path, never the queue.
+  // 1.56.0: the patch is built in one tested place, and live saves go the server's way —
+  // schema 38's function, never the queue. Demo keeps updateNow, where the hours check lives.
+  const patch = readFileSync(new URL('../src/lib/settings-write.mjs', import.meta.url), 'utf8');
+  assert.match(patch, /section === 'booking'/);
+  assert.match(patch, /slug, booking_enabled: clinic\.booking_enabled !== false/);
+  assert.match(patch, /const slug = clinicSlug\(clinic\.slug \|\| clinic\.name\)/);
+  assert.doesNotMatch(patch, /\|\| 'clinic'/);
+  assert.match(body, /await store\.saveClinicSettings\(\{ section, patch, expectedUpdatedAt/);
   assert.match(body, /await store\.updateNow\('clinic', store\.clinic\.id, patch\)/);
   assert.doesNotMatch(body, /Live clinic settings are temporarily disabled/);
-  assert.match(body, /section === 'booking'/);
-  assert.match(body, /patch = \{ slug, booking_enabled/);
 });
 
-test('booking-link helper is demo-only while live clinic settings are paused', () => {
+test('the booking address is claimed by the same function that saves settings', () => {
   const body = code(store);
   const helper = body.slice(body.indexOf('const saveBookingSlug'), body.indexOf('const createClinic'));
+  // Live it is no longer paused: schema 38 saves the address through save_clinic_settings(), which calls
+  // set_clinic_slug() inside one transaction, so a collision is stepped around and a lost tab cannot claim it.
+  assert.match(helper, /saveClinicSettings\(\{/);
+  assert.match(helper, /section: 'booking'/);
+  assert.match(helper, /expectedUpdatedAt: clinic\.updated_at/);
+  // The demo path keeps its own guard, and neither path queues anything.
   assert.match(helper, /assertFinalWriteAvailable\(mode, 'clinics'\)/);
-  assert.match(helper, /mode !== 'demo'/);
-  assert.doesNotMatch(helper, /supabase\.rpc/);
+  assert.doesNotMatch(helper, /enqueue\(/);
+  // And the database really does hand the address to the proven function.
+  assert.match(schema, /create or replace function public\.save_clinic_settings\(p_request_id uuid, p_settings jsonb\)/);
+  assert.match(schema, /v_slug := public\.set_clinic_slug\(v_clinic, coalesce\(p_settings->>'slug', ''\)\)/);
 });
 
 /* ------------------------------------------------- the public page itself */
