@@ -259,7 +259,7 @@ export default function Settings() {
       roleLabel={ROLE_LABEL[role]}
       roleBlurb={ROLE_BLURB[role]}
       notice={store.mode === 'live' && canEdit
-        ? <div role="status" className="notice warn">Clinic settings, branches and staff records are saved by the server, and only by the clinic owner. Inviting someone by email is the last thing not built — adding the seat works, and it is claimed when they sign in.</div>
+        ? <div role="status" className="notice warn">Clinic settings, branches, staff records and invitations are saved by the server, and only by the clinic owner. An invitation holds a seat while it waits and is claimed by the person it names, once their email address is confirmed.</div>
         : null}
     >
       {panels[activeTab] ?? null}

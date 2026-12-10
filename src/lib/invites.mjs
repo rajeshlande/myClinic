@@ -68,8 +68,9 @@ export function pickSeatColour(staff = []) {
  * hours and fees come from the clinic until the owner sets the person's own —
  * and a front-desk seat needs nothing but a name.
  *
- * This row is used in the demo only. Live invitation acceptance is paused;
- * server-side defaults and authorization have not been verified.
+ * This row is used in the demo only. A live invitation carries no hours or fees:
+ * `invite_staff()` stores the address, the role and the branch, and the roster
+ * supplies everything else once the seat exists.
  */
 export function inviteDefaults({ role = 'frontdesk', email = '', name = '', specialty = '', qualification = '', clinic = {}, staff = [] } = {}) {
   const isDoctor = role !== 'frontdesk';
@@ -95,10 +96,12 @@ export function inviteDefaults({ role = 'frontdesk', email = '', name = '', spec
   };
 }
 
-/** 'pending' until claimed or out of time; the two ends are kept distinct. */
+/** 'pending' until claimed, withdrawn or out of time; the ends are kept distinct. */
 export function inviteState(invite, now = new Date()) {
   if (!invite) return 'missing';
   if (invite.accepted_at) return 'accepted';
+  // A withdrawn invitation is a row with a timestamp, not a hole: the token stops working and the list says so.
+  if (invite.revoked_at) return 'revoked';
   const expires = invite.expires_at ? new Date(invite.expires_at) : null;
   if (expires && !Number.isNaN(expires.getTime()) && expires.getTime() <= now.getTime()) return 'expired';
   return 'pending';

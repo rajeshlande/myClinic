@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.57.0';
-export const SCHEMA_VERSION = 39;
+export const APP_VERSION = '1.58.0';
+export const SCHEMA_VERSION = 40;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,16 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.58.0', date: '2026-12-10', schema: 40,
+    highlights: [
+      'An invitation is sent by the server — the link, the 14-day expiry and the branch all come from the database.',
+      'A pending invitation holds a seat on the plan, so a plan cannot be oversold and discovered at the door.',
+      'Withdrawing marks the invitation instead of deleting it, and the token stops working at once.',
+      'The seat is claimed when the invited person opens the link and signs in with that address — no second clinic.',
+      'The last refusal is gone: every write in the app now goes through a function that authorises and answers.',
+    ],
+  },
   {
     version: '1.57.0', date: '2026-12-10', schema: 39,
     highlights: [

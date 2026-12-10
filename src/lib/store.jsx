@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { supabase, supabaseConfigured } from './supabase.js';
 import { makeDemoWorkspace } from './demo-data.js';
 import { recallInviteToken, rememberInviteError } from './invites.mjs';
+import { claimInvite, describeAcceptError } from './invite-write.mjs';
 import { nextId } from './logic.mjs';
 import { createConfirmedWrites } from './confirmed-writes.mjs';
 import { teamActor, assertDemoTeamOwner, validateStaffTransition } from './team-safety.mjs';
@@ -161,10 +162,23 @@ export function StoreProvider({ children, session }) {
   }, []);
 
   /* ------------------------------------------------------------------ live load */
-  /** Live claims are paused until server-side invitation safety is verified. */
+  /**
+   * Claim the invitation this device remembers, before onboarding is offered (schema 40).
+   *
+   * The token narrows the choice; `accept_invite()` decides. A refusal is remembered and shown, because the
+   * alternative — falling through to "create your clinic" — is how one person ends up owning two clinics.
+   */
   const claimPendingInvite = useCallback(async () => {
-    if (recallInviteToken()) rememberInviteError('Joining an existing clinic is temporarily paused. Contact the clinic owner; do not create a separate clinic to accept this invitation');
-    return null;
+    const token = recallInviteToken();
+    if (!token || !supabase) return null;
+    try {
+      const joined = await claimInvite(supabase, token);
+      if (joined) rememberInviteError('');
+      return joined ?? null;
+    } catch (e) {
+      rememberInviteError(describeAcceptError(e));
+      return null;
+    }
   }, []);
 
   const loadLiveRef = useRef(null);
@@ -186,7 +200,7 @@ export function StoreProvider({ children, session }) {
 
       let mine = memberships?.[0];
       if (!mine && attempt === 0) {
-        // Live invitation claims are paused. A remembered link receives an explicit warning.
+        // No seat yet: the invitation this device remembers is claimed before onboarding is offered (schema 40).
         const claimed = await claimPendingInvite();
         if (claimed) {
           loadLiveRef.current?.({ quiet: true, attempt: 1 });
@@ -598,7 +612,7 @@ export function StoreProvider({ children, session }) {
    */
   const serverCanWriteRef = useRef(serverCanWrite);
   serverCanWriteRef.current = serverCanWrite;
-  const { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff } = useMemo(() => createConfirmedWrites({
+  const { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, inviteStaff, revokeInvite } = useMemo(() => createConfirmedWrites({
     mode,
     supabase,
     getState: () => stateRef.current,
@@ -704,13 +718,6 @@ export function StoreProvider({ children, session }) {
     return data;
   }, [mode, persistLocal, loadLive]);
 
-  // These operations remain unavailable until the live server implementation is verified.
-  const inviteStaff = useCallback(async () => {
-    throw new Error('Live invitations are temporarily disabled pending server-side safeguards.');
-  }, []);
-  const revokeInvite = useCallback(async () => {
-    throw new Error('Live invitation changes are temporarily disabled pending server-side safeguards.');
-  }, []);
 
   /* ------------------------------------------------------------- branches */
   /** Create a child branch. The database enforces the plan cap; demo mode does

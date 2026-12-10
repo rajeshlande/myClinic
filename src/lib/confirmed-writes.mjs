@@ -1,7 +1,7 @@
 /**
- * The ten writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
+ * The eleven writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
  * payments (33), the day close (34), the void (35), the bill written by hand (36), the correction (37),
- * clinic settings (38), and the roster (39).
+ * clinic settings (38), the roster (39), and the invitation (40).
  *
  * These lived in the provider until 1.49.0, and the line-budget ratchet in the test suite stopped it:
  * `store.jsx` must stay under 1300 lines, because a provider that absorbs every feature is how a
@@ -32,6 +32,9 @@ import {
 } from './invoice-write.mjs';
 import { clinicSettingsPayload, describeSettingsWriteError, readSettingsResponse } from './settings-write.mjs';
 import { describeStaffWriteError, readStaffResponse, staffPayload } from './staff-write.mjs';
+import {
+  describeInviteWriteError, describeWithdrawError, invitePayload, readInviteResponse, readWithdrawResponse,
+} from './invite-write.mjs';
 import { today } from './logic.mjs';
 
 /**
@@ -616,9 +619,73 @@ export function createConfirmedWrites({
     return { staff, branchIds };
   }
 
+  /**
+   * Send an invitation (schema 40) — the last refusal of the rollout.
+   *
+   * A pending invitation holds a plan seat, so the seat limit is decided here rather than at the door. The
+   * token and the expiry come back from the database; the screen only ever copies what it was given, which is
+   * why an invitation link cannot be invented by a build.
+   */
+  async function inviteStaff(fields = {}) {
+    if (mode !== 'live') {
+      throw new Error('An invitation is sent by the server; the demo workspace adds a local seat instead.');
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so no invitation can be sent.');
+    if (!clinicId()) throw new Error('Open a clinic before inviting staff.');
+    if (!isOnline()) {
+      throw new Error('Invitations are sent by the server, so nothing was sent while you are offline. Nothing was queued.');
+    }
+    if (readOnly()) {
+      throw new Error('No invitation was sent: this clinic’s licence is read-only. Renew the subscription first.');
+    }
+
+    const { data, error } = await supabase.rpc('invite_staff', {
+      p_request_id: newClientId(),
+      p_invite: invitePayload({ clinicId: clinicId(), fields }),
+    });
+    if (error) throw new Error(describeInviteWriteError(error));
+
+    const { invite, branchId } = readInviteResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      invites: [invite, ...(prev.invites ?? []).filter((row) => row.id !== invite.id)],
+    }));
+    return { invite, branchId };
+  }
+
+  /**
+   * Withdraw an invitation (schema 40). The row is marked, not deleted — the token stops working and the
+   * fact that it was sent stays where an audit can see it.
+   */
+  async function revokeInvite(inviteId) {
+    if (mode !== 'live') {
+      throw new Error('An invitation is withdrawn by the server; the demo workspace has no invitation to withdraw.');
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so no invitation can be withdrawn.');
+    if (!inviteId) throw new Error('Choose the invitation to withdraw.');
+    if (!clinicId()) throw new Error('Open a clinic before withdrawing an invitation.');
+    if (!isOnline()) {
+      throw new Error('Invitations are withdrawn by the server, so nothing changed while you are offline. Nothing was queued.');
+    }
+
+    const { data, error } = await supabase.rpc('revoke_invite', {
+      p_request_id: newClientId(),
+      p_clinic: clinicId(),
+      p_invite: inviteId,
+    });
+    if (error) throw new Error(describeWithdrawError(error));
+
+    const invite = readWithdrawResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      invites: (prev.invites ?? []).map((row) => (row.id === invite.id ? { ...row, ...invite } : row)),
+    }));
+    return invite;
+  }
+
   return {
     savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone,
     recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice,
-    saveClinicSettings, saveStaff,
+    saveClinicSettings, saveStaff, inviteStaff, revokeInvite,
   };
 }

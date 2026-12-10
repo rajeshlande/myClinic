@@ -31,13 +31,14 @@ test('the update check is pointed at the current version', () => {
 test('the safety strip retired with the last refusal it named, and the locks did not', () => {
   const layout = read('src/components/AppLayout.jsx');
   // One strip, one owner, and it is gone: every billing and clinical write is server-confirmed as of
-  // schema 37, so there is no clause left for it to name. The refusal that remains is staff/branches,
-  // and it says so on the screen where a person hits it.
+  // schema 37, staff and branches as of 39, and invitations as of 40 — so there is no clause left for it to
+  // name, and the Settings notice says what saves rather than what does not.
   assert.doesNotMatch(layout, /A bill written by hand/);
   assert.doesNotMatch(layout, /Changing a bill is the owner's act/);
   assert.doesNotMatch(layout, /Do not use this build for patient care or billing/);
   const settings = read('src/pages/Settings.jsx');
-  assert.match(settings, /Inviting someone by email is the last thing not built/);
+  assert.match(settings, /staff records and invitations are saved by the server/);
+  assert.doesNotMatch(settings, /is the last thing not built/);
   // What the strip used to promise is held by code, which is where it always really lived.
   const offline = read('src/lib/offline.js');
   assert.match(offline, /GUARDED_FINAL_TABLES = Object\.freeze\(\[[^\]]*'invoices'/);

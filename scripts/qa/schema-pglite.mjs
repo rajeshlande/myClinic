@@ -362,8 +362,11 @@ const unconfirmed = '66666666-6666-4666-8666-666666666666';
 await operatorRows('insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())', [invitee, 'invitee@qa.local']);
 await operatorRows('insert into auth.users (id, email, email_confirmed_at) values ($1, $2, null)', [unconfirmed, 'unconfirmed@qa.local']);
 await signIn(seat.ownerA);
-await rows(`select public.invite_staff($1, 'invitee@qa.local', 'doctor', 'Invited Doc', null)`, [clinicA]);
-await rows(`select public.invite_staff($1, 'unconfirmed@qa.local', 'frontdesk', 'Unconfirmed', null)`, [clinicA]);
+// Schema 40 replaced the legacy signatures with one replay-safe function, so the fixture goes through it.
+const legacyInvite = (email, role, name) => rows('select public.invite_staff($1, $2::jsonb)',
+  [newRequest(), JSON.stringify({ clinic_id: clinicA, email, role, full_name: name })]);
+await legacyInvite('invitee@qa.local', 'doctor', 'Invited Doc');
+await legacyInvite('unconfirmed@qa.local', 'frontdesk', 'Unconfirmed');
 
 await signIn(unconfirmed, 'unconfirmed@qa.local');
 const refuseUnconfirmed = await refuse('select public.accept_invite()');
@@ -1094,12 +1097,12 @@ check('assigning one branch lands, and the previous assignment is retired', assi
 
 // The seat limit, on a clinic that is on the smallest plan.
 await operatorRows(`insert into auth.users (id, email) values ($1, 'ownerC@qa.local') on conflict do nothing`,
-  ['55555555-5555-4555-8555-555555555555']);
+  ['5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a']);
 const clinicC = (await operatorRows(`insert into public.clinics (name, slug, phone, address) values ('QA C', 'qa-c', '3', 'z') returning id`))[0].id;
 await operatorRows(`insert into public.staff (clinic_id, user_id, full_name, role) values ($1, $2, 'Owner C', 'owner')`,
-  [clinicC, '55555555-5555-4555-8555-555555555555']);
+  [clinicC, '5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a']);
 await operatorRows(`insert into public.clinic_subscriptions (clinic_id, plan, status) values ($1, 'solo', 'active')`, [clinicC]);
-await signIn('55555555-5555-4555-8555-555555555555');
+await signIn('5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a');
 const soloDesk = await saveStaff(clinicC, { full_name: 'Desk C', role: 'frontdesk' });
 check('a solo plan takes one front-desk seat', soloDesk?.staff?.role === 'frontdesk', String(soloDesk?.staff?.role));
 const soloDeskTwo = await refuse(staffSql, [newRequest(), staffPayload(clinicC, { full_name: 'Desk C2', role: 'frontdesk' })]);
@@ -1126,6 +1129,130 @@ const staffLog = (await logRows()).filter((r) => r.table_name === 'staff');
 check('the roster change is in the audit trail', staffLog.length > 0, `${staffLog.length} entries`);
 
 await signIn(seat.ownerA);
+// ---- schema 40 · an invitation, sent by the owner
+const inviteSql = 'select public.invite_staff($1, $2::jsonb) as r';
+const revokeInviteSql = 'select public.revoke_invite($1, $2, $3) as r';
+const invitePayload = (clinic, fields) => JSON.stringify({ clinic_id: clinic, ...fields });
+const invite = async (clinic, fields) => (await rows(inviteSql, [newRequest(), invitePayload(clinic, fields)]))[0].r;
+
+await signIn(seat.ownerA);
+const inviteBranch = (await operatorRows('select id from public.branches where clinic_id = $1 and active order by created_at limit 1', [clinicA]))[0].id;
+const sentInvite = await invite(clinicA, {
+  email: 'New.Doc@Example.test', role: 'doctor', full_name: 'Dr New', specialty: 'ENT',
+  branch_id: inviteBranch,
+});
+check('the owner invites a doctor, and the address is stored in one shape',
+  sentInvite?.invite?.email === 'new.doc@example.test' && sentInvite.invite.role === 'doctor',
+  `${sentInvite?.invite?.email} ${sentInvite?.invite?.role}`);
+check('the token and the two-week expiry are the database’s, not the screen’s',
+  !!sentInvite?.invite?.token && new Date(sentInvite.invite.expires_at).getTime() > Date.now() + 12 * 86400000,
+  String(sentInvite?.invite?.expires_at));
+check('the invitation carries the branch it offered', sentInvite?.branch_id === inviteBranch, String(sentInvite?.branch_id));
+
+const ownerRoleRefusal = await refuse(inviteSql, [newRequest(), invitePayload(clinicA, { email: 'boss@example.test', role: 'owner' })]);
+check('an invitation cannot offer ownership', /a clinic has one owner/.test(ownerRoleRefusal), ownerRoleRefusal || 'ALLOWED');
+const malformedAddress = await refuse(inviteSql, [newRequest(), invitePayload(clinicA, { email: 'not-an-address', role: 'doctor' })]);
+check('an invitation is addressed, so a malformed address is refused', /that email address is not one/.test(malformedAddress), malformedAddress || 'ALLOWED');
+const secondInvite = await refuse(inviteSql, [newRequest(), invitePayload(clinicA, { email: 'new.doc@example.test', role: 'doctor' })]);
+check('a second invitation to the same address is refused, and says what to do',
+  /already waiting - withdraw it first/.test(secondInvite), secondInvite || 'ALLOWED');
+const seatedDoctor = (await operatorRows("select id from public.staff where clinic_id = $1 and role = 'doctor' limit 1", [clinicA]))[0].id;
+await operatorRows("update public.staff set email = 'holds.a.seat@qa.local' where id = $1", [seatedDoctor]);
+const alreadySeated = await refuse(inviteSql, [newRequest(), invitePayload(clinicA, {
+  email: 'Holds.A.Seat@qa.local', role: 'doctor',
+})]);
+check('somebody who already holds a seat is not invited to hold another',
+  /already holds a seat/.test(alreadySeated), alreadySeated || 'ALLOWED');
+const forgedTokenRefusal = await refuse(inviteSql, [newRequest(), invitePayload(clinicA, { email: 'x@example.test', role: 'doctor', token: 'forged' })]);
+check('the token is not a field a screen may send', /unknown invitation field\(s\): token/.test(forgedTokenRefusal), forgedTokenRefusal || 'ALLOWED');
+
+await signIn(seat.deskA);
+const deskInviteRefusal = await refuse(inviteSql, [newRequest(), invitePayload(clinicA, { email: 'desk@example.test', role: 'frontdesk' })]);
+check('the front desk cannot invite', /only the clinic owner can invite staff/.test(deskInviteRefusal), deskInviteRefusal || 'ALLOWED');
+
+// A pending invitation holds a seat: clinic C is on the smallest plan and its one front-desk seat is taken.
+await signIn('5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a');
+const heldSeatRefusal = await refuse(inviteSql, [newRequest(), invitePayload(clinicC, { email: 'front2@example.test', role: 'frontdesk' })]);
+check('a pending invitation counts against the plan, not only the people who arrived',
+  /taken by staff or invitations/.test(heldSeatRefusal), heldSeatRefusal || 'ALLOWED');
+
+// Withdrawing marks the invitation; the row stays and the token stops working.
+await signIn(seat.ownerA);
+const withdrawnInvite = (await rows(revokeInviteSql, [newRequest(), clinicA, sentInvite.invite.id]))[0].r;
+check('withdrawing marks the invitation instead of deleting it',
+  !!withdrawnInvite?.invite?.revoked_at && withdrawnInvite.invite.id === sentInvite.invite.id, String(withdrawnInvite?.invite?.revoked_at));
+const inviteRowStillThere = (await operatorRows('select count(*)::int as n from public.invites where id = $1', [sentInvite.invite.id]))[0].n;
+check('and the row is still there to be read', inviteRowStillThere === 1, `${inviteRowStillThere} rows`);
+
+// The inviteeId: a confirmed account, the address matched, the token accepted.
+const inviteeId = '6a6a6a6a-6a6a-4a6a-8a6a-6a6a6a6a6a6a';
+await operatorRows(`insert into auth.users (id, email, email_confirmed_at) values ($1, 'joined@qa.local', now())
+  on conflict (id) do update set email = 'joined@qa.local', email_confirmed_at = now()`, [inviteeId]);
+await signIn(seat.ownerA);
+const liveInvite = await invite(clinicA, { email: 'joined@qa.local', role: 'frontdesk', full_name: 'Front Joined', branch_id: inviteBranch });
+
+await signIn(inviteeId, 'joined@qa.local');
+const revokedClaim = await refuse('select public.accept_invite($1)', [withdrawnInvite.invite.token]);
+check('a withdrawnInvite token cannot be joinedClinic', /no pending invitation/.test(revokedClaim), revokedClaim || 'ALLOWED');
+
+const joinedClinic = (await rows('select public.accept_invite($1) as clinic', [liveInvite.invite.token]))[0].clinic;
+check('the inviteeId claims the seat with the token', joinedClinic === clinicA, String(joinedClinic));
+const joinedStaffRow = (await operatorRows(
+  "select role, user_id, full_name from public.staff where clinic_id = $1 and user_id = $2", [clinicA, inviteeId]))[0];
+check('claiming creates the seat with the role the owner offered',
+  joinedStaffRow?.role === 'frontdesk' && joinedStaffRow?.full_name === 'Front Joined', `${joinedStaffRow?.role} ${joinedStaffRow?.full_name}`);
+const joinedBranchIds = (await operatorRows(`select sb.branch_id from public.staff_branches sb
+  join public.staff s on s.id = sb.staff_id where s.user_id = $1 and sb.active`, [inviteeId])).map((r) => r.branch_id);
+check('and puts them in the branch the invitation named', joinedBranchIds.length === 1 && joinedBranchIds[0] === inviteBranch, joinedBranchIds.join(','));
+const joinedProfile = (await operatorRows('select default_clinic_id from public.profiles where id = $1', [inviteeId]))[0];
+check('their profile now points at the clinic, so signing in lands there', joinedProfile?.default_clinic_id === clinicA, String(joinedProfile?.default_clinic_id));
+
+const secondClaim = await refuse('select public.accept_invite($1)', [liveInvite.invite.token]);
+check('a token cannot be joinedClinic secondInvite', /no pending invitation/.test(secondClaim), secondClaim || 'ALLOWED');
+
+await signIn(seat.ownerA);
+const withdrawAcceptedRefusal = await refuse(revokeInviteSql, [newRequest(), clinicA, liveInvite.invite.id]);
+check('an accepted invitation is withdrawnInvite by deactivating the seat, not by revoking the invitation',
+  /already been accepted - deactivate the seat/.test(withdrawAcceptedRefusal), withdrawAcceptedRefusal || 'ALLOWED');
+
+// Expiry is the database's clock, not the screen's. The clinic moves to the unlimited plan first: the checks
+// above filled its front-desk seats, and asking for room is the honest way to get it.
+await operatorRows(`insert into public.clinic_subscriptions (clinic_id, plan) values ($1, 'chain')
+  on conflict (clinic_id) do update set plan = 'chain'`, [clinicA]);
+const expiringInvite = await invite(clinicA, { email: 'late@qa.local', role: 'frontdesk' });
+await operatorRows("update public.invites set expires_at = now() - interval '1 day' where id = $1", [expiringInvite.invite.id]);
+await operatorRows(`insert into auth.users (id, email, email_confirmed_at) values ($1, 'late@qa.local', now())
+  on conflict (id) do update set email = 'late@qa.local', email_confirmed_at = now()`,
+  ['77777777-7777-4777-8777-777777777777']);
+await signIn('77777777-7777-4777-8777-777777777777', 'late@qa.local');
+const expiredClaimRefusal = await refuse('select public.accept_invite($1)', [expiringInvite.invite.token]);
+check('an expired invitation cannot be joinedClinic', /no pending invitation/.test(expiredClaimRefusal), expiredClaimRefusal || 'ALLOWED');
+
+// An unconfirmed address is refused before anything is written.
+await operatorRows(`insert into auth.users (id, email, email_confirmed_at) values ($1, 'awaiting.address@qa.local', null)
+  on conflict (id) do update set email = 'awaiting.address@qa.local', email_confirmed_at = null`,
+  ['88888888-8888-4888-8888-888888888888']);
+await signIn(seat.ownerA);
+await invite(clinicA, { email: 'awaiting.address@qa.local', role: 'frontdesk' });
+await signIn('88888888-8888-4888-8888-888888888888', 'awaiting.address@qa.local');
+const unconfirmedRefusal = await refuse('select public.accept_invite()');
+check('an unconfirmed address is told to confirm before joining',
+  /confirm your email address before joining a clinic/.test(unconfirmedRefusal), unconfirmedRefusal || 'ALLOWED');
+
+// Replay, and the direct write that is gone.
+await signIn(seat.ownerA);
+const inviteRequestId = newRequest();
+const firstSentInvite = (await rows(inviteSql, [inviteRequestId, invitePayload(clinicA, { email: 'replay@qa.local', role: 'frontdesk' })]))[0].r;
+const replayedInvite = (await rows(inviteSql, [inviteRequestId, invitePayload(clinicA, { email: 'other@qa.local', role: 'frontdesk' })]))[0].r;
+check('replaying one request id returns the invitation it wrote, and writes nothing new',
+  replayedInvite?.invite?.id === firstSentInvite?.invite?.id && replayedInvite.invite.email === firstSentInvite.invite.email,
+  String(replayedInvite?.invite?.email));
+
+const directInviteInsert = await refuse(`insert into public.invites (clinic_id, email, role) values ($1, 'ghost@qa.local', 'doctor')`, [clinicA]);
+const directInviteRevoke = await refuse("update public.invites set revoked_at = now() where clinic_id = $1", [clinicA]);
+check('no seat can insert an invitation directly', /permission denied/.test(directInviteInsert), directInviteInsert || 'ALLOWED');
+check('nor mark one withdrawnInvite directly', /permission denied/.test(directInviteRevoke), directInviteRevoke || 'ALLOWED');
+
 // Clinical notes are the doctor's: the front desk cannot write them.
 await signIn(seat.deskA);
 const deskVisit = await refuse(saveVisitSql, [newRequest(), visitPayload({ patient_id: bookPatient2.id, appointment_id: null })]);

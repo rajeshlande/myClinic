@@ -190,7 +190,7 @@ export default function Onboarding() {
         </div>
 
         <div style={{ padding: 22 }} className="stack">
-          <div className="small" role="status">Joining an existing clinic by invitation is temporarily paused. If you were invited, contact the clinic owner instead of creating a new clinic.</div>
+          <div className="small" role="status">This screen is for starting a clinic of your own. If you were invited to an existing clinic, open the invitation link and sign in with the address it was sent to — do not create a clinic here.</div>
           {inviteError ? (
             <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5, alignItems: 'flex-start' }}>
               <TriangleAlert size={15} style={{ flex: 'none', marginTop: 2 }} />

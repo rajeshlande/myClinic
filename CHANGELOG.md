@@ -3,6 +3,45 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.58.0] — 2026-12-10 · schema 40
+
+**The last refusal is gone: an invitation is sent by the server.** Row 7 of the rollout finished the roster and
+branches; what stayed refused was the invitation — and two screens said a seat added with an email "is claimed
+when they sign in". That was not true. `accept_invite()` needs a row in `public.invites`, nothing in the app
+wrote one, and a doctor added that way signed in to an empty workspace and was quietly offered a clinic of
+their own: two clinics, one of them empty. `invite_staff()` answers instead:
+
+- **the owner invites**, with a role — `doctor` or `frontdesk`. `owner` is refused: a clinic has one, and
+  `create_clinic()` built it;
+- **a pending invitation holds a seat.** The plan's limit counts the people who are coming as well as the people
+  who have arrived, so an owner cannot invite three doctors onto a plan that includes one and find out at the
+  door, with the person standing in it: *"the solo plan includes 1 frontdesk seat(s), and 1 are already taken by
+  staff or invitations - withdraw an invitation, or move to a bigger plan"*;
+- **one pending invitation per address**, and an address that already holds a seat is refused — that person is
+  edited on the roster, not invited twice;
+- **the token, the 14-day expiry and the invited-by are the database's.** A payload that names them is refused,
+  not quietly stripped, so no build can invent a link;
+- **the branch is chosen or defaulted** by `ensure_default_branch()`, and a branch that is not an active one of
+  this clinic is refused;
+- **withdrawing marks the invitation** (`revoked_at`) instead of deleting the row: the token stops working and
+  the fact that it was sent and withdrawn stays. An accepted invitation cannot be withdrawn — *"deactivate the
+  seat instead"*;
+- **`accept_invite()` ignores a withdrawn invitation** and keeps every rule it had: a confirmed address, the seat
+  limit under it (`seat_guard`), the branch assignment, `default_clinic_id`;
+- **`insert/update/delete` on `public.invites` is revoked** from every seat, and the legacy
+  `invite_staff(uuid,text,text,text)` and `invite_staff(uuid,text,text,text,uuid)` overloads are **dropped** —
+  an overload that skips the seat limit is a door, and PostgREST would still have offered it.
+
+**The screens now say what is true.** Settings and Team described the invitation as unfinished and claimed the
+seat would be picked up at sign-in; both now describe what actually happens — the invitation holds a seat, can be
+withdrawn until it is accepted, and is claimed when the person opens the link and signs in. Signup no longer
+turns away an invitation link, and Onboarding's invitation warning now says what to do rather than that joining
+is paused.
+
+**One freeze found and lifted.** The Team screen only showed its add/edit controls in the demo workspace — a
+leftover from when live writes were paused — so a live clinic could read its roster and change nothing, under a
+banner promising that the server saved it. The buttons are back; `save_staff()` was always the authority.
+
 ## [1.57.0] — 2026-12-10 · schema 39
 
 **The roster is saved by the server.** Row 7 of the rollout, staff half — and with it, branches. The seat rules

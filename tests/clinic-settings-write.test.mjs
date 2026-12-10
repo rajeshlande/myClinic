@@ -157,10 +157,11 @@ test('the screen saves settings through the server, not through the table', () =
 });
 
 test('what is still refused is still stated where it is hit', () => {
-  // Schema 38 did settings; 39 does the roster and branches. Invitations are the last refusal, and the
-  // Settings screen names exactly that — not a pause over work that now saves.
+  // Schema 38 did settings, 39 the roster and branches, 40 the invitation. Nothing is left refused, so the
+  // Settings screen names what saves instead of what does not — and stops calling the invitation unfinished.
   const settings = source('src/pages/Settings.jsx');
-  assert.match(settings, /Inviting someone by email is the last thing not built/);
+  assert.match(settings, /An invitation holds a seat while it waits and is claimed by the person it names/);
+  assert.doesNotMatch(settings, /is the last thing not built/);
   assert.doesNotMatch(settings, /Creating branches and changing staff are still paused/);
   assert.doesNotMatch(settings, /Clinic profile, fees, hours, branding, booking link and tax settings save only with an online/);
 });

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { doctorFees, staffSeatCheck, validateStaffTransition, teamActor, assertDemoTeamOwner, validatedClinicSessions } from '../src/lib/team-safety.mjs';
-import { inviteDefaults, inviteState } from '../src/lib/invites.mjs';
+import { inviteDefaults, inviteState, pendingInvites } from '../src/lib/invites.mjs';
 import { availableSlots } from '../src/lib/schedule.mjs';
 
 const license = { status: 'active', plan: 'growth' };
@@ -46,15 +46,24 @@ test('demo doctor inherits split clinic hours and supplied details; no break slo
   assert.ok(!slots.some(s => s.time === '14:00'));
   assert.ok(slots.some(s => s.time === '16:00'));
 });
-test('expired invitations are not pending, and invitations are the last thing still refused', () => {
+test('expired and withdrawn invitations are not pending, and the claim goes through the function', () => {
   assert.equal(inviteState({expires_at:'2020-01-01T00:00:00Z'},new Date(2026, 0, 1)),'expired');
+  // 1.58.0: a withdrawn invitation is marked, not deleted, and it is not pending any more.
+  assert.equal(inviteState({revoked_at:'2026-01-01T00:00:00Z',expires_at:'2027-01-01T00:00:00Z'},new Date(2026, 0, 2)),'revoked');
+  assert.equal(pendingInvites([{revoked_at:'2026-01-01T00:00:00Z',expires_at:'2027-01-01T00:00:00Z'}],new Date(2026, 0, 2)).length,0);
   const store = readFileSync(new URL('../src/lib/store.jsx',import.meta.url),'utf8');
-  assert.match(store,/const inviteStaff[\s\S]*?throw new Error\('Live invitations are temporarily disabled/);
-  assert.match(store,/const claimPendingInvite[\s\S]*?temporarily paused/);
-  // 1.57.0 moved branch assignment onto set_staff_branches(); the roster saves. Invitations remain the one
-  // route still refused, and the invite claim is still not something a browser can call directly.
+  const write = readFileSync(new URL('../src/lib/invite-write.mjs',import.meta.url),'utf8');
+  const writes = readFileSync(new URL('../src/lib/confirmed-writes.mjs',import.meta.url),'utf8');
+  // 1.57.0 moved branch assignment onto set_staff_branches(); 1.58.0 moved the invitation onto invite_staff() and
+  // the claim onto accept_invite() — both called from the one module that shapes their payloads, never from a
+  // screen, and never by writing public.invites directly.
   assert.match(store,/supabase\.rpc\('set_staff_branches'/);
+  assert.match(writes,/supabase\.rpc\('invite_staff', \{/);
+  assert.match(writes,/supabase\.rpc\('revoke_invite', \{/);
+  assert.match(write,/supabase\.rpc\('accept_invite', \{ p_token: token \|\| null \}/);
   assert.doesNotMatch(store,/supabase\.rpc\('accept_invite'/);
+  assert.doesNotMatch(store,/\.from\('invites'\)\.insert/);
+  assert.doesNotMatch(store,/temporarily paused/);
 });
 
 test('invalid configured split sessions cannot silently become a continuous work day', () => {

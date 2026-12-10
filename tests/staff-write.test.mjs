@@ -151,8 +151,9 @@ test('the roster screen saves through the server, and the demo keeps its own pat
   // The builder is shared, so the demo and the live path cannot disagree about fees or hours.
   assert.match(team, /fields = buildStaffPayload\(\{ draft, editing, clinic: store\.clinic \}\)/);
   assert.match(team, /await store\.update\('staff', editing\.id, fields\)/);
-  // Invitations are the one route still refused, and it says so rather than failing later.
-  assert.match(team, /Invitations are not built yet/);
+  // 1.58.0 sent the invitation through the server too, so the screen calls the function instead of refusing.
+  assert.match(team, /await store\.inviteStaff\(\{/);
+  assert.doesNotMatch(team, /Invitations are not built yet/);
   assert.doesNotMatch(team, /Live staff and invitation changes are temporarily disabled/);
 
   const writes = source('src/lib/confirmed-writes.mjs');

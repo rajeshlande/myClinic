@@ -98,7 +98,10 @@ test('lists, reports, day close, invitations and seat meters answer the same sco
   assert.match(reports, /store\.branchScopeLabel/);
   assert.match(team, /activeBranchRows\.some\(\(b\) => b\.id === invite\.branchId\)/);
   assert.match(team, /store\.assignStaffBranches\(seatRow\.id, \[invite\.branchId\]\)/);
-  assert.match(store, /Live invitations are temporarily disabled/);
+  // 1.58.0: the invitation's branch is chosen on the screen and decided by `invite_staff()`, which refuses a
+  // branch that is not an active one of this clinic.
+  assert.match(read('../src/lib/confirmed-writes.mjs'), /supabase\.rpc\('invite_staff', \{/);
+  assert.doesNotMatch(store, /Live invitations are temporarily disabled/);
   assert.match(store, /set_staff_branches/);
   assert.match(store, /seatUsageCounts\(state\.staff, state\.branches\)/);
   assert.match(adapter, /branches: Math\.max\(1, activeBranches\)/);

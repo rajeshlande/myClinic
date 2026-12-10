@@ -90,6 +90,7 @@
 --    37  server-confirmed bill edit     v1.55.0
 --    38  server-confirmed settings     v1.56.0
 --    39  server-confirmed roster      v1.57.0
+--    40  server-confirmed invitations v1.58.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -10644,6 +10645,319 @@ create or replace function public.save_staff(p_request_id uuid, p_staff jsonb)
     notes = 'server-confirmed writes (7/7 rows, roster half) - the owner adds, edits and deactivates staff through save_staff(): ownership is not a dropdown, a doctor hours must sit inside the clinic hours, the plan seat limit is refused in words, and branches come from set_staff_branches() in the same transaction. Invitations are the last refusal'
    where schema_version < 39;
 end $migration39$;
+
+
+-- §40 · AN INVITATION, SENT BY THE OWNER (schema 40)
+--
+-- The last refusal. Row 7 of the rollout finished the roster and branches; what stayed refused was the
+-- invitation — and the sentence on two screens claimed a seat added with an email "is claimed when they sign
+-- in". It was not true: `accept_invite()` needs a row in `public.invites`, and nothing was writing one. A
+-- doctor added that way signed in to an empty workspace and was quietly offered a clinic of their own, which
+-- is the worst possible outcome for a single-tenant app: two clinics, one of them empty.
+--
+-- So the invitation becomes a real, server-confirmed act:
+--
+--   * the owner invites, with a role, an optional branch and the person's details
+--   * a pending invitation **holds a seat**: the plan's limit counts invitations as well as active staff, so
+--     an owner cannot invite three doctors onto a plan that includes one and discover it at the door
+--   * one pending invitation per address per clinic — the unique index was already there, and now the
+--     refusal says what to do about it
+--   * withdrawing **marks** the invitation (`revoked_at`), it does not delete the row: an invitation that was
+--     sent and withdrawn is a fact worth keeping, and the token must stop working
+--   * `accept_invite()` ignores a revoked invitation, and keeps every rule it had — a confirmed address, the
+--     seat limit under it, the branch assignment, the default clinic
+--   * insert/update/delete on `public.invites` is revoked from `authenticated`; the owner reads the list, the
+--     invitee reads their own row, and only these functions write
+do $migration40$
+begin
+  if public.app_schema_version() >= 40 then
+    return;
+  end if;
+
+  execute $sql40a$
+-- Additive: a withdrawn invitation is a row with a timestamp, not a hole in the audit.
+alter table public.invites add column if not exists revoked_at timestamptz;
+
+-- Both legacy signatures — the original four-argument one and the branch-aware five-argument one — had no seat
+-- limit and no replay. Dropped, not left beside the new one: an overload that skips the plan's limit is a door,
+-- and PostgREST would let an old build call it.
+drop function if exists public.invite_staff(uuid, text, text, text);
+drop function if exists public.invite_staff(uuid, text, text, text, uuid);
+
+create or replace function public.invite_staff(p_request_id uuid, p_invite jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_email text;
+    v_role text;
+    v_branch uuid;
+    v_branch_row public.branches;
+    v_row public.invites;
+    v_prior jsonb;
+    v_unknown text;
+    v_plan text;
+    v_kind text;
+    v_limit integer;
+    v_used integer;
+    v_keys text[] := array['clinic_id', 'email', 'role', 'full_name', 'specialty', 'qualification',
+                           'phone', 'branch_id'];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_invite is null or jsonb_typeof(p_invite) <> 'object' then
+      raise exception 'an invitation payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_invite->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+
+    if not public.has_role(v_clinic, array['owner']) then
+      raise exception 'only the clinic owner can invite staff' using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    select string_agg(k, ', ' order by k) into v_unknown
+      from jsonb_object_keys(p_invite) k
+     where not (k = any (v_keys));
+    if v_unknown is not null then
+      raise exception 'unknown invitation field(s): % - the token, the dates and the ids are the database''s',
+        v_unknown using errcode = '22023';
+    end if;
+
+    v_email := lower(btrim(coalesce(p_invite->>'email', '')));
+    if v_email = '' then
+      raise exception 'an invitation needs an email address' using errcode = '22023';
+    end if;
+    if char_length(v_email) > 120 or v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
+      raise exception 'that email address is not one - invitations are addressed, not shared' using errcode = '22023';
+    end if;
+
+    v_role := btrim(coalesce(p_invite->>'role', 'frontdesk'));
+    if v_role = 'owner' then
+      raise exception 'a clinic has one owner - an invitation can offer a doctor or a front-desk seat'
+        using errcode = '42501';
+    end if;
+    if v_role not in ('doctor', 'frontdesk') then
+      raise exception 'an invited role is doctor or front desk' using errcode = '22023';
+    end if;
+
+    -- Somebody who already holds a seat does not need a second one; the roster is where they are changed.
+    if exists (select 1 from public.staff s
+                where s.clinic_id = v_clinic and lower(s.email) = v_email) then
+      raise exception 'that email already holds a seat in this clinic - change the seat instead of inviting it'
+        using errcode = '22023';
+    end if;
+
+    if exists (select 1 from public.invites i
+                where i.clinic_id = v_clinic and lower(i.email) = v_email
+                  and i.accepted_at is null and i.revoked_at is null and i.expires_at > now()) then
+      raise exception 'an invitation to % is already waiting - withdraw it first, or send them the one you have',
+        v_email using errcode = '22023';
+    end if;
+
+    -- A pending invitation holds a seat: the plan's limit counts the people who are coming, not only those
+    -- who have arrived. Otherwise the clinic learns at the door, with the person standing in it.
+    v_plan := coalesce((select s.plan from public.clinic_subscriptions s where s.clinic_id = v_clinic), 'growth');
+    v_kind := case when v_role = 'frontdesk' then 'frontdesk' else 'doctors' end;
+    v_limit := public.plan_seat_limit(v_plan, v_kind);
+    if v_limit is not null then
+      select count(*) into v_used from public.staff st
+       where st.clinic_id = v_clinic and st.active
+         and (case when v_kind = 'frontdesk' then st.role = 'frontdesk' else st.role in ('owner', 'doctor') end);
+      select v_used + count(*)::int into v_used from public.invites i
+       where i.clinic_id = v_clinic and i.accepted_at is null and i.revoked_at is null
+         and i.expires_at > now() and i.role = v_role;
+      if v_used + 1 > v_limit then
+        raise exception 'the % plan includes % % seat(s), and % are already taken by staff or invitations - withdraw an invitation, or move to a bigger plan',
+          v_plan, v_limit, v_kind, v_used using errcode = '53400';
+      end if;
+    end if;
+
+    -- Somewhere to work: the branch they were offered, or the clinic's first active one.
+    v_branch := nullif(btrim(coalesce(p_invite->>'branch_id', '')), '')::uuid;
+    if v_branch is not null then
+      select * into v_branch_row from public.branches b
+       where b.id = v_branch and b.clinic_id = v_clinic and b.active;
+      if not found then
+        raise exception 'that branch is not an active branch of this clinic - reload the branch list'
+          using errcode = '22023';
+      end if;
+    else
+      v_branch := public.ensure_default_branch(v_clinic);
+    end if;
+
+    insert into public.invites
+      (clinic_id, email, role, full_name, specialty, qualification, phone, invited_by, token,
+       expires_at, revoked_at, accepted_at)
+    values (v_clinic, v_email, v_role, btrim(coalesce(p_invite->>'full_name', '')),
+            btrim(coalesce(p_invite->>'specialty', '')), btrim(coalesce(p_invite->>'qualification', '')),
+            btrim(coalesce(p_invite->>'phone', '')), auth.uid(), gen_random_uuid(),
+            now() + interval '14 days', null, null)
+    on conflict do nothing
+    returning * into v_row;
+
+    if v_row.id is null then
+      -- The unique pending-per-address index fired between the check and the insert, or three pastes raced.
+      select * into v_row from public.invites i
+       where i.clinic_id = v_clinic and lower(i.email) = v_email
+         and i.accepted_at is null and i.revoked_at is null
+       order by i.created_at desc limit 1;
+      if v_row.id is null then
+        raise exception 'that invitation could not be created - reload and try again' using errcode = '40001';
+      end if;
+    end if;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'invite_staff',
+            jsonb_build_object('invite', to_jsonb(v_row), 'branch_id', v_branch))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return jsonb_build_object('invite', to_jsonb(v_row), 'branch_id', v_branch);
+  end $fn$;
+
+create or replace function public.revoke_invite(p_request_id uuid, p_clinic uuid, p_invite uuid)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_row public.invites;
+    v_prior jsonb;
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_clinic is null or p_invite is null then
+      raise exception 'the clinic and the invitation are required' using errcode = '22023';
+    end if;
+    if not public.has_role(p_clinic, array['owner']) then
+      raise exception 'only the clinic owner can withdraw an invitation' using errcode = '42501';
+    end if;
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = p_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    select * into v_row from public.invites i
+     where i.id = p_invite and i.clinic_id = p_clinic for update;
+    if not found then
+      raise exception 'that invitation is not in this clinic - reload the list' using errcode = 'P0002';
+    end if;
+    if v_row.accepted_at is not null then
+      raise exception 'that invitation has already been accepted - deactivate the seat instead of withdrawing it'
+        using errcode = '22023';
+    end if;
+    if v_row.revoked_at is not null then
+      return jsonb_build_object('invite', to_jsonb(v_row));
+    end if;
+
+    -- Marked, not deleted: the token must stop working, and the fact that it was sent and withdrawn stays.
+    update public.invites set revoked_at = now() where id = p_invite returning * into v_row;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (p_clinic, p_request_id, 'revoke_invite', jsonb_build_object('invite', to_jsonb(v_row)))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return jsonb_build_object('invite', to_jsonb(v_row));
+  end $fn$;
+
+-- Claiming stays one function, and now it refuses a withdrawn invitation. The rest is unchanged: a confirmed
+-- address, the seat limit underneath (seat_guard fires on the insert), the branch, the default clinic.
+create or replace function public.accept_invite(p_token uuid default null)
+  returns uuid language plpgsql security definer set search_path = public as $fn$
+  declare
+    inv public.invites;
+    email_now text;
+    v_staff uuid;
+    v_confirmed timestamptz;
+    v_account_exists boolean;
+  begin
+    email_now := lower(coalesce(auth.jwt() ->> 'email', ''));
+    if email_now = '' then raise exception 'not authenticated' using errcode = '42501'; end if;
+
+    select true, email_confirmed_at into v_account_exists, v_confirmed
+      from auth.users where id = auth.uid();
+    if not coalesce(v_account_exists, false) then
+      raise exception 'this account has no confirmed address' using errcode = '42501';
+    end if;
+    if v_confirmed is null
+       and nullif(auth.jwt() ->> 'email_confirmed_at', '') is null then
+      raise exception 'confirm your email address before joining a clinic' using errcode = '42501';
+    end if;
+
+    select * into inv from public.invites
+      where lower(email) = email_now
+        and accepted_at is null
+        and revoked_at is null
+        and expires_at > now()
+        and (p_token is null or token = p_token)
+      order by created_at desc
+      limit 1;
+    if inv.id is null then
+      raise exception 'no pending invitation for this email - ask the clinic owner to send a new one'
+        using errcode = '42501';
+    end if;
+
+    insert into public.staff (clinic_id, user_id, full_name, role, specialty, qualification, phone, email)
+    values (inv.clinic_id, auth.uid(),
+            coalesce(nullif(inv.full_name, ''), split_part(email_now, '@', 1)),
+            inv.role, inv.specialty, inv.qualification, inv.phone, email_now)
+    on conflict do nothing
+    returning id into v_staff;
+    if v_staff is null then
+      select id into v_staff from public.staff
+       where clinic_id = inv.clinic_id and user_id = auth.uid()
+       limit 1;
+    end if;
+
+    if inv.branch_id is not null and v_staff is not null then
+      update public.staff_branches
+         set active = false, updated_at = now()
+       where staff_id = v_staff and branch_id <> inv.branch_id and active;
+      insert into public.staff_branches (staff_id, branch_id, active)
+      values (v_staff, inv.branch_id, true)
+      on conflict (staff_id, branch_id) do update set active = true, updated_at = now();
+      update public.profiles
+         set active_branch_id = inv.branch_id, branch_scope = 'branch'
+       where id = auth.uid();
+    end if;
+
+    update public.invites set accepted_at = now() where id = inv.id;
+    update public.profiles set default_clinic_id = inv.clinic_id
+     where id = auth.uid() and default_clinic_id is null;
+    return inv.clinic_id;
+  end $fn$;
+  $sql40a$;
+
+  revoke all on function public.invite_staff(uuid, jsonb) from public, anon;
+  revoke all on function public.revoke_invite(uuid, uuid, uuid) from public, anon;
+  revoke all on function public.accept_invite(uuid) from public, anon;
+  grant execute on function public.invite_staff(uuid, jsonb) to authenticated;
+  grant execute on function public.revoke_invite(uuid, uuid, uuid) to authenticated;
+  grant execute on function public.accept_invite(uuid) to authenticated;
+
+  -- The invitation table is written only by the two functions above. The owner still reads the list, and an
+  -- invitee still reads the row addressed to their own verified address.
+  revoke insert, update, delete on public.invites from anon, authenticated;
+  drop policy if exists invites_owner_write on public.invites;
+  drop policy if exists invites_owner_delete on public.invites;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (40, 'server-confirmed-invitations', '1.58.0',
+          'invite_staff() and revoke_invite() are the only writers of public.invites: owner only, the invitation holds a plan seat while it is pending, one pending per address, a branch is assigned or defaulted, the token is the database''s, withdrawing marks revoked_at instead of deleting, and accept_invite() refuses a revoked invitation. insert/update/delete on invites revoked from authenticated. Replaces the legacy invite_staff(uuid,text,text,text) which had no seat limit')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 40, applied_at = now(),
+    notes = 'server-confirmed writes (7/7) - every write in the app now goes through a function that authorises, validates and answers: the last was invitations, which hold a plan seat while pending, are withdrawn by marking them, and are claimed by accept_invite() only with a confirmed address. Nothing in the app is refused any more'
+   where schema_version < 40;
+end $migration40$;
 
 
 commit;

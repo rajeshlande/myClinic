@@ -153,5 +153,8 @@ test('the stop still holds on the queue-backed path for patients', () => {
   assert.doesNotMatch(layout, /GUARDED_FINAL_TABLES/);
   const offlineGuard = source('src/lib/offline.js');
   assert.match(offlineGuard, /GUARDED_FINAL_TABLES = Object\.freeze\(\[([^\]]*'invoices')([^\]]*'staff')/);
-  assert.match(source('src/pages/Settings.jsx'), /Inviting someone by email is the last thing not built/);
+  // 1.58.0 invited the last refusal in: the Settings notice now names the invitation as something the server
+  // saves, so there is nothing left on that screen claiming to be unfinished.
+  assert.match(source('src/pages/Settings.jsx'), /An invitation holds a seat while it waits and is claimed by the person it names/);
+  assert.doesNotMatch(source('src/pages/Settings.jsx'), /is the last thing not built/);
 });

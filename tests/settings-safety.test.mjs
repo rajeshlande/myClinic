@@ -68,5 +68,9 @@ test('settings tells the owner what is paused instead of refusing the whole scre
   // because its hours-vs-appointments check lives there.
   assert.match(settings, /await store\.saveClinicSettings\(\{ section, patch, expectedUpdatedAt: store\.clinic\?\.updated_at \}\)/);
   assert.match(settings, /await store\.updateNow\('clinic', store\.clinic\.id, patch\)/);
-  assert.match(settings, /Inviting someone by email is the last thing not built/);
+  // 1.58.0: the invitation is the server's too, so the notice names it as a thing that saves rather than a
+  // thing that does not.
+  assert.match(settings, /staff records and invitations are saved by the server, and only by the clinic owner/);
+  assert.match(settings, /An invitation holds a seat while it waits and is claimed by the person it names/);
+  assert.doesNotMatch(settings, /is the last thing not built/);
 });

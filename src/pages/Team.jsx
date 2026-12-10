@@ -49,7 +49,11 @@ export default function Team() {
   const [invite, setInvite] = useState(blankInvite);
   const [saving, setSaving] = useState(false);
   const [branchMember, setBranchMember] = useState(null);
-  const canManage = store.mode === 'demo' && Boolean(store.currentStaff) && can(store.role, 'team:write') && store.currentStaff.active !== false;
+  // Who may change the roster: the owner, in either workspace. Until 1.58.0 this also required demo mode — a
+  // freeze from when live writes were paused — which hid every add/edit button in a live clinic while the screen
+  // said the server was saving them. The server is the authority (`save_staff()` refuses anyone but the owner);
+  // the screen only decides what to show.
+  const canManage = Boolean(store.currentStaff) && can(store.role, 'team:write') && store.currentStaff.active !== false;
 
   const doctors = store.doctors;
   const staff = store.frontDesk;
@@ -155,10 +159,6 @@ export default function Team() {
 
   async function sendInvite() {
     if (!canManage) return;
-    if (store.mode === 'live') {
-      toast.error('Invitations are not built yet — add the seat here and it works as soon as they sign in. Nothing was sent.');
-      return;
-    }
     const emailError = inviteEmailError(invite.email);
     if (emailError) { toast.error(emailError); return; }
     if (!seasonCheck(invite.role)) return;
@@ -169,6 +169,18 @@ export default function Team() {
     }
     setSaving(true);
     try {
+      if (store.mode === 'live') {
+        // One call: the database decides the seat limit, the token, the branch and the expiry, and answers with
+        // the invitation. The link is copied from what it returned — the screen never invents a token.
+        const { invite: sent } = await store.inviteStaff({
+          email: invite.email, role: invite.role, full_name: invite.name,
+          specialty: invite.specialty, qualification: invite.qualification, branch_id: invite.branchId,
+        });
+        toast.success(`Invitation sent to ${sent.email}. Copy the link and send it on WhatsApp or email.`);
+        setInvite(blankInvite());
+        setInviteOpen(false);
+        return;
+      }
       // The demo creates a local seat; it never sends an invitation.
       const seat = inviteDefaults({
         role: invite.role, email: invite.email, name: invite.name, specialty: invite.specialty, qualification: invite.qualification,
@@ -250,7 +262,7 @@ export default function Team() {
         {canManage ? <Button variant="primary" icon={Plus} onClick={openNew}>Add doctor / staff</Button> : null}
       </div>
 
-      {store.mode === 'live' ? <Card className="pad"><p role="status" className="small">Staff records are saved by the server — adding, editing, deactivating and branch assignment land in one transaction, with the plan’s seat limit refused before anything is written. Invitations are the one thing not built yet: adding a seat here works, and it is claimed when that person signs in with the same email.</p></Card> : null}
+      {store.mode === 'live' ? <Card className="pad"><p role="status" className="small">Staff records are saved by the server — adding, editing, deactivating and branch assignment land in one transaction, with the plan’s seat limit refused before anything is written. An invitation is sent by the server too: it holds a seat while it waits, it can be withdrawn until it is accepted, and it is claimed when that person opens the link and signs in.</p></Card> : null}
       <Tabs
         ariaLabel="Team sections"
         value={tab} onChange={setTab}
@@ -367,7 +379,7 @@ export default function Team() {
         </Card>
       ) : null}
 
-      {canInvite && store.mode === 'live' && expiredInvites.length ? <Card className="pad"><p className="small">{expiredInvites.length} expired invitation(s) need owner/admin review before reissue. Live invitation changes are disabled; no expired link is reused.</p></Card> : null}
+      {canInvite && store.mode === 'live' && expiredInvites.length ? <Card className="pad"><p className="small">{expiredInvites.length} expired invitation{expiredInvites.length === 1 ? '' : 's'} — no expired link can be used. Send a fresh invitation; the old one stays in the history, withdrawn and out of the way.</p></Card> : null}
       <Card className="pad">
         <div className="row wrap" style={{ gap: 10 }}>
           <span className="kpi-icon"><Users size={15} /></span>
@@ -449,11 +461,16 @@ export default function Team() {
       </Modal>
 
       <Modal
-        open={inviteOpen} onClose={() => setInviteOpen(false)} title="Add demo staff"
-        sub="This creates a local demo seat; it does not send an invitation"
+        open={inviteOpen} onClose={() => setInviteOpen(false)}
+        title={store.mode === 'live' ? 'Invite staff' : 'Add demo staff'}
+        sub={store.mode === 'live'
+          ? 'The invitation is created by the server; copy its link and send it to the person'
+          : 'This creates a local demo seat; it does not send an invitation'}
         footer={<>
           <Button variant="ghost" onClick={() => setInviteOpen(false)}>Close</Button>
-          <Button variant="primary" icon={Mail} loading={saving} onClick={sendInvite} disabled={!invite.email.trim()}>Add demo staff</Button>
+          <Button variant="primary" icon={Mail} loading={saving} onClick={sendInvite} disabled={!invite.email.trim()}>
+            {store.mode === 'live' ? 'Send invitation' : 'Add demo staff'}
+          </Button>
         </>}
       >
         <div className="stack">
@@ -485,7 +502,11 @@ export default function Team() {
             {ROLES.find((r) => r.id === invite.role)?.hint}
           </p>
 
-          <div className="notice tiny">The demo adds a local seat with the clinic's hours and fees. No invitation is sent. Live invitation claims are temporarily paused.</div>
+          <div className="notice tiny">
+            {store.mode === 'live'
+              ? 'The invitation is good for 14 days and holds a seat on your plan while it waits. Withdraw it any time before it is accepted; an accepted seat is deactivated on the roster instead.'
+              : "The demo adds a local seat with the clinic's hours and fees. No invitation is sent."}
+          </div>
         </div>
       </Modal>
 
