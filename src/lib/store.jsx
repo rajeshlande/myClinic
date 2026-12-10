@@ -598,7 +598,7 @@ export function StoreProvider({ children, session }) {
    */
   const serverCanWriteRef = useRef(serverCanWrite);
   serverCanWriteRef.current = serverCanWrite;
-  const { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings } = useMemo(() => createConfirmedWrites({
+  const { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff } = useMemo(() => createConfirmedWrites({
     mode,
     supabase,
     getState: () => stateRef.current,
@@ -719,8 +719,23 @@ export function StoreProvider({ children, session }) {
     const clean = normaliseBranchName(name);
     if (!clean) throw new Error('Give the branch a name.');
     const current = stateRef.current;
-    if (mode !== 'demo') throw new Error('Live branch creation is temporarily disabled pending server safeguards.');
-    assertDemoTeamOwner(current.staff, session?.user?.id);
+    if (mode !== 'live') assertDemoTeamOwner(current.staff, session?.user?.id);
+
+    // Live: `create_branch()` owns the plan cap, the code and the owner's assignment to it (schema 20), so
+    // the screen does not get to promise a branch the database will not keep.
+    if (mode === 'live') {
+      if (!navigator.onLine || !supabase) throw new Error('Branches are created by the server. Nothing was created while you are offline.');
+      const { data, error } = await supabase.rpc('create_branch', { p_clinic: current.clinic?.id, p_name: clean });
+      if (error) {
+        const flat = String(error.message ?? '').replace(/\s+/g, ' ');
+        if (/allows \d+ branch/i.test(flat)) throw new Error(`${flat.replace(/\s*-\s*/g, ' — ')}. Upgrade the plan to add another.`);
+        if (/only a clinic owner/i.test(flat)) throw new Error('Only the clinic owner can create a branch.');
+        throw new Error(`${flat || 'The server refused that branch'}. Nothing was created.`);
+      }
+      persistLocal((prev) => ({ ...prev, branches: [...(prev.branches ?? []).filter((b) => b.id !== data?.id), data] }));
+      await loadLive?.();
+      return data;
+    }
     const plan = currentPlan({ license: resolveLicense({ ...licenseInputRef.current, now: new Date() }), centralSync: { enabled: centralEnabled, ...centralState }, clinic: current.clinic });
     const cap = planLimits(plan).branches;
     const activeCount = (current.branches ?? []).filter((b) => b.active !== false).length;
@@ -748,13 +763,33 @@ export function StoreProvider({ children, session }) {
       };
     });
     return row;
-  }, [mode, persistLocal, session, centralEnabled, centralState]);
+  }, [mode, persistLocal, session, centralEnabled, centralState, loadLive]);
 
   /** Replace one staff row's assignments in the demo only. */
   const assignStaffBranches = useCallback(async (staffId, branchIds) => {
-    if (mode !== 'demo') throw new Error('Live staff branch changes are temporarily disabled pending server-side safeguards.');
     const current = stateRef.current;
-    assertDemoTeamOwner(current.staff, session?.user?.id);
+    if (mode !== 'live') assertDemoTeamOwner(current.staff, session?.user?.id);
+    if (mode === 'live') {
+      if (!navigator.onLine || !supabase) throw new Error('Branch assignments are saved by the server. Nothing was changed while you are offline.');
+      const { data, error } = await supabase.rpc('set_staff_branches', { p_staff: staffId, p_branch_ids: branchIds });
+      if (error) {
+        const flat = String(error.message ?? '').replace(/\s+/g, ' ');
+        if (/more than one branch/i.test(flat)) throw new Error('Only an owner works across more than one branch. Assign one.');
+        if (/at least one branch/i.test(flat)) throw new Error('Every seat works somewhere: choose at least one branch.');
+        if (/only a clinic owner/i.test(flat)) throw new Error('Only the clinic owner can assign branches.');
+        throw new Error(`${flat || 'The server refused that assignment'}. Nothing was changed.`);
+      }
+      const saved = Array.isArray(data?.branch_ids) ? data.branch_ids : branchIds;
+      const stamp = new Date().toISOString();
+      persistLocal((prev) => ({
+        ...prev,
+        staffBranches: [
+          ...(prev.staffBranches ?? []).filter((a) => a.staff_id !== staffId),
+          ...saved.map((branch_id) => ({ staff_id: staffId, branch_id, active: true, created_at: stamp, updated_at: stamp })),
+        ],
+      }));
+      return saved;
+    }
     if ((current.staff ?? []).find((row) => row.id === staffId)?.role === ROLE_OWNER) throw new Error('Owners always have access to all active branches.');
     const member = (current.staff ?? []).find((row) => row.id === staffId);
     const validIds = (current.branches ?? []).filter((b) => b.active).map((b) => b.id);
@@ -1207,7 +1242,7 @@ export function StoreProvider({ children, session }) {
     // sync surface
     online, pending, conflicts, syncState, lastSyncedAt, usingCache,
     flushNow: flush, resolveConflict, dismissConflict,
-    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     refresh, resetDemo, enterDemo: bootDemo,
     // drug directory (schema 14) — searched on the server, always optional
@@ -1221,7 +1256,7 @@ export function StoreProvider({ children, session }) {
     syncCentralNow, probeCentral,
   }), [ready, error, savedAt, mode, needsOnboarding, state, session, online, pending, conflicts,
     syncState, lastSyncedAt, usingCache, flush, resolveConflict, dismissConflict,
-    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     resetDemo, bootDemo, refresh, searchDrugDirectory,
     currentStaff, role, allowedBranchIds, scopedRows, branchScope, branchOptions, switchable,

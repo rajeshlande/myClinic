@@ -46,12 +46,14 @@ test('demo doctor inherits split clinic hours and supplied details; no break slo
   assert.ok(!slots.some(s => s.time === '14:00'));
   assert.ok(slots.some(s => s.time === '16:00'));
 });
-test('expired invitations are not pending and client live invitation routes remain paused', () => {
+test('expired invitations are not pending, and invitations are the last thing still refused', () => {
   assert.equal(inviteState({expires_at:'2020-01-01T00:00:00Z'},new Date(2026, 0, 1)),'expired');
   const store = readFileSync(new URL('../src/lib/store.jsx',import.meta.url),'utf8');
   assert.match(store,/const inviteStaff[\s\S]*?throw new Error\('Live invitations are temporarily disabled/);
   assert.match(store,/const claimPendingInvite[\s\S]*?temporarily paused/);
-  assert.match(store,/if \(mode !== 'demo'\) throw new Error\('Live staff branch changes/);
+  // 1.57.0 moved branch assignment onto set_staff_branches(); the roster saves. Invitations remain the one
+  // route still refused, and the invite claim is still not something a browser can call directly.
+  assert.match(store,/supabase\.rpc\('set_staff_branches'/);
   assert.doesNotMatch(store,/supabase\.rpc\('accept_invite'/);
 });
 

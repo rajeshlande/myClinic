@@ -37,7 +37,7 @@ test('the safety strip retired with the last refusal it named, and the locks did
   assert.doesNotMatch(layout, /Changing a bill is the owner's act/);
   assert.doesNotMatch(layout, /Do not use this build for patient care or billing/);
   const settings = read('src/pages/Settings.jsx');
-  assert.match(settings, /Creating branches and changing staff are still paused/);
+  assert.match(settings, /Inviting someone by email is the last thing not built/);
   // What the strip used to promise is held by code, which is where it always really lived.
   const offline = read('src/lib/offline.js');
   assert.match(offline, /GUARDED_FINAL_TABLES = Object\.freeze\(\[[^\]]*'invoices'/);

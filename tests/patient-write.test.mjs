@@ -153,5 +153,5 @@ test('the stop still holds on the queue-backed path for patients', () => {
   assert.doesNotMatch(layout, /GUARDED_FINAL_TABLES/);
   const offlineGuard = source('src/lib/offline.js');
   assert.match(offlineGuard, /GUARDED_FINAL_TABLES = Object\.freeze\(\[([^\]]*'invoices')([^\]]*'staff')/);
-  assert.match(source('src/pages/Settings.jsx'), /Creating branches and changing staff are still paused/);
+  assert.match(source('src/pages/Settings.jsx'), /Inviting someone by email is the last thing not built/);
 });

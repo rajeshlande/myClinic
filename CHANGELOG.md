@@ -3,6 +3,41 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.57.0] — 2026-12-10 · schema 39
+
+**The roster is saved by the server.** Row 7 of the rollout, staff half — and with it, branches. The seat rules
+were already in Postgres (`staff_guard`, `seat_guard`, one owner per clinic), but the write was still a browser
+POST to `public.staff`, so the rules answered whatever build happened to send. `save_staff()` answers:
+
+- **the owner writes**; a member may still change **their own** name, phone, colour, specialty, qualification and
+  registration number — and nothing else, which is the six fields the server allows;
+- **`role` is never `owner`**: a clinic has one, `create_clinic()` built it, and transferring it is a separate
+  act. A payload that asks for a second owner is refused, not quietly demoted;
+- **the owner's own seat is not edited from the roster** — it is the account screen, a different row;
+- **a doctor's hours must sit inside the clinic's** — `sessions_cover()`, applied where the hours are written
+  instead of where they are used, with the legacy `day_start`/`day_end` pair *derived* from them;
+- **the seat limit is refused in words** — *"the solo plan includes 1 frontdesk seat(s) and they are all in use
+  — deactivate someone, or move to a bigger plan"* — and `seat_guard()` remains as the second lock under it;
+- **branches come from `set_staff_branches()`** in the same transaction: one branch for anyone who is not an
+  owner, an old assignment retired rather than deleted;
+- **`expected_updated_at` is honoured**, so a roster changed on another device is a refusal, not an overwrite;
+- **replay is a lookup**; `insert/update/delete on public.staff` is revoked from `authenticated` and the four
+  staff policies are dropped. `create_clinic()` and `accept_invite()` are `security definer` and keep working.
+
+**Branches are live too.** `create_branch()` and `set_staff_branches()` already existed and already owned their
+rules — the plan's branch cap, the code, the owner's automatic assignment. Only the client refused them; it no
+longer does, and the cap message now comes from the function that enforces it.
+
+`Team.jsx` loses its payload builder to `src/lib/staff-write.mjs` (`buildStaffPayload`, `staffPayload`,
+`canManageStaff`, the refusal wording), so the demo and live paths cannot disagree about a fee or an hour.
+PGlite proves 21 things: a new seat and its branch, hours outside the clinic refused, a second owner refused,
+the front desk refused, a member's own phone allowed and their own promotion refused, the owner's seat refused,
+deactivation, three branches with two refused for a doctor and one landing, the solo-plan seat limit, replay,
+the audit row, and the direct insert and update denied.
+
+**Still refused:** invitations — the last of the seven rows, and the only pause left on the Settings screen.
+**Paste `supabase/schema.sql`.**
+
 ## [1.56.0] — 2026-12-10 · schema 38
 
 **Clinic settings are saved by the server.** Row 7 of the rollout, settings half. The clinic row was the last

@@ -259,7 +259,7 @@ export default function Settings() {
       roleLabel={ROLE_LABEL[role]}
       roleBlurb={ROLE_BLURB[role]}
       notice={store.mode === 'live' && canEdit
-        ? <div role="status" className="notice warn">Clinic settings are saved by the server — profile, fees, hours, branding, the booking link and tax — and only by the clinic owner. Creating branches and changing staff are still paused until their server-side safeguards are verified.</div>
+        ? <div role="status" className="notice warn">Clinic settings, branches and staff records are saved by the server, and only by the clinic owner. Inviting someone by email is the last thing not built — adding the seat works, and it is claimed when they sign in.</div>
         : null}
     >
       {panels[activeTab] ?? null}

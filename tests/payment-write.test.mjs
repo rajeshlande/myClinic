@@ -86,6 +86,6 @@ test('the ledger is append-only in the database, and reaches the client through 
   assert.doesNotMatch(block, /delete from public\.invoice_payments/, 'a payment is never deleted');
 
   const store = source('src/lib/store.jsx');
-  assert.match(store, /recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, remove/);
+  assert.match(store, /recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, remove/);
   assert.ok(store.split('\n').length <= 1300, 'store.jsx must stay inside the line budget');
 });

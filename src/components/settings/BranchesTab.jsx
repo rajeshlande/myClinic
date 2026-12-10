@@ -47,7 +47,7 @@ export default function BranchesTab({} = {}) {
   const active = branches.filter((b) => b.active !== false);
   const staff = (store.staff ?? []).filter((s) => s.active);
   const owner = store.role === ROLE_OWNER && Boolean(store.currentStaff) && store.currentStaff.active !== false;
-  const canAdd = owner && store.mode === 'demo' && (cap === null || active.length < cap);
+  const canAdd = owner && (cap === null || active.length < cap);
   const visible = visibleBranchIds(store.role, store.currentStaff?.id, assignments, branches);
   const activeName = branches.find((b) => b.id === store.activeBranchId)?.name ?? 'None';
 
@@ -106,8 +106,8 @@ export default function BranchesTab({} = {}) {
                 {cap === null ? 'Unlimited branches' : `${active.length} / ${cap} branches`}
               </Badge>
             </div>
-            {store.mode === 'live' ? <p className="tiny muted">Live branch creation is temporarily disabled pending server safeguards.</p> : null}
-            {!canAdd && owner && store.mode === 'demo' ? (
+            {store.mode === 'live' ? <p className="tiny muted">A new branch is created by the server, which also owns the plan’s branch cap.</p> : null}
+            {!canAdd && owner ? (
               <p className="tiny muted">
                 The {planLabel(plan)} plan allows {cap} branch{cap === 1 ? '' : 'es'}. Upgrade to add another.
               </p>
@@ -143,7 +143,7 @@ export default function BranchesTab({} = {}) {
         </Card>
 
         <Card>
-          {store.mode === 'live' ? <p role="status" className="small">Live staff branch assignment changes are temporarily disabled pending server-side safeguards.</p> : null}
+          {store.mode === 'live' ? <p role="status" className="small">Assignments are saved by the server in the same transaction as the staff record, and an old assignment is retired rather than deleted.</p> : null}
           <CardHead title="Staff assignments" sub="Owners can access all active branches; doctors and front desk hold one" icon={Users} />
           <div className="card-body" style={{ paddingTop: 6 }}>
             {/* Capped like every other panel: forty staff is a page, not a card. */}

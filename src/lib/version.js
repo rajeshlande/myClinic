@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.56.0';
-export const SCHEMA_VERSION = 38;
+export const APP_VERSION = '1.57.0';
+export const SCHEMA_VERSION = 39;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,16 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.57.0', date: '2026-12-10', schema: 39,
+    highlights: [
+      'The roster is saved by the server — adding, editing and deactivating a seat, with its branches, in one transaction.',
+      'Ownership is not a dropdown: a second owner cannot be added, and the owner’s own seat is edited from the account screen.',
+      'A doctor’s hours must sit inside the clinic’s hours, checked where they are written.',
+      'The plan’s seat limit is refused in words that say what to do; seat_guard() stays underneath it.',
+      'Branch creation and assignment now work live — the database owns the plan cap and the one-branch rule.',
+    ],
+  },
   {
     version: '1.56.0', date: '2026-12-10', schema: 38,
     highlights: [

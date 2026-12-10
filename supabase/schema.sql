@@ -89,6 +89,7 @@
 --    36  server-confirmed bills         v1.54.0
 --    37  server-confirmed bill edit     v1.55.0
 --    38  server-confirmed settings     v1.56.0
+--    39  server-confirmed roster      v1.57.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -10263,6 +10264,386 @@ create or replace function public.save_clinic_settings(p_request_id uuid, p_sett
     notes = 'server-confirmed writes (7/7 rows, settings half) - the owner saves clinic settings through save_clinic_settings(): the database checks every value before casting, honours the version the screen was editing against, freezes the invoice prefix once a bill exists, and revokes the direct update on public.clinics. Staff and branches are the last refusals'
    where schema_version < 38;
 end $migration38$;
+
+
+-- §39 · THE ROSTER, WRITTEN BY THE OWNER (schema 39)
+--
+-- Row 7 of the rollout, staff half. The seat rules were already in the database — `staff_guard()` keeps a
+-- member from promoting themselves, `seat_guard()` counts the plan's seats, one owner per clinic is a unique
+-- index — but the *write* was still a browser POST to `public.staff`, which meant the rules were enforced
+-- against whatever the build happened to send. A doctor could be added with hours outside the clinic's, a
+-- front-desk seat could be created after the plan was full and only fail if the trigger fired first, and a
+-- staff row could be deactivated by an old tab.
+--
+-- So the roster gets the same shape as everything else since schema 29:
+--
+--   * the owner writes; a member may still change their own name, phone and colour, and nothing else
+--   * `role` may never be `owner`: a clinic has one, `create_clinic()` made it, and transferring it is its
+--     own act that nobody has asked for. Ownership is not a dropdown.
+--   * the owner's own seat is not edited from the roster — it is the account screen, which is a different
+--     row (`profiles`), and editing it here would let the one owner lock themselves out
+--   * a doctor's hours must sit inside the clinic's — the same rule `sessions_cover()` already applies to
+--     booking, applied where the hours are written instead of where they are used
+--   * the seat limit is checked here with a sentence that says what to do, and `seat_guard()` remains as the
+--     second lock under it
+--   * branches are assigned by `set_staff_branches()` — one function, already owner-checked, already capped
+--     to one branch for anyone who is not an owner — inside the same transaction
+--   * `insert/update/delete` on `public.staff` is revoked from `authenticated`; `create_clinic()` and
+--     `accept_invite()` are security definer and keep working
+do $migration39$
+begin
+  if public.app_schema_version() >= 39 then
+    return;
+  end if;
+
+  execute $sql39a$
+create or replace function public.save_staff(p_request_id uuid, p_staff jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_clinic uuid;
+    v_clinic_row public.clinics;
+    v_id uuid;
+    v_new_id uuid;
+    v_current public.staff;
+    v_next public.staff;
+    v_row public.staff;
+    v_prior jsonb;
+    v_unknown text;
+    v_expected timestamptz;
+    v_text text;
+    v_role text;
+    v_active boolean;
+    v_branches uuid[];
+    v_is_owner boolean;
+    v_self boolean;
+    v_plan text;
+    v_kind text;
+    v_limit integer;
+    v_used integer;
+    v_keys text[] := array['clinic_id', 'staff_id', 'expected_updated_at', 'full_name', 'role', 'specialty',
+                           'qualification', 'registration_no', 'phone', 'email', 'color', 'day_start',
+                           'day_end', 'sessions', 'closed_weekdays', 'closed_dates', 'slot_minutes',
+                           'fee_paise', 'follow_up_fee_paise', 'active', 'branch_ids'];
+    v_self_keys text[] := array['full_name', 'phone', 'color', 'specialty', 'qualification', 'registration_no'];
+  begin
+    if p_request_id is null then
+      raise exception 'a request id is required' using errcode = '22023';
+    end if;
+    if p_staff is null or jsonb_typeof(p_staff) <> 'object' then
+      raise exception 'a staff payload is required' using errcode = '22023';
+    end if;
+
+    v_clinic := nullif(btrim(coalesce(p_staff->>'clinic_id', '')), '')::uuid;
+    if v_clinic is null then
+      raise exception 'the clinic is required' using errcode = '22023';
+    end if;
+
+    v_id := nullif(btrim(coalesce(p_staff->>'staff_id', '')), '')::uuid;
+    v_is_owner := public.has_role(v_clinic, array['owner']);
+
+    select w.result into v_prior from public.write_requests w
+     where w.clinic_id = v_clinic and w.request_id = p_request_id;
+    if v_prior is not null then
+      return v_prior;
+    end if;
+
+    select string_agg(k, ', ' order by k) into v_unknown
+      from jsonb_object_keys(p_staff) k
+     where not (k = any (v_keys));
+    if v_unknown is not null then
+      raise exception 'unknown staff field(s): % - the clinic, the ids and the timestamps are not staff fields',
+        v_unknown using errcode = '22023';
+    end if;
+
+    select * into v_clinic_row from public.clinics c where c.id = v_clinic;
+    if not found then
+      raise exception 'clinic not found' using errcode = 'P0002';
+    end if;
+
+    -- A member changing their own row may touch the profile columns and nothing else.
+    if v_id is not null then
+      select * into v_current from public.staff s where s.id = v_id and s.clinic_id = v_clinic for update;
+      if not found then
+        raise exception 'that staff member is not in this clinic - reload the roster' using errcode = 'P0002';
+      end if;
+    end if;
+
+    v_self := v_id is not null and v_current.user_id is not null and v_current.user_id = auth.uid();
+
+    if not v_is_owner then
+      if not v_self then
+        raise exception 'only the clinic owner can add or change staff' using errcode = '42501';
+      end if;
+      select string_agg(k, ', ' order by k) into v_unknown
+        from jsonb_object_keys(p_staff) k
+       where not (k = any (v_self_keys)) and k not in ('clinic_id', 'staff_id', 'expected_updated_at');
+      if v_unknown is not null then
+        raise exception 'you can change your own name, phone, colour and registration details - not %',
+          v_unknown using errcode = '42501';
+      end if;
+      if v_current.role = 'owner' then
+        raise exception 'the owner account is changed from your account screen, not the roster' using errcode = '42501';
+      end if;
+    elsif v_id is not null and v_current.role = 'owner' then
+      raise exception 'the owner account is changed from your account screen, not the roster' using errcode = '42501';
+    end if;
+
+    -- A role is a doctor or the front desk. Ownership is never a value a screen may send.
+    if p_staff ? 'role' then
+      v_role := btrim(coalesce(p_staff->>'role', ''));
+      if v_role = 'owner' then
+        raise exception 'a clinic has one owner - the roster cannot add a second, and transferring ownership is not built'
+          using errcode = '42501';
+      end if;
+      if v_role not in ('doctor', 'frontdesk') then
+        raise exception 'a staff role is doctor or front desk' using errcode = '22023';
+      end if;
+    elsif v_id is null then
+      v_role := 'doctor';
+    else
+      v_role := v_current.role;
+    end if;
+
+    v_expected := nullif(btrim(coalesce(p_staff->>'expected_updated_at', '')), '')::timestamptz;
+    if v_expected is not null and v_id is not null and v_expected <> v_current.updated_at then
+      raise exception 'this staff record changed on another device - reload the roster before saving'
+        using errcode = '40001';
+    end if;
+
+    -- ------------------------------------------------------------------ the values
+    if p_staff ? 'full_name' then
+      v_text := btrim(coalesce(p_staff->>'full_name', ''));
+      if char_length(v_text) not between 1 and 80 then
+        raise exception 'a staff member needs a name of 1 to 80 characters' using errcode = '22023';
+      end if;
+    elsif v_id is null then
+      raise exception 'a staff member needs a name' using errcode = '22023';
+    end if;
+    if p_staff ? 'specialty' and char_length(coalesce(p_staff->>'specialty', '')) > 80 then
+      raise exception 'a specialty is at most 80 characters' using errcode = '22023';
+    end if;
+    if p_staff ? 'qualification' and char_length(coalesce(p_staff->>'qualification', '')) > 120 then
+      raise exception 'a qualification is at most 120 characters' using errcode = '22023';
+    end if;
+    if p_staff ? 'registration_no' and char_length(coalesce(p_staff->>'registration_no', '')) > 40 then
+      raise exception 'a registration number is at most 40 characters' using errcode = '22023';
+    end if;
+    if p_staff ? 'phone' and char_length(coalesce(p_staff->>'phone', '')) > 24 then
+      raise exception 'a phone number is at most 24 characters' using errcode = '22023';
+    end if;
+    if p_staff ? 'email' then
+      v_text := btrim(coalesce(p_staff->>'email', ''));
+      if v_text <> '' and (char_length(v_text) > 120 or v_text !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$') then
+        raise exception 'that email address is not one - clear it or correct it' using errcode = '22023';
+      end if;
+      p_staff := p_staff || jsonb_build_object('email', v_text);
+    end if;
+    if p_staff ? 'color' and coalesce(p_staff->>'color', '') !~ '^#[0-9a-fA-F]{6}$' then
+      raise exception 'a roster colour is six hex digits, like #0f766e' using errcode = '22023';
+    end if;
+
+    if p_staff ? 'fee_paise' then
+      if btrim(coalesce(p_staff->>'fee_paise', '')) !~ '^[0-9]{1,9}$'
+         or (p_staff->>'fee_paise')::bigint > 99999999 then
+        raise exception 'a consultation fee must be a whole number of paise, 0 or more' using errcode = '22023';
+      end if;
+    end if;
+    if p_staff ? 'follow_up_fee_paise' then
+      if btrim(coalesce(p_staff->>'follow_up_fee_paise', '')) !~ '^[0-9]{1,9}$'
+         or (p_staff->>'follow_up_fee_paise')::bigint > 99999999 then
+        raise exception 'a follow-up fee must be a whole number of paise, 0 or more' using errcode = '22023';
+      end if;
+    end if;
+    if p_staff ? 'slot_minutes' then
+      if btrim(coalesce(p_staff->>'slot_minutes', '')) !~ '^[0-9]{1,2}$'
+         or (p_staff->>'slot_minutes')::int not in (5, 10, 15, 20, 30, 45, 60) then
+        raise exception 'visits are 5, 10, 15, 20, 30, 45 or 60 minutes' using errcode = '22023';
+      end if;
+    end if;
+    if p_staff ? 'day_start'
+       and btrim(coalesce(p_staff->>'day_start', '')) !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then
+      raise exception 'a day starts at a 24-hour time, like 09:00' using errcode = '22023';
+    end if;
+    if p_staff ? 'day_end'
+       and btrim(coalesce(p_staff->>'day_end', '')) !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then
+      raise exception 'a day ends at a 24-hour time, like 13:00' using errcode = '22023';
+    end if;
+    if p_staff ? 'sessions' then
+      if jsonb_typeof(p_staff->'sessions') <> 'array' then
+        raise exception 'working hours are a list of sessions' using errcode = '22023';
+      end if;
+      if not public.sessions_valid(p_staff->'sessions') then
+        raise exception 'working hours must be one or two sessions, 15 minutes or longer, in order and not overlapping'
+          using errcode = '22023';
+      end if;
+      -- The clinic's own hours close the door: a doctor cannot be booked when the shutters are down.
+      if jsonb_array_length(p_staff->'sessions') > 0
+         and not public.sessions_cover(
+               public.sessions_or(v_clinic_row.sessions, v_clinic_row.open_time, v_clinic_row.close_time),
+               p_staff->'sessions') then
+        raise exception 'this person''s hours must sit inside the clinic''s hours - shorten them, or widen the clinic hours first'
+          using errcode = '22023';
+      end if;
+      if jsonb_array_length(p_staff->'sessions') > 0 then
+        if not (p_staff ? 'day_start') then
+          p_staff := p_staff || jsonb_build_object('day_start', p_staff->'sessions'->0->>'start');
+        end if;
+        if not (p_staff ? 'day_end') then
+          p_staff := p_staff || jsonb_build_object('day_end', p_staff->'sessions'->-1->>'end');
+        end if;
+      end if;
+    end if;
+    if p_staff ? 'closed_weekdays' then
+      if jsonb_typeof(p_staff->'closed_weekdays') <> 'array'
+         or exists (select 1 from jsonb_array_elements(p_staff->'closed_weekdays') e
+                     where not ((e #>> '{}') ~ '^[0-6]$')) then
+        raise exception 'days off are weekday numbers, 0 for Sunday to 6 for Saturday' using errcode = '22023';
+      end if;
+    end if;
+    if p_staff ? 'closed_dates' then
+      if jsonb_typeof(p_staff->'closed_dates') <> 'array'
+         or exists (select 1 from jsonb_array_elements(p_staff->'closed_dates') e
+                     where not ((e #>> '{}') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) then
+        raise exception 'a day off looks like 2026-12-25' using errcode = '22023';
+      end if;
+      begin
+        perform (e #>> '{}')::date from jsonb_array_elements(p_staff->'closed_dates') e;
+      exception when others then
+        raise exception 'a day off must be a real date, like 2026-12-25' using errcode = '22023';
+      end;
+    end if;
+    if p_staff ? 'active' and jsonb_typeof(p_staff->'active') <> 'boolean' then
+      raise exception 'active is true or false' using errcode = '22023';
+    end if;
+
+    -- ------------------------------------------------------------------ branches
+    v_branches := null;
+    if p_staff ? 'branch_ids' then
+      if jsonb_typeof(p_staff->'branch_ids') <> 'array' then
+        raise exception 'branches are a list of branch ids' using errcode = '22023';
+      end if;
+      select coalesce(array_agg(nullif(btrim(e #>> '{}'), '')::uuid), '{}'::uuid[]) into v_branches
+        from jsonb_array_elements(p_staff->'branch_ids') e;
+      if coalesce(array_length(v_branches, 1), 0) = 0 then
+        raise exception 'choose at least one branch - every seat works somewhere' using errcode = '22023';
+      end if;
+      if exists (select 1 from unnest(v_branches) u(id)
+                  where not exists (select 1 from public.branches b
+                                     where b.id = u.id and b.clinic_id = v_clinic and b.active)) then
+        raise exception 'that branch is not an active branch of this clinic - reload the branch list'
+          using errcode = '22023';
+      end if;
+      if v_role <> 'owner' and array_length(v_branches, 1) > 1 then
+        raise exception 'only an owner works across more than one branch' using errcode = '22023';
+      end if;
+    end if;
+
+    -- ------------------------------------------------------------------ the seat limit, said in words
+    v_active := coalesce((p_staff->>'active')::boolean, case when v_id is null then true else v_current.active end);
+    v_plan := coalesce((select s.plan from public.clinic_subscriptions s where s.clinic_id = v_clinic), 'growth');
+    v_kind := case when v_role = 'frontdesk' then 'frontdesk' else 'doctors' end;
+    v_limit := public.plan_seat_limit(v_plan, v_kind);
+    -- Only a seat the owner is adding or reactivating counts. A member fixing their own phone number is not
+    -- a seat being taken, and a clinic that has outgrown its plan must still be able to correct its people.
+    if v_is_owner and v_limit is not null and v_active then
+      select count(*) into v_used
+        from public.staff st
+       where st.clinic_id = v_clinic and st.active and st.id is distinct from v_id
+         and (case when v_kind = 'frontdesk' then st.role = 'frontdesk' else st.role in ('owner', 'doctor') end);
+      if v_used + 1 > v_limit then
+        raise exception 'the % plan includes % % seat(s) and they are all in use - deactivate someone, or move to a bigger plan',
+          v_plan, v_limit, v_kind using errcode = '53400';
+      end if;
+    end if;
+
+    -- ------------------------------------------------------------------ the write
+    if v_id is null then
+      v_new_id := gen_random_uuid();
+      v_next := jsonb_populate_record(null::public.staff, p_staff
+        - 'clinic_id' - 'staff_id' - 'expected_updated_at' - 'branch_ids' - 'active');
+      insert into public.staff
+        (id, clinic_id, full_name, role, specialty, qualification, registration_no, phone, email, color,
+         day_start, day_end, sessions, closed_weekdays, closed_dates, slot_minutes,
+         fee_paise, follow_up_fee_paise, active)
+      values (v_new_id, v_clinic, btrim(v_next.full_name), v_role, coalesce(v_next.specialty, ''),
+              coalesce(v_next.qualification, ''), coalesce(v_next.registration_no, ''),
+              coalesce(v_next.phone, ''), coalesce(v_next.email, ''),
+              coalesce(v_next.color, '#0f766e'), coalesce(v_next.day_start, '09:00'),
+              coalesce(v_next.day_end, '13:00'), coalesce(v_next.sessions, '[]'::jsonb),
+              coalesce(v_next.closed_weekdays, '{}'), coalesce(v_next.closed_dates, '{}'),
+              coalesce(v_next.slot_minutes, 15),
+              coalesce(v_next.fee_paise, v_clinic_row.consultation_fee_paise),
+              coalesce(v_next.follow_up_fee_paise, v_clinic_row.follow_up_fee_paise), v_active)
+      returning * into v_row;
+    else
+      v_next := jsonb_populate_record(v_current, p_staff
+        - 'clinic_id' - 'staff_id' - 'expected_updated_at' - 'branch_ids');
+      if v_next.day_start >= v_next.day_end then
+        raise exception 'the day must end after it starts - nothing was saved' using errcode = '22023';
+      end if;
+      update public.staff st set
+        full_name = btrim(v_next.full_name),
+        role = v_role,
+        specialty = coalesce(v_next.specialty, ''),
+        qualification = coalesce(v_next.qualification, ''),
+        registration_no = coalesce(v_next.registration_no, ''),
+        phone = coalesce(v_next.phone, ''),
+        email = coalesce(v_next.email, ''),
+        color = coalesce(v_next.color, st.color),
+        day_start = coalesce(v_next.day_start, st.day_start),
+        day_end = coalesce(v_next.day_end, st.day_end),
+        sessions = coalesce(v_next.sessions, st.sessions),
+        closed_weekdays = coalesce(v_next.closed_weekdays, st.closed_weekdays),
+        closed_dates = coalesce(v_next.closed_dates, st.closed_dates),
+        slot_minutes = coalesce(v_next.slot_minutes, st.slot_minutes),
+        fee_paise = coalesce(v_next.fee_paise, st.fee_paise),
+        follow_up_fee_paise = coalesce(v_next.follow_up_fee_paise, st.follow_up_fee_paise),
+        active = v_active,
+        updated_at = now()
+       where st.id = v_id
+       returning * into v_row;
+    end if;
+
+    if v_branches is not null then
+      perform public.set_staff_branches(v_row.id, v_branches);
+    end if;
+
+    insert into public.write_requests (clinic_id, request_id, rpc, result)
+    values (v_clinic, p_request_id, 'save_staff', jsonb_build_object(
+             'staff', to_jsonb(v_row),
+             'branch_ids', (select coalesce(jsonb_agg(sb.branch_id), '[]'::jsonb)
+                              from public.staff_branches sb
+                             where sb.staff_id = v_row.id and sb.active)))
+    on conflict (clinic_id, request_id) do nothing;
+
+    return jsonb_build_object(
+      'staff', to_jsonb(v_row),
+      'branch_ids', (select coalesce(jsonb_agg(sb.branch_id), '[]'::jsonb)
+                       from public.staff_branches sb
+                      where sb.staff_id = v_row.id and sb.active));
+  end $fn$;
+  $sql39a$;
+
+  revoke all on function public.save_staff(uuid, jsonb) from public, anon;
+  grant execute on function public.save_staff(uuid, jsonb) to authenticated;
+
+  -- The roster is no longer a table a browser may POST to. `create_clinic()` and `accept_invite()` build staff
+  -- rows as security definer and keep working; an old build holding a session cannot.
+  revoke insert, update, delete on public.staff from anon, authenticated;
+  drop policy if exists staff_insert on public.staff;
+  drop policy if exists staff_update on public.staff;
+  drop policy if exists staff_self_update on public.staff;
+  drop policy if exists staff_delete on public.staff;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (39, 'server-confirmed-staff', '1.57.0',
+          'save_staff() is the one path to the roster: the owner adds, edits, deactivates and assigns branches; a member may change only their own name, phone, colour and registration details; role owner is refused because a clinic has one and create_clinic() made it; the owner''s own seat is edited from the account screen; a doctor''s hours must sit inside the clinic''s sessions_cover(); the seat limit is refused in words and seat_guard() stays underneath; branches go through set_staff_branches() in the same transaction; insert/update/delete on public.staff revoked from authenticated')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 39, applied_at = now(),
+    notes = 'server-confirmed writes (7/7 rows, roster half) - the owner adds, edits and deactivates staff through save_staff(): ownership is not a dropdown, a doctor hours must sit inside the clinic hours, the plan seat limit is refused in words, and branches come from set_staff_branches() in the same transaction. Invitations are the last refusal'
+   where schema_version < 39;
+end $migration39$;
 
 
 commit;

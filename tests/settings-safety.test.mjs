@@ -68,5 +68,5 @@ test('settings tells the owner what is paused instead of refusing the whole scre
   // because its hours-vs-appointments check lives there.
   assert.match(settings, /await store\.saveClinicSettings\(\{ section, patch, expectedUpdatedAt: store\.clinic\?\.updated_at \}\)/);
   assert.match(settings, /await store\.updateNow\('clinic', store\.clinic\.id, patch\)/);
-  assert.match(settings, /Creating branches and changing staff are still paused/);
+  assert.match(settings, /Inviting someone by email is the last thing not built/);
 });

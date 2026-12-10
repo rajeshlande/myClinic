@@ -115,7 +115,7 @@ test('schema 38 is the one door to the clinic row', () => {
   const sql = source('supabase/schema.sql');
   const start = sql.indexOf('§38 · CLINIC SETTINGS, SAVED BY THE OWNER');
   assert.ok(start > 0, 'the migration is in the file');
-  const block = sql.slice(start);
+  const block = sql.slice(start, sql.indexOf('end $migration38$;', start));
   assert.match(block, /create or replace function public\.save_clinic_settings\(p_request_id uuid, p_settings jsonb\)/);
   assert.match(block, /security definer set search_path = public/);
   assert.match(block, /not public\.has_role\(v_clinic, array\['owner'\]\)/);
@@ -146,7 +146,7 @@ test('the screen saves settings through the server, not through the table', () =
   assert.doesNotMatch(settings, /Live clinic settings are temporarily disabled/);
   // The provider hands it out; confirmed-writes owns the RPC.
   const store = source('src/lib/store.jsx');
-  assert.match(store, /saveInvoice, issueInvoice, saveClinicSettings, remove/);
+  assert.match(store, /saveInvoice, issueInvoice, saveClinicSettings, saveStaff, remove/);
   const writes = source('src/lib/confirmed-writes.mjs');
   assert.match(writes, /supabase\.rpc\('save_clinic_settings', \{/);
   assert.match(writes, /p_settings: clinicSettingsPayload\(\{ clinicId: clinicId\(\), section, patch, expectedUpdatedAt \}\)/);
@@ -156,7 +156,11 @@ test('the screen saves settings through the server, not through the table', () =
   assert.match(body, /Nothing was queued/);
 });
 
-test('the staff and branch pause is still stated where it is hit', () => {
-  // Schema 38 does settings only. Row 7's other half is still refused, and the screen still says so.
-  assert.match(source('src/pages/Settings.jsx'), /Creating branches and changing staff are still paused/);
+test('what is still refused is still stated where it is hit', () => {
+  // Schema 38 did settings; 39 does the roster and branches. Invitations are the last refusal, and the
+  // Settings screen names exactly that — not a pause over work that now saves.
+  const settings = source('src/pages/Settings.jsx');
+  assert.match(settings, /Inviting someone by email is the last thing not built/);
+  assert.doesNotMatch(settings, /Creating branches and changing staff are still paused/);
+  assert.doesNotMatch(settings, /Clinic profile, fees, hours, branding, booking link and tax settings save only with an online/);
 });

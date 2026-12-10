@@ -99,7 +99,7 @@ test('lists, reports, day close, invitations and seat meters answer the same sco
   assert.match(team, /activeBranchRows\.some\(\(b\) => b\.id === invite\.branchId\)/);
   assert.match(team, /store\.assignStaffBranches\(seatRow\.id, \[invite\.branchId\]\)/);
   assert.match(store, /Live invitations are temporarily disabled/);
-  assert.match(store, /Live staff branch changes are temporarily disabled/);
+  assert.match(store, /set_staff_branches/);
   assert.match(store, /seatUsageCounts\(state\.staff, state\.branches\)/);
   assert.match(adapter, /branches: Math\.max\(1, activeBranches\)/);
 });

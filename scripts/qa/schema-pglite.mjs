@@ -1016,6 +1016,116 @@ await signIn(seat.ownerA);
 const stillReadable = (await rows('select name, consultation_fee_paise from public.clinics where id = $1', [clinicA]))[0];
 check('the clinic row is still readable by its own seats', !!stillReadable?.name, String(stillReadable?.name));
 
+// ---- schema 39 · the roster, written by the owner
+const staffSql = 'select public.save_staff($1, $2::jsonb) as r';
+const staffPayload = (clinic, fields) => JSON.stringify({ clinic_id: clinic, ...fields });
+const saveStaff = async (clinic, fields) => (await rows(staffSql, [newRequest(), staffPayload(clinic, fields)]))[0].r;
+
+await signIn(seat.ownerA);
+const newDoctor = await saveStaff(clinicA, {
+  full_name: 'Dr Rao', role: 'doctor', specialty: 'Paediatrics', registration_no: 'MH-1234',
+  color: '#0f766e', slot_minutes: 20, fee_paise: 50000, follow_up_fee_paise: 25000,
+  sessions: [{ start: '10:00', end: '13:00' }],
+});
+check('the owner adds a doctor, and the database keeps the row',
+  newDoctor?.staff?.full_name === 'Dr Rao' && newDoctor.staff.role === 'doctor',
+  `${newDoctor?.staff?.full_name} ${newDoctor?.staff?.role}`);
+check('the legacy day pair is derived from the sessions, never trusted',
+  newDoctor?.staff?.day_start === '10:00:00' && newDoctor.staff.day_end === '13:00:00',
+  `${newDoctor?.staff?.day_start} ${newDoctor?.staff?.day_end}`);
+const seated = (await operatorRows('select count(*)::int as n from public.staff_branches where staff_id = $1 and active',
+  [newDoctor?.staff?.id]))[0].n;
+check('a new seat is put somewhere: the default branch is assigned', seated === 1, `${seated} branches`);
+
+const outsideHours = await refuse(staffSql, [newRequest(), staffPayload(clinicA, {
+  full_name: 'Dr Night', role: 'doctor', sessions: [{ start: '05:00', end: '07:00' }],
+})]);
+check('a doctor whose hours sit outside the clinic’s is refused, and told which way',
+  /must sit inside the clinic/.test(outsideHours) && /widen the clinic hours/.test(outsideHours), outsideHours || 'ALLOWED');
+
+const secondOwner = await refuse(staffSql, [newRequest(), staffPayload(clinicA, { full_name: 'Owner Two', role: 'owner' })]);
+check('ownership is not a dropdown: a second owner is refused',
+  /a clinic has one owner/.test(secondOwner), secondOwner || 'ALLOWED');
+
+const deskStaffId = (await operatorRows("select id from public.staff where clinic_id = $1 and role = 'frontdesk'", [clinicA]))[0].id;
+await signIn(seat.deskA);
+const deskAdds = await refuse(staffSql, [newRequest(), staffPayload(clinicA, { full_name: 'Dr Desk', role: 'doctor' })]);
+check('the front desk cannot add staff', /only the clinic owner can add or change staff/.test(deskAdds), deskAdds || 'ALLOWED');
+
+// A member keeps control of their own contact details, and of nothing else.
+const ownPhone = await refuse(staffSql, [newRequest(), staffPayload(clinicA, {
+  staff_id: deskStaffId, phone: '9000011111',
+})]);
+check('a member may correct their own phone number', ownPhone === '', ownPhone || 'refused');
+const ownRole = await refuse(staffSql, [newRequest(), staffPayload(clinicA, {
+  staff_id: deskStaffId, role: 'doctor',
+})]);
+check('a member cannot promote themselves', /you can change your own name, phone, colour and registration details/.test(ownRole), ownRole || 'ALLOWED');
+
+await signIn(seat.ownerA);
+const ownerSeat = (await operatorRows("select id from public.staff where clinic_id = $1 and role = 'owner'", [clinicA]))[0].id;
+const ownerSeatEdit = await refuse(staffSql, [newRequest(), staffPayload(clinicA, { staff_id: ownerSeat, active: false })]);
+check('the owner’s own seat is not edited from the roster',
+  /owner account is changed from your account screen/.test(ownerSeatEdit), ownerSeatEdit || 'ALLOWED');
+
+const deactivated = await saveStaff(clinicA, { staff_id: newDoctor.staff.id, active: false });
+check('the owner deactivates a seat, and it stays a row', deactivated?.staff?.active === false, String(deactivated?.staff?.active));
+
+// The branch cap is the database's, not the screen's: growth includes one branch and this clinic has it.
+const branchCap = await refuse('select public.create_branch($1, $2)', [clinicA, 'Kharghar']);
+check('a second branch is refused on a one-branch plan, by the function that owns the cap',
+  /growth plan allows 1 branch/.test(branchCap), branchCap || 'ALLOWED');
+
+// Two branches exist, and a non-owner works in one of them.
+await operatorRows(`insert into public.branches (clinic_id, name, code) values ($1, 'Panvel', 'PANVEL'), ($1, 'Kharghar', 'KHARGHAR')`,
+  [clinicA]);
+const allBranches = (await operatorRows('select id from public.branches where clinic_id = $1 and active order by created_at', [clinicA])).map((r) => r.id);
+check('the clinic now has three branches to assign', allBranches.length >= 3, `${allBranches.length} branches`);
+
+await signIn(seat.ownerA);
+const twoBranches = await refuse(staffSql, [newRequest(), staffPayload(clinicA, {
+  staff_id: newDoctor.staff.id, active: true, branch_ids: [allBranches[0], allBranches[1]],
+})]);
+check('a doctor works in one branch, and two is refused', /only an owner works across more than one branch/.test(twoBranches), twoBranches || 'ALLOWED');
+const oneBranch = await saveStaff(clinicA, { staff_id: newDoctor.staff.id, branch_ids: [allBranches[1]] });
+const assigned = (await operatorRows(`select b.id from public.staff_branches sb join public.branches b on b.id = sb.branch_id
+  where sb.staff_id = $1 and sb.active`, [oneBranch.staff.id])).map((r) => r.id);
+check('assigning one branch lands, and the previous assignment is retired', assigned.length === 1 && assigned[0] === allBranches[1], assigned.join(','));
+
+// The seat limit, on a clinic that is on the smallest plan.
+await operatorRows(`insert into auth.users (id, email) values ($1, 'ownerC@qa.local') on conflict do nothing`,
+  ['55555555-5555-4555-8555-555555555555']);
+const clinicC = (await operatorRows(`insert into public.clinics (name, slug, phone, address) values ('QA C', 'qa-c', '3', 'z') returning id`))[0].id;
+await operatorRows(`insert into public.staff (clinic_id, user_id, full_name, role) values ($1, $2, 'Owner C', 'owner')`,
+  [clinicC, '55555555-5555-4555-8555-555555555555']);
+await operatorRows(`insert into public.clinic_subscriptions (clinic_id, plan, status) values ($1, 'solo', 'active')`, [clinicC]);
+await signIn('55555555-5555-4555-8555-555555555555');
+const soloDesk = await saveStaff(clinicC, { full_name: 'Desk C', role: 'frontdesk' });
+check('a solo plan takes one front-desk seat', soloDesk?.staff?.role === 'frontdesk', String(soloDesk?.staff?.role));
+const soloDeskTwo = await refuse(staffSql, [newRequest(), staffPayload(clinicC, { full_name: 'Desk C2', role: 'frontdesk' })]);
+check('and the second is refused in words that say what to do',
+  /solo plan includes 1 frontdesk seat/.test(soloDeskTwo) && /deactivate someone, or move to a bigger plan/.test(soloDeskTwo),
+  soloDeskTwo || 'ALLOWED');
+const soloDoctor = await refuse(staffSql, [newRequest(), staffPayload(clinicC, { full_name: 'Dr C', role: 'doctor' })]);
+check('the owner already holds the one doctor seat on that plan', /all in use/.test(soloDoctor), soloDoctor || 'ALLOWED');
+
+// Replay is a lookup; the direct write is gone.
+const oneStaffRequest = newRequest();
+const firstSeat = (await rows(staffSql, [oneStaffRequest, staffPayload(clinicC, { full_name: 'Replay Staff', role: 'frontdesk', active: false })]))[0].r;
+const replaySeat = (await rows(staffSql, [oneStaffRequest, staffPayload(clinicC, { full_name: 'Something Else', role: 'frontdesk' })]))[0].r;
+check('replaying one request id returns the row it wrote, and writes nothing new',
+  replaySeat?.staff?.full_name === 'Replay Staff' && replaySeat.staff.id === firstSeat.staff.id,
+  String(replaySeat?.staff?.full_name));
+
+const directStaff = await refuse(`insert into public.staff (clinic_id, full_name, role) values ($1, 'Ghost', 'doctor')`, [clinicC]);
+const directStaffEdit = await refuse('update public.staff set role = $1 where id = $2', ['doctor', soloDesk.staff.id]);
+check('no seat can insert a staff row directly', /permission denied/.test(directStaff), directStaff || 'ALLOWED');
+check('nor edit one directly', /permission denied/.test(directStaffEdit), directStaffEdit || 'ALLOWED');
+
+const staffLog = (await logRows()).filter((r) => r.table_name === 'staff');
+check('the roster change is in the audit trail', staffLog.length > 0, `${staffLog.length} entries`);
+
+await signIn(seat.ownerA);
 // Clinical notes are the doctor's: the front desk cannot write them.
 await signIn(seat.deskA);
 const deskVisit = await refuse(saveVisitSql, [newRequest(), visitPayload({ patient_id: bookPatient2.id, appointment_id: null })]);

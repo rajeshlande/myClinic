@@ -30,6 +30,7 @@ import {
   daysLeft, inviteDefaults, inviteEmailError, inviteLink as buildInviteLink, pendingInvites, inviteState,
 } from '../lib/invites.mjs';
 import { guardWrite } from '../components/LicenseBanner.jsx';
+import { buildStaffPayload, canManageStaff } from '../lib/staff-write.mjs';
 
 export default function Team() {
   const { Button, Field, Input, Select } = useKit();
@@ -93,54 +94,33 @@ export default function Team() {
   }
 
   async function save() {
-    if (!canManage) { toast.error('Only an active owner can manage demo staff. Live staff management is temporarily disabled.'); return; }
-    if (!draft.full_name.trim()) { toast.error('Add the person’s name.'); return; }
-    const transitionError = validateStaffTransition(editing, draft);
-    if (transitionError) { toast.error(transitionError); return; }
-    if (!seasonCheck(draft.role, editing, draft.active !== false)) return;
-    let fees = { fee: 0, followUp: 0 };
-    if (draft.role !== 'frontdesk') {
-      try { fees = doctorFees(draft.fee, draft.follow_up_fee); }
-      catch (e) { toast.error(e.message); return; }
-    }
-
-    // A doctor's hours must sit inside one of the clinic's sessions: the evening
-    // doctor cannot be booked at 10 AM because the screen offered it.
-    let hours = null;
-    if (draft.role !== 'frontdesk') {
-      hours = validateDoctorSessions(draft.sessions, clinicSessions(store.clinic), { label: `${draft.full_name.trim() || 'Doctor'}'s hours` });
-      if (!hours.ok) { toast.error(hours.error); return; }
-    }
+    if (!canManage) { toast.error(canManageStaff(store.role).why); return; }
+    let fields;
+    try {
+      // One builder for both transports: the same fees, the same hours-inside-the-clinic rule, the same
+      // refusal sentences — the only difference is who checks them twice.
+      fields = buildStaffPayload({ draft, editing, clinic: store.clinic });
+    } catch (e) { toast.error(e.message); return; }
+    if (editing && !seasonCheck(editing.role, editing, fields.active)) return;
+    if (!editing && !seasonCheck(fields.role)) return;
     setSaving(true);
     try {
-      const payload = {
-        full_name: draft.full_name.trim(),
-        role: draft.role,
-        specialty: draft.specialty,
-        qualification: draft.qualification,
-        registration_no: draft.registration_no,
-        phone: draft.phone,
-        email: draft.email,
-        color: draft.color,
-        // The legacy pair stays written as the outer edges of the doctor's day so
-        // an older screen — and the pre-1.13 public booking page — still agrees.
-        day_start: hours?.sessions?.[0]?.start ?? draft.day_start,
-        day_end: hours?.sessions?.[hours.sessions.length - 1]?.end ?? draft.day_end,
-        sessions: hours?.sessions ?? [],
-        closed_weekdays: normaliseWeekdays(draft.closed_weekdays),
-        closed_dates: normaliseDates(draft.closed_dates),
-        slot_minutes: Number(draft.slot_minutes) || 15,
-        fee_paise: fees.fee,
-        follow_up_fee_paise: fees.followUp,
-        active: draft.active !== false,
-      };
-      if (editing) {
+      if (store.mode === 'live') {
+        const { staff } = await store.saveStaff({
+          staffId: editing?.id ?? null,
+          fields,
+          expectedUpdatedAt: editing?.updated_at ?? null,
+        });
+        toast.success(editing
+          ? `${staff.full_name} · saved — confirmed by the server.`
+          : `${staff.full_name} joined the clinic — confirmed by the server.`);
+      } else if (editing) {
         // A role change is an owner operation and is mirrored by staff_guard() in Postgres.
-        await store.update('staff', editing.id, payload);
+        await store.update('staff', editing.id, fields);
         toast.success('Staff record updated.');
       } else {
-        await store.create('staff', payload);
-        toast.success(`${payload.full_name} added to the demo clinic.`);
+        await store.create('staff', fields);
+        toast.success(`${fields.full_name} added to the demo clinic.`);
       }
       setFormOpen(false);
     } catch (e) {
@@ -161,13 +141,24 @@ export default function Team() {
     if (!canManage || member.role === 'owner') return;
     if (!seasonCheck(member.role, member, member.active === false)) return;
     try {
-      await store.update('staff', member.id, { active: !member.active });
+      if (store.mode === 'live') {
+        await store.saveStaff({
+          staffId: member.id, fields: { active: !member.active },
+          expectedUpdatedAt: member.updated_at ?? null,
+        });
+      } else {
+        await store.update('staff', member.id, { active: !member.active });
+      }
       toast.info(`${member.full_name} ${member.active ? 'deactivated' : 'reactivated'}.`);
     } catch (e) { toast.error(e.message ?? 'Could not update.'); }
   }
 
   async function sendInvite() {
     if (!canManage) return;
+    if (store.mode === 'live') {
+      toast.error('Invitations are not built yet — add the seat here and it works as soon as they sign in. Nothing was sent.');
+      return;
+    }
     const emailError = inviteEmailError(invite.email);
     if (emailError) { toast.error(emailError); return; }
     if (!seasonCheck(invite.role)) return;
@@ -259,7 +250,7 @@ export default function Team() {
         {canManage ? <Button variant="primary" icon={Plus} onClick={openNew}>Add doctor / staff</Button> : null}
       </div>
 
-      {store.mode === 'live' ? <Card className="pad"><p role="alert" className="small">Live staff and invitation changes are temporarily disabled until server authorization, invitations and scheduling are verified. No access change has been saved.</p></Card> : null}
+      {store.mode === 'live' ? <Card className="pad"><p role="status" className="small">Staff records are saved by the server — adding, editing, deactivating and branch assignment land in one transaction, with the plan’s seat limit refused before anything is written. Invitations are the one thing not built yet: adding a seat here works, and it is claimed when that person signs in with the same email.</p></Card> : null}
       <Tabs
         ariaLabel="Team sections"
         value={tab} onChange={setTab}

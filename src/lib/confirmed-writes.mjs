@@ -1,7 +1,7 @@
 /**
- * The nine writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
+ * The ten writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
  * payments (33), the day close (34), the void (35), the bill written by hand (36), the correction (37),
- * and clinic settings (38).
+ * clinic settings (38), and the roster (39).
  *
  * These lived in the provider until 1.49.0, and the line-budget ratchet in the test suite stopped it:
  * `store.jsx` must stay under 1300 lines, because a provider that absorbs every feature is how a
@@ -31,6 +31,7 @@ import {
   describeInvoiceWriteError, invoicePayload, issuePayload, readInvoiceResponse,
 } from './invoice-write.mjs';
 import { clinicSettingsPayload, describeSettingsWriteError, readSettingsResponse } from './settings-write.mjs';
+import { describeStaffWriteError, readStaffResponse, staffPayload } from './staff-write.mjs';
 import { today } from './logic.mjs';
 
 /**
@@ -575,9 +576,49 @@ export function createConfirmedWrites({
     return { clinic };
   }
 
+  /**
+   * Save one roster row (schema 39).
+   *
+   * The live path is the RPC and nothing else: `insert/update/delete on public.staff` is revoked from every
+   * seat, so this is the only door, and the seat limit, the ownership rule and the hours-inside-the-clinic
+   * rule are answered by the database rather than by whichever build is open.
+   *
+   * Demo keeps the provider's own path — the demo roster is fictional and has no server to ask.
+   */
+  async function saveStaff({ staffId = null, fields = {}, expectedUpdatedAt = null } = {}) {
+    if (mode !== 'live') {
+      throw new Error('The roster is saved by the server in a live workspace; the demo workspace uses its own path.');
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so no staff change can be saved.');
+    if (!clinicId()) throw new Error('Open a clinic before changing the roster.');
+    if (!isOnline()) {
+      throw new Error('Staff changes are confirmed by the server, so nothing was saved while you are offline. Nothing was queued.');
+    }
+
+    const { data, error } = await supabase.rpc('save_staff', {
+      p_request_id: newClientId(),
+      p_staff: staffPayload({ clinicId: clinicId(), staffId, fields, expectedUpdatedAt }),
+    });
+    if (error) throw new Error(describeStaffWriteError(error));
+
+    const { staff, branchIds } = readStaffResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      staff: [staff, ...(prev.staff ?? []).filter((row) => row.id !== staff.id)],
+      // The assignments are the function's answer, not a guess: an old assignment it retired must go quiet.
+      staffBranches: branchIds.length
+        ? [
+          ...(prev.staffBranches ?? []).filter((row) => row.staff_id !== staff.id),
+          ...branchIds.map((branchId) => ({ staff_id: staff.id, branch_id: branchId, active: true })),
+        ]
+        : (prev.staffBranches ?? []),
+    }));
+    return { staff, branchIds };
+  }
+
   return {
     savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone,
     recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice,
-    saveClinicSettings,
+    saveClinicSettings, saveStaff,
   };
 }
