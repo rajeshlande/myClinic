@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.55.0';
+export const APP_VERSION = '1.55.1';
 export const SCHEMA_VERSION = 37;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.55.1', date: '2026-12-10', schema: 37,
+    highlights: [
+      'The yellow safety strip is gone — it named the writes that were refused, and there are none left to name.',
+      'The queue guard and the SQL lock it pointed at are unchanged; the strip was never the lock.',
+      'Staff and branch writes still refuse, and say so on the Settings screen where they happen.',
+    ],
+  },
   {
     version: '1.55.0', date: '2026-12-10', schema: 37,
     highlights: [

@@ -6,7 +6,9 @@ payments via `record_payment()` / `reverse_payment()`, and the day close via `cl
 `void_invoice()` and `save_invoice()` / `issue_invoice()` — both billing shapes that are not a payment, including
 the owner's correction of an issued bill. Each is exercised against a
 real PostgreSQL in `scripts/qa/schema-pglite.mjs`, and each screen was repointed in the same commit that
-shipped its RPC. Remaining: **staff/clinics** (7). Every billing write is now server-confirmed.
+shipped its RPC. Remaining: **staff/clinics** (7). Every billing and clinical write is server-confirmed, and the yellow
+safety strip retired in 1.55.1 with the last refusal it named — the queue guard and the SQL `revoke` are what
+was holding, and both are still asserted.
 
 The live write stop stays on until each row of the rollout table is ticked, and it is lifted **one
 table at a time**, never in one commit.

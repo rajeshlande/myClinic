@@ -305,7 +305,7 @@ export default function AppLayout() {
 
         <div className="page-wrap" style={{ padding: '0 20px' }}>
           <LicenseBanner />
-          {store.mode === 'live' ? <div role="alert" className="small" style={{ padding: '10px 12px', background: 'var(--warn-bg)', color: 'var(--warn-ink)', borderRadius: 5 }}><strong>Changing a bill is the owner's act, and only the owner's.</strong> A bill written by hand is saved by the server — as a draft with no number, or issued into the same series a visit's bill uses — and correcting one that has been issued re-derives what has been paid from the payment ledger rather than retyping it. The front desk can raise and issue bills but cannot change one afterwards. Patient records, tokens, bookings, visits, the bill a visit raises, payments, the day close, voiding a bill, writing and correcting a bill, clinic settings and your account <strong>are</strong> saved by the server. Do not use this build for patient care or billing until the staff and settings writes are done too.</div> : null}
+
         </div>
 
         <Outlet />

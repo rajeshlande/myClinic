@@ -28,16 +28,20 @@ test('the update check is pointed at the current version', () => {
   assert.match(pwa, /updatefound/);
 });
 
-test('the safety banner the shop sees comes from one place, and it is current', () => {
+test('the safety strip retired with the last refusal it named, and the locks did not', () => {
   const layout = read('src/components/AppLayout.jsx');
-  const hits = (read('src/components/AppLayout.jsx').match(/A bill written by hand/g) ?? []).length;
-  assert.equal(hits, 1, 'one sentence, one owner');
-  assert.match(layout, /Changing a bill is the owner's act/);
-  assert.doesNotMatch(layout, /editing or voiding an existing one/, '1.5x wording: voiding is server-confirmed now');
-  assert.doesNotMatch(layout, /A bill written by hand — a new invoice/);
-  // The other notice on the Settings screen is a different refusal and says so.
+  // One strip, one owner, and it is gone: every billing and clinical write is server-confirmed as of
+  // schema 37, so there is no clause left for it to name. The refusal that remains is staff/branches,
+  // and it says so on the screen where a person hits it.
+  assert.doesNotMatch(layout, /A bill written by hand/);
+  assert.doesNotMatch(layout, /Changing a bill is the owner's act/);
+  assert.doesNotMatch(layout, /Do not use this build for patient care or billing/);
   const settings = read('src/pages/Settings.jsx');
   assert.match(settings, /Creating branches and changing staff are still paused/);
+  // What the strip used to promise is held by code, which is where it always really lived.
+  const offline = read('src/lib/offline.js');
+  assert.match(offline, /GUARDED_FINAL_TABLES = Object\.freeze\(\[[^\]]*'invoices'/);
+  assert.match(read('supabase/schema.sql'), /revoke insert, update, delete on public\.invoices from anon, authenticated/);
 });
 
 test('the refusals these notices describe are enforced in code, not just described', () => {

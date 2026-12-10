@@ -3,6 +3,24 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.55.1] — 2026-12-10 · schema 37
+
+**The safety strip retires.** It has carried one job since 1.46: name the writes that are still refused, so
+nobody mistakes a working screen for a working bill. Schema 37 put the last of those behind the server, so the
+strip has nothing left to name — and a strip that keeps saying *do not use this build for billing* while every
+billing write is server-confirmed teaches people to ignore it. The owner's call, and the right one: remove it.
+
+What it was pointing at is untouched:
+
+- `GUARDED_FINAL_TABLES` in `src/lib/offline.js` still refuses a queued write to `invoices`, `staff`, `clinics`
+  and the rest — the assertion moved from the banner's wording to that line;
+- `revoke insert, update, delete on public.invoices from anon, authenticated` still holds, so the database is
+  the second lock whether or not a sentence mentions it;
+- staff and branch writes still refuse, and still say so on **Settings**, where somebody hits them.
+
+`tests/patient-write` and `tests/pwa-cache` now assert the absence of the strip *and* the presence of both
+locks, so retiring the sentence can never quietly retire the guard. **No schema change** — nothing to paste.
+
 ## [1.55.0] — 2026-12-10 · schema 37
 
 **The owner can correct a bill that has been issued.** Schema 36 let a bill be written and issued but refused
