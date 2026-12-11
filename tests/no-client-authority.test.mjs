@@ -133,11 +133,15 @@ test('the licence row publishes the authority and the queued check', async () =>
   assert.equal(licenseState({ status: 'active', plan: 'growth' }).authority, null);
 });
 
-test('the release pipeline fails if a licence secret ever reaches a bundle', () => {
+test('the release pipeline fails if the deleted verification code ever reaches a bundle', () => {
   const workflow = read('.github/workflows/pages.yml');
-  assert.match(workflow, /grep -rqi 'pepper' dist\/assets\/\*\.js/);
-  assert.match(workflow, /Licence secret in the bundle/);
-  assert.match(workflow, /grep -rqiE 'sb_secret\|service_role' dist\/assets\/\*\.js/);
+  // Narrowed in 1.60.1 after the first version of this gate failed a correct deploy: it looked for the *words*
+  // `service_role` / `sb_secret`, which appear in a good build because the app refuses such a key and the help text
+  // names it. See tests/build-guards.test.mjs for the rule that replaced it.
+  assert.match(workflow, /grep -rqE 'CENTRAL_SEAL_PEPPER\|sealLease\|openLease\|probeCentralReadiness'/);
+  assert.match(workflow, /Licence verification in the bundle/);
+  assert.match(workflow, /grep -rqE 'sb_secret_\[A-Za-z0-9_-\]\{8,\}\|sbp_\[A-Za-z0-9\]\{16,\}'/);
+  assert.doesNotMatch(workflow, /grep -rqiE 'sb_secret\|service_role'/, 'that pattern fails every correct build');
   // And the old client-side platform configuration is not passed to a build anywhere.
   assert.doesNotMatch(workflow, /VITE_CENTRAL/);
   assert.doesNotMatch(read('.github/workflows/ci.yml'), /VITE_CENTRAL/);

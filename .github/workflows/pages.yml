@@ -134,21 +134,36 @@ jobs:
               ;;
           esac
 
-          # A secret key must never be inlined into a browser bundle.
-          if [ -n "${VITE_SUPABASE_ANON_KEY:-}" ] && grep -qiE 'sb_secret|service_role' <<< "${VITE_SUPABASE_ANON_KEY}"; then
-            echo "::error title=Secret key in the bundle::VITE_SUPABASE_ANON_KEY looks like a service-role/secret key. Use the publishable (sb_publishable_...) or anon key instead."
-            status=1
+          # A secret key must never be inlined into a browser bundle. This tests the **value**, not the bundle: the
+          # words `service_role` and `sb_secret` appear in dist legally (the app's own load-time guard refuses such a
+          # key, the help text names it, the SDK checks its prefix), so grepping the output for them reports a fault on
+          # every correct build — which is exactly what 1.60.0 did. The rule lives in `scripts/qa/build-key-check.mjs`
+          # so it has tests.
+          if [ -n "${VITE_SUPABASE_ANON_KEY:-}" ]; then
+            if ! reason=$(node scripts/qa/build-key-check.mjs 2>&1); then
+              echo "::error title=Secret key in the build::VITE_SUPABASE_ANON_KEY is not a publishable key — ${reason}. Use the publishable (sb_publishable_...) or the anon key, and rotate whatever was pasted."
+              status=1
+            else
+              echo "  ✓ VITE_SUPABASE_ANON_KEY is a publishable key"
+            fi
           fi
 
           # ------------------------------------------------ the licence
           # The bundle holds no licence secret and no second project URL: since schema 41 the platform's answer is
           # applied server-side (`record_authority_answer`) and the browser only reads this clinic's own row.
-          if grep -rqiE 'sb_secret|service_role' dist/assets/*.js; then
-            echo "::error title=Privileged key in the bundle::A privileged Supabase key reached dist/assets. Everything here is served to every visitor — replace it with the publishable key and rotate the secret."
+          #
+          # These are the two checks that can be made about the *output*, and both look for things whose presence is
+          # unambiguous — a literal secret-shaped string, and the identifiers of the deleted client module. A bare
+          # word like "pepper" is not one of them: the changelog quotes it when describing what was removed.
+          if grep -rqE 'sb_secret_[A-Za-z0-9_-]{8,}|sbp_[A-Za-z0-9]{16,}' dist/assets/*.js; then
+            echo "::error title=Privileged key in the bundle::A literal secret-shaped key reached dist/assets. Everything here is served to every visitor — replace it with the publishable key and rotate the secret."
             status=1
           fi
-          if grep -rqi 'pepper' dist/assets/*.js; then
-            echo "::error title=Licence secret in the bundle::The string 'pepper' reached dist/assets. The seal pepper belongs in the license-sync function's environment, never in a downloadable file."
+          # `sync_clinic_subscription` is deliberately not in this pattern: the cross-repo contract file quotes its name
+          # in a description (`plans.mjs` imports that JSON), and the RPC is still the platform's own — which the Edge
+          # Function calls with a server-side secret. What may not be in the bundle is the *verifying* code.
+          if grep -rqE 'CENTRAL_SEAL_PEPPER|sealLease|openLease|probeCentralReadiness' dist/assets/*.js; then
+            echo "::error title=Licence verification in the bundle::Code that verifies a platform answer is back in dist/assets. That belongs to the license-sync function; the browser reads the clinic's own licence row."
             status=1
           fi
 

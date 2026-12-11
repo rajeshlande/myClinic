@@ -3,6 +3,29 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.60.1] — 2026-12-10 · schema 41 (no migration)
+
+**The deploy gate failed a correct build.** 1.60.0 added a bundle check that greps `dist/assets` for
+`service_role` and `sb_secret`. Both strings are in a *good* bundle, for three legitimate reasons: `src/lib/supabase.js`
+refuses such a key at load time, the sign-in help names it when telling an owner never to paste one, and the Supabase
+SDK checks its prefix. So the Pages job went red on a build where nothing was wrong, and the live site stayed on
+1.59.3.
+
+- **The key check now tests the value being inlined**, which is the thing that can actually be fatal — a `VITE_` value
+  is published to every visitor. `scripts/qa/build-key-check.mjs` refuses `sb_secret_`/`sbp_` prefixes and decodes a
+  legacy JWT to read its `role`, which is the only way to catch a service key in the old format.
+- **The bundle checks look for strings whose presence is unambiguous**: a literal secret-shaped key
+  (`sb_secret_[A-Za-z0-9_-]{8,}`), and the identifiers of the deleted client module
+  (`CENTRAL_SEAL_PEPPER|sealLease|openLease|probeCentralReadiness`). The bare word `pepper` is out of the check — the
+  changelog quotes it when describing what was removed, and a gate that fires on prose is a gate people learn to
+  ignore.
+- **The rule has tests**, in `tests/build-guards.test.mjs`: publishable keys pass, secret prefixes and
+  `role: service_role` JWTs fail, an unreadable JWT fails closed, and neither of 1.60.0's two bad patterns may
+  return. The whole step was also run end to end locally against a real build, in both directions.
+
+Nothing about the app changed: 1.60.0's licence work is unaffected, and 1.60.1 exists only so the deploy can go
+green.
+
 ## [1.60.0] — 2026-12-10 · schema 41 (no migration)
 
 **The browser stops having an opinion about the licence.** The database half shipped in 1.59.0: no write to
