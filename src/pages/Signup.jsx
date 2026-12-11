@@ -12,6 +12,10 @@ export default function Signup() {
   const [form, setForm] = useState({ fullName: '', email: '', password: '', clinicName: '' });
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  // An invitation redeemed with no mail server. `signUp` answers with no session, which means the clinic has
+  // "Confirm email" switched on and the confirmation would have to arrive by mail — and a project without SMTP
+  // cannot send it to anybody outside its own organisation. Saying "we sent a link" there is a dead end.
+  const [needsConfirm, setNeedsConfirm] = useState(false);
   const [localError, setLocalError] = useState('');
   // Someone arriving from an invitation is joining a clinic, not creating one.
   const [inviteToken, setInviteToken] = useState('');
@@ -38,8 +42,26 @@ export default function Signup() {
       // Both paths end at the app: a new owner is redirected to onboarding by the
       // router, while an invitee has their seat granted on the first load.
       if (data?.session) navigate('/app/dashboard');
-      else setSent(true);
+      else { setSent(true); if (inviteToken) setNeedsConfirm(true); }
     } catch { /* surfaced via context */ } finally { setBusy(false); }
+  }
+
+  if (sent && needsConfirm) {
+    return (
+      <AuthShell title="The clinic has not set up email yet" sub={`The account for ${form.email} was created, but this clinic asks for a confirmed address and cannot send mail.`}>
+        <div className="card pad" style={{ background: 'var(--warn-bg)', border: '1px solid color-mix(in srgb, var(--warn) 30%, transparent)' }}>
+          <div className="row" style={{ gap: 9, color: 'var(--warn)' }}><TriangleAlert size={16} /><strong>One setting away</strong></div>
+          <p className="small" style={{ marginTop: 6, color: 'var(--text-2)' }}>
+            Ask the clinic owner to open Supabase → <strong>Authentication → Providers → Email</strong> and switch
+            <strong> Confirm email</strong> off, then try this link again with the same address. Nothing else needs
+            changing: your invitation is still waiting, and it is granted the moment you are signed in.
+          </p>
+        </div>
+        <Button variant="subtle" block onClick={() => navigate(`/signup?invite=${encodeURIComponent(inviteToken)}`)}>
+          Try again with this invitation
+        </Button>
+      </AuthShell>
+    );
   }
 
   if (sent) {

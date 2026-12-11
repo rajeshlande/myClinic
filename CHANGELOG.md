@@ -3,6 +3,26 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.63.0] — 2026-12-11 · schema 43 (no migration)
+
+**An invitation you send yourself.** The owner's instruction was plain: no Edge Function, so no Deno deploy — and
+an invitation must still reach a doctor. It can: the database creates it, and the link is the delivery.
+
+- **Creating an invitation puts the link in your hand.** The modal no longer closes and emails on the way out; it
+  opens the message in full with **Copy link** and **WhatsApp** (a `wa.me` share — you pick the chat and press send
+  there), the server's own expiry date, and the reminder that the person sets their own password.
+- **Emailing became optional instead of automatic.** Until this release `sendInvite()` called the mail function
+  every time, so a project that had not deployed it answered with a refusal and left the owner holding a row
+  instead of a link. *Send by email* is now one item in the row's ⋯ menu, labelled for what it needs.
+- **The dead end is named.** A new account created from an invitation with no mail server used to be told "we sent
+  a confirmation link" that could never arrive. It now says the clinic has not set up email, and names the one
+  setting — **Authentication → Providers → Email → Confirm email off** — after which signing up signs you in and
+  `accept_invite()` grants the seat.
+- Row column: `Not emailed — link only`, which is a fact about invitations sent by hand, not a failure.
+- `docs/SUPABASE-SETUP.md`: "Invitations without a mail server" is the default path; SMTP and the function are
+  documented as optional, with the cost stated (no *Forgot password* mail until SMTP exists).
+- 1,222 tests.
+
 ## [1.62.3] — 2026-12-11 · schema 43 (no migration)
 
 **A missing tool is not a type error.** `npm run deploy:function` type-checks first, which is right — but on

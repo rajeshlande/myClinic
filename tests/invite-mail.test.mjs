@@ -81,7 +81,7 @@ test('the answer is the row the server stamped, or a thrown sentence', async () 
 
 test('the delivery note says what happened, not what was hoped', () => {
   const now = new Date('2026-12-11T12:00:00Z');
-  assert.equal(inviteDeliveryNote({ send_count: 0 }), 'Not sent yet');
+  assert.equal(inviteDeliveryNote({ send_count: 0 }), 'Not emailed — link only');
   assert.match(inviteDeliveryNote({ sent_at: now.toISOString(), send_count: 1 }, { now }), /^Sent /);
   assert.match(inviteDeliveryNote({ sent_at: '2026-12-01T06:00:00Z', send_count: 2 }, { now }), /Sent 2×/);
   assert.equal(inviteDeliveryNote({ sent_at: now.toISOString(), send_count: 1, last_send_error: 'smtp_not_authorised' }, { now }),
@@ -141,13 +141,23 @@ test('the demo workspace and an offline device refuse instead of pretending', as
   await assert.rejects(() => offline.sendInviteEmail({ id: 'i1' }), /offline[\s\S]*Nothing was queued/);
 });
 
-test('the Team screen sends on create, shows the record, and keeps the link', () => {
+test('the Team screen hands the link over on create, and emails only when asked', () => {
   const team = read('src/pages/Team.jsx');
-  assert.match(team, /await sendEmail\(created\);/, 'the invitation is emailed as part of inviting');
+  // 1.63.0 reversed a 1.62.0 decision. Creating the invitation used to email it on the way out, so a project
+  // with no mail function answered with a refusal and the owner was left holding a row instead of a link.
+  assert.match(team, /setJustCreated\(created\);/, 'the link is put in hand the moment the invitation exists');
+  assert.doesNotMatch(
+    team,
+    /await sendEmail\(created\);/,
+    'creating an invitation must not email it: the mail function is optional',
+  );
+  assert.match(team, /sendEmail\(row\)/, 'emailing stays available from the row');
   assert.match(team, /await store\.sendInviteEmail\(inviteRow\)/);
   assert.match(team, /toast\.error\(e\.message \?\? 'The invitation was not sent\./);
   assert.match(team, /inviteDeliveryNote\(row\)/, 'the row says whether it went');
   assert.match(team, /label: row\.sent_at \? 'Send by email again' : 'Send by email'/);
+  assert.match(team, /hint: 'Optional — needs the mail function deployed; the link always works'/, 'email is offered as optional, not as the path');
+  assert.match(team, /shareInvite\(row\)/, 'WhatsApp is a first-class way to hand the link over');
   assert.match(team, /label: 'Copy invite link'/, 'the fallback that works with no mail server stays');
   assert.match(team, /Emailed by the server, and granted the first time they sign in/);
   // No standing warning about a healthy flow, and no claim that a send happened before it did.

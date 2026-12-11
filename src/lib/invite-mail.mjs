@@ -97,7 +97,9 @@ export function inviteDeliveryNote(invite, { now = new Date() } = {}) {
   if (invite.last_send_error) {
     return count > 1 ? `Last attempt failed · ${count} tries` : 'Last attempt failed';
   }
-  if (!invite.sent_at) return 'Not sent yet';
+  // Nothing was emailed — which is the normal case for a clinic that sends the link itself, so the column says
+  // what happened instead of implying a queue that is still trying.
+  if (!invite.sent_at) return 'Not emailed — link only';
   const when = new Date(invite.sent_at);
   const sameDay = when.toDateString() === now.toDateString();
   const time = when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });

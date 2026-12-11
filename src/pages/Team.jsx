@@ -30,11 +30,12 @@ import {
   daysLeft, inviteDefaults, inviteEmailError, inviteLink as buildInviteLink, pendingInvites, inviteState,
 } from '../lib/invites.mjs';
 import { inviteDeliveryNote, inviteSentSentence } from '../lib/invite-mail.mjs';
+import { inviteExpiryNote, inviteMessage, invitationCreatedSentence, whatsAppHref } from '../lib/invite-share.mjs';
 import { guardWrite } from '../components/LicenseBanner.jsx';
 import { buildStaffPayload, canManageStaff } from '../lib/staff-write.mjs';
 
 export default function Team() {
-  const { Button, Field, Input, Select } = useKit();
+  const { Button, Field, Input, Select, Textarea } = useKit();
   const store = useStore();
   const toast = useToast();
   const plan = currentPlan(store);
@@ -42,6 +43,10 @@ export default function Team() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  // The invitation that was just created, and the link that has to reach the person holding the phone. Until
+  // 1.63.0 the modal closed itself and tried to email the invitation on the way out, so a project with no mail
+  // function answered with a refusal and the owner was left with a row to hunt for and no link in hand.
+  const [justCreated, setJustCreated] = useState(null);
   const activeBranchRows = (store.branches ?? []).filter((b) => b?.id && b.active !== false);
   const blankInvite = () => ({
     email: '', role: 'frontdesk', name: '', specialty: '', qualification: '',
@@ -179,9 +184,10 @@ export default function Team() {
         });
         setInvite(blankInvite());
         setInviteOpen(false);
-        // The row exists now; the email is a second, separate act (schema 43) because a mail server can refuse
-        // and the invitation must survive that. A refusal is said here, with the link still to hand.
-        await sendEmail(created);
+        // The invitation exists now. Email is a separate, optional act: an owner who has not deployed the mail
+        // function — or who would rather send a WhatsApp — is not made to fail at one first. The link goes in
+        // their hand immediately, which is the whole of what creating an invitation requires.
+        setJustCreated(created);
         return;
       }
       // The demo creates a local seat; it never sends an invitation.
@@ -226,14 +232,32 @@ export default function Team() {
     }
   }
 
-  function copyInvite(inviteRow, role, email) {
-    const link = buildInviteLink(inviteRow?.token ?? '', {});
-    if (!inviteRow?.token || inviteState(inviteRow) !== 'pending') { toast.error('This invitation is unavailable or expired.'); return; }
-    const text = `Join ${store.clinic?.name} on myClinic as ${(role ?? inviteRow.role) === 'doctor' ? 'a doctor' : 'front desk'}: ${link}`;
+  /** The invitation's message, or null when the row has no usable token (expired, withdrawn, accepted). */
+  function inviteText(inviteRow) {
+    if (!inviteRow?.token || inviteState(inviteRow) !== 'pending') return null;
+    return inviteMessage({
+      clinicName: store.clinic?.name,
+      role: inviteRow.role,
+      link: buildInviteLink(inviteRow.token, {}),
+    });
+  }
+
+  function copyInvite(inviteRow) {
+    const text = inviteText(inviteRow);
+    if (!text) { toast.error('This invitation is unavailable or expired.'); return; }
     navigator.clipboard?.writeText(text)
-      .then(() => toast.success('Invitation link copied — send it on WhatsApp or email.'))
-      .catch(() => toast.error('Clipboard blocked — select the link and copy it.'));
-    void email;
+      .then(() => toast.success('Invitation link copied — send it on WhatsApp or by message. Nothing is emailed.'))
+      .catch(() => toast.error('Clipboard blocked — open the link and copy it from there.'));
+  }
+
+  /**
+   * The link in a WhatsApp share, ready to hand over. Sends nothing itself: WhatsApp opens with the message
+   * filled in and the owner chooses the chat and presses send there.
+   */
+  function shareInvite(inviteRow) {
+    const text = inviteText(inviteRow);
+    if (!text) { toast.error('This invitation is unavailable or expired.'); return; }
+    window.open(whatsAppHref(text), '_blank', 'noopener,noreferrer');
   }
 
   const pending = pendingInvites(store.invites ?? []);
@@ -258,7 +282,7 @@ export default function Team() {
     {
       // The fact this column exists for: an invitation the clinic thinks it sent and one it only copied are
       // different things, and until schema 43 the screen could not tell them apart.
-      key: 'sent', header: 'Email', priority: 2, width: 132,
+      key: 'sent', header: 'Email', priority: 2, width: 148,
       render: (row) => <span className={row.last_send_error ? 'small' : 'small muted'}>{inviteDeliveryNote(row)}</span>,
     },
   ];
@@ -288,7 +312,7 @@ export default function Team() {
         {canManage ? <Button variant="primary" icon={Plus} onClick={openNew}>Add doctor / staff</Button> : null}
       </div>
 
-      {store.mode === 'live' ? <Card className="pad"><p role="status" className="small">Staff records are saved by the server — adding, editing, deactivating and branch assignment land in one transaction, with the plan’s seat limit refused before anything is written. An invitation is sent by the server too: it holds a seat while it waits, it can be withdrawn until it is accepted, and it is claimed when that person opens the link and signs in.</p></Card> : null}
+      {store.mode === 'live' ? <Card className="pad"><p role="status" className="small">Staff records are saved by the server — adding, editing, deactivating and branch assignment land in one transaction, with the plan’s seat limit refused before anything is written. An invitation is created by the server too: it holds a seat while it waits, it can be withdrawn until it is accepted, and it is claimed when that person opens the link and signs in. Emailing it is optional — the link can be copied or sent on WhatsApp, with no mail server at all.</p></Card> : null}
       <Tabs
         ariaLabel="Team sections"
         value={tab} onChange={setTab}
@@ -385,12 +409,15 @@ export default function Team() {
                 rowKey={(row) => row.id}
                 actions={(row) => [
                   <Button key="link" size="sm" variant="subtle" icon={Copy} disabled={!canManage} onClick={() => copyInvite(row)}>Link</Button>,
+                  <Button key="wa" size="sm" variant="subtle" icon={Phone} disabled={!canManage} onClick={() => shareInvite(row)}>WhatsApp</Button>,
                   <RowMenu
                     key="more"
                     label={`More actions for the invitation to ${row.email}`}
                     items={[
-                      { key: 'email', label: row.sent_at ? 'Send by email again' : 'Send by email', icon: Mail, disabled: !canManage, hint: 'Only an owner or admin can send it', onSelect: () => sendEmail(row) },
                       { key: 'copy', label: 'Copy invite link', icon: Copy, disabled: !canManage, hint: 'Only an owner or admin can copy it', onSelect: () => copyInvite(row) },
+                      // Optional, and labelled as such: it needs the send-invite function deployed with a custom
+                      // SMTP server. Nothing above it does.
+                      { key: 'email', label: row.sent_at ? 'Send by email again' : 'Send by email', icon: Mail, disabled: !canManage, hint: 'Optional — needs the mail function deployed; the link always works', onSelect: () => sendEmail(row) },
                       { key: 'withdraw', label: 'Withdraw invitation', icon: Trash2, danger: true, disabled: !canManage, hint: 'Only an owner or admin can withdraw it', onSelect: () => revokeInvite(row) },
                     ]}
                   />,
@@ -496,7 +523,7 @@ export default function Team() {
         footer={<>
           <Button variant="ghost" onClick={() => setInviteOpen(false)}>Close</Button>
           <Button variant="primary" icon={Mail} loading={saving} onClick={sendInvite} disabled={!invite.email.trim()}>
-            {store.mode === 'live' ? 'Send invitation' : 'Add demo staff'}
+            {store.mode === 'live' ? 'Create invitation' : 'Add demo staff'}
           </Button>
         </>}
       >
@@ -533,6 +560,36 @@ export default function Team() {
             {store.mode === 'live'
               ? 'The invitation is good for 14 days and holds a seat on your plan while it waits. Withdraw it any time before it is accepted; an accepted seat is deactivated on the roster instead.'
               : "The demo adds a local seat with the clinic's hours and fees. No invitation is sent."}
+          </div>
+        </div>
+      </Modal>
+
+      {/*
+        The invitation has been created; this is the hand-off. The link is shown in full and selectable, because a
+        blocked clipboard must not be the end of the road, and WhatsApp is offered next to Copy because that is
+        how it will actually be sent. Nothing here claims a delivery — the row keeps saying "not emailed" until a
+        server recorded one.
+      */}
+      <Modal
+        open={Boolean(justCreated)} onClose={() => setJustCreated(null)}
+        title="Invitation created — send this link"
+        sub={justCreated ? `For ${justCreated.email}` : ''}
+        footer={<>
+          <Button variant="ghost" onClick={() => setJustCreated(null)}>Done</Button>
+          <Button variant="subtle" icon={Phone} onClick={() => shareInvite(justCreated)}>WhatsApp</Button>
+          <Button variant="primary" icon={Copy} onClick={() => copyInvite(justCreated)}>Copy link</Button>
+        </>}
+      >
+        <div className="stack">
+          <p className="small" style={{ margin: 0 }}>
+            {justCreated ? invitationCreatedSentence(justCreated, { clinicName: store.clinic?.name }) : ''}
+          </p>
+          <Field label="The message" hint="Select and copy it if the clipboard is blocked">
+            <Textarea rows={3} readOnly value={justCreated ? (inviteText(justCreated) ?? '') : ''} />
+          </Field>
+          <div className="notice tiny">
+            {justCreated ? inviteExpiryNote(justCreated) : ''} They set their own password on the way in — you never
+            see it, and no password is sent anywhere.
           </div>
         </div>
       </Modal>

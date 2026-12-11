@@ -172,13 +172,49 @@ cannot be claimed by an unconfirmed address even if that switch is off — but l
 is still what makes the *sign-up* itself verified, and an invitee with no mail cannot
 confirm.
 
-### Custom SMTP — required before an invitation can be emailed (schema 43)
+## Invitations without a mail server
 
-Supabase's built-in sender delivers **only to members of your Supabase organisation**, at **2 messages an hour**,
-with no SLA. Every staff address is therefore refused with `email address not authorized` until a custom SMTP
-server is set. That is the first thing that will go wrong, and it is not a bug in the app.
+**This is the default, and it needs nothing deployed.** One dashboard setting matters, and it is the only one:
 
-A Gmail app password is enough — no domain and no new vendor:
+> **Authentication → Providers → Email → switch _Confirm email_ off.**
+
+With it on, creating an account returns no session and the person must click a confirmation mail — and a project
+with no custom SMTP can only mail members of your own Supabase organisation, at two an hour. So the invitation
+would end at *"we sent you a link"* and the link would never arrive. With it off, signing up signs you in, the
+address counts as confirmed, and `accept_invite()` grants the seat on the way in.
+
+What that costs: **"Forgot password" also sends mail**, so a staff member who forgets their password cannot reset
+it until SMTP is configured. That is a reason to add SMTP later; it is not a reason to deploy anything.
+
+An invitation is created by the database — `invite_staff()` decides the seat limit, the token, the branch and the
+14-day expiry — and then the link is handed over:
+
+1. **Team → Invite staff** → the work email, the role, the branch → **Create invitation**.
+2. The modal that follows shows the message in full, with **Copy link** and **WhatsApp**.
+   - **Copy link** puts `Join <clinic> on myClinic as a doctor: https://…/#/join?invite=<token>` on the clipboard.
+   - **WhatsApp** opens `wa.me` with that message filled in; you pick the chat and press send there.
+3. The person opens the link on their phone, sets their own password, and lands in the clinic with the role you
+   chose. You never see or send a password.
+
+The invitation row then says `Not emailed — link only`, which is a fact, not a failure. It holds its seat while it
+waits, it can be withdrawn until it is accepted, and it stops working after 14 days.
+
+The same two controls are on every pending invitation's row (`Link`, `WhatsApp`, and a **⋯** menu with *Copy
+invite link*, *Send by email*, *Withdraw invitation*), so a link can be re-sent without creating a second seat.
+
+**Why there is no "email" button that just works:** sending mail needs a credential, a credential must never be in
+the browser, so email is an Edge Function on the project — optional, and skipped by everything above. If it is not
+deployed, pressing *Send by email* answers *"the send-invite function is not deployed… copy the link and send it
+yourself — nothing was lost"*, and no invitation is harmed.
+
+### Optional: email invitations from the project (schema 43)
+
+Only needed if you would rather the project post the mail. Two things must be in place first, and neither can be
+done from the app.
+
+**1. A custom SMTP server.** Supabase's built-in sender delivers **only to members of your Supabase organisation**,
+at **2 messages an hour**, with no SLA, so every staff address is refused with `email address not authorized`
+until this is set. A Gmail app password is enough — no domain and no new vendor:
 
 1. Google account → Security → 2-Step Verification → **App passwords** → create one for *Mail*.
 2. Supabase → **Authentication → Emails → SMTP Settings** → enable custom SMTP:
@@ -191,26 +227,20 @@ A Gmail app password is enough — no domain and no new vendor:
 With a domain of your own, use that provider instead (Resend, ZeptoMail, SES, Postmark — anything that speaks
 SMTP) and a sender on the verified domain; deliverability is better and the mail is not sent from a personal Gmail.
 
-### Deploy the `send-invite` function
-
-The invitation email is sent by an Edge Function, because the credential that sends mail cannot live in a browser.
+**2. The `send-invite` function, deployed, with its one secret.**
 
 ```bash
-npm run deploy:function -- <project-ref> send-invite
+npm run deploy:function -- nosqdnmnztsikfygyiqa send-invite
+npx --yes supabase@3 secrets set MYCLINIC_SITE_URL=https://rajeshlande.github.io/myClinic --remote=nosqdnmnztsikfygyiqa
 ```
 
-Then set the one secret it needs — the app URL the invitation link points at:
+Update the secret if the site moves. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected by the platform;
+nothing is pasted into a build, and the app bundle contains no mail credential (`tests/invite-mail.test.mjs`
+asserts that `src/` never references a service key or an admin API).
 
-```bash
-npx supabase secrets set MYCLINIC_SITE_URL=https://<owner>.github.io/<repo> --project-ref <project-ref>
-```
-
-Update it if the site moves. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected by the platform; nothing
-is pasted into a build, and the app bundle contains no mail credential (`tests/invite-mail.test.mjs` asserts that
-`src/` never references a service key or an admin API).
-
-Check it from the app: **Team → Invite staff**. The invitation row then says `Sent 4:10 pm`, or names the reason
-the last attempt failed. `Copy invite link` remains, and works with no mail server at all.
+With both in place, *Send by email* on an invitation's row posts the mail, and the row then says `Sent 4:10 pm` —
+or names the reason the last attempt failed, capped at five attempts and one a minute. **Deploying this function is
+not required for invitations to work**, and nothing in the app depends on it.
 
 ### Two-step verification (required for an owner)
 

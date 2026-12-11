@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.62.3';
+export const APP_VERSION = '1.63.0';
 export const SCHEMA_VERSION = 43;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.63.0', date: '2026-12-11', schema: 43,
+    highlights: [
+      'Invitations no longer need a deployed function: creating one hands you the link, with Copy and WhatsApp.',
+      'Creating an invitation no longer tries to email it — a project without a mail server is not a failure path.',
+      'A link opened by someone with no account now says which single setting makes it work, instead of "check your email".',
+    ],
+  },
   {
     version: '1.62.3', date: '2026-12-11', schema: 43,
     highlights: [
