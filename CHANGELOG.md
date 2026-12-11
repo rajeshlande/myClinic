@@ -3,6 +3,20 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.62.1] — 2026-12-10 · schema 43 (no migration)
+
+**The refusal an undeployed function actually produces.** 1.62.0 shipped the invitation email, and the app's
+sentence for "the function is not there" was written against a guess: the Supabase gateway answers a POST to an
+undeployed function with `404` and `{ "code": "NOT_FOUND", "message": "Requested function was not found" }`, which
+the first version turned into *"Requested function was not found — the invitation was not sent"*. True, and useless.
+
+- `describeInviteSendError` now recognises the gateway's `NOT_FOUND` and says the thing that fixes it: the
+  function is not deployed, here is the command, and copy-the-link still works.
+- The test pins the real body, taken from the live project on 2026-12-11, so the next gateway wording change fails
+  a test rather than a front desk.
+
+Nothing else changed: same schema, same bundle behaviour, 1,209 tests.
+
 ## [1.62.0] — 2026-12-10 · schema 43
 
 **An invitation that arrives.** Schema 40 made an invitation a row the database owns, and left the sending to the

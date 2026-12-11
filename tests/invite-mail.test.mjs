@@ -50,6 +50,9 @@ test('every refusal the function can produce has words that name the next step',
     [{ code: 'not_configured' }, /secrets/],
     [{ code: 'send_failed' }, /copy-the-link still works/],
     [{ message: 'Failed to send a request to the Edge Function' }, /deployed/],
+    // The gateway's real answer for an undeployed function, seen on the live project on 2026-12-11.
+    [{ code: 'NOT_FOUND', message: 'Requested function was not found' }, /not deployed/],
+    [{ message: 'Requested function was not found' }, /not deployed/],
     [{ message: 'Failed to fetch' }, /could not be reached/],
   ];
   for (const [error, expectation] of cases) {

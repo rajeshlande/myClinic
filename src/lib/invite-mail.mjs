@@ -53,7 +53,10 @@ export function describeInviteSendError(error) {
   };
   if (byCode[code]) return byCode[code];
 
-  if (/Failed to send a request to the Edge Function|not found|404/i.test(message)) {
+  // The gateway's own body, verbatim: `{ code: 'NOT_FOUND', message: 'Requested function was not found' }`. This is
+  // what a project answers *before* the function is ever deployed, and it is the state the owner is in the moment
+  // they push the app — so it must name the deploy, not shrug.
+  if (code === 'NOT_FOUND' || /function was not found|Failed to send a request to the Edge Function|not found|404/i.test(message)) {
     return 'The send-invite function is not deployed for this project, so no email can be sent. Deploy it (see docs/SUPABASE-SETUP.md), or copy the link and send it yourself — nothing was lost.';
   }
   if (/Failed to fetch|NetworkError|load failed/i.test(message)) {
