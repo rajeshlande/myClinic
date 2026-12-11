@@ -118,32 +118,49 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/deno
-          key: deno-${{ runner.os }}-${{ hashFiles('supabase/functions/sync-clinic-license/index.ts') }}
+          key: deno-${{ runner.os }}-${{ hashFiles('supabase/functions/*/index.ts') }}
           restore-keys: |
             deno-${{ runner.os }}-
 
-      - name: Type-check the licence Edge Function
+      - name: Type-check every Edge Function
         # esm.sh is not part of this repository: a 5xx or a timeout from it is an
         # outage, not a bug here, so the *network* is retried. A bare or unpinned
         # import specifier is a bug here, and tests/function-imports.test.mjs
         # catches that without any network at all.
         run: |
-          FN=supabase/functions/sync-clinic-license/index.ts
-          for attempt in 1 2 3; do
-            echo "::group::deno check (attempt $attempt of 3)"
+          # Every function, discovered rather than listed: a new one (send-invite, 1.62.0) must be type-checked by
+          # the same gate that caught the licence function's BufferSource bug, without anyone remembering to add it.
+          set -u
+          mapfile -t FILES < <(printf '%s\n' supabase/functions/*/index.ts)
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "::error::No supabase/functions/*/index.ts found — the discovery glob is wrong."
+            exit 1
+          fi
+          failed=0
+          for FN in "${FILES[@]}"; do
+            echo "::group::deno check $FN"
             if deno check "$FN"; then
               echo "::endgroup::"
-              exit 0
+              continue
             fi
             echo "::endgroup::"
-            echo "::warning::deno check failed on attempt $attempt of 3 — its imports come from esm.sh, a third-party CDN"
-            sleep $(( attempt * 15 ))
+            # esm.sh is not part of this repository: a 5xx or a timeout from it is an outage, not a bug here, so
+            # the *network* is retried per file. A bare or unpinned import specifier is a bug here, and
+            # tests/function-imports.test.mjs catches that without any network at all.
+            ok=0
+            for attempt in 1 2 3; do
+              echo "::warning::deno check failed for $FN on attempt $attempt of 3 — retrying; its imports come from esm.sh"
+              sleep $(( attempt * 15 ))
+              if deno check "$FN"; then ok=1; break; fi
+            done
+            if [ "$ok" -eq 1 ]; then continue; fi
+            echo "::error::deno check could not type-check $FN after 3 attempts."
+            echo "::error::Check the import specifiers before blaming the CDN — each must be a full module URL, pinned:"
+            echo "::error::    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.119.0';"
+            echo "::error::A bare host such as 'https://esm.sh' is a web page, not a module, and can never resolve."
+            failed=1
           done
-          echo "::error::deno check could not type-check $FN after 3 attempts."
-          echo "::error::Check the import specifiers before blaming the CDN — each must be a full module URL, pinned:"
-          echo "::error::    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.119.0';"
-          echo "::error::A bare host such as 'https://esm.sh' is a web page, not a module, and can never resolve."
-          exit 1
+          exit "$failed"
 
       - name: Contributing standards (CONTRIBUTING.md)
         run: npm run check:contributing

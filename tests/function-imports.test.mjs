@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -111,6 +111,52 @@ test('every workflow caches the Deno module cache', () => {
     assert.match(text, /uses: actions\/cache@[0-9a-f]{40}\b/, `${rel} should cache ~/.cache/deno`);
     assert.match(text, /path: ~\/\.cache\/deno/, `${rel} caches the wrong directory`);
   }
+});
+
+/* ------------------------------------- and every function, not just this one
+ * The licence function was the only one when these tests were written. send-invite (1.62.0) made a second, and a
+ * gate that covers one of two functions is a gate someone re-learns the hard way. So the rules above are applied
+ * to every function directory under `supabase/functions` that has an `index.ts`, discovered rather than listed.
+ */
+
+const FUNCTION_DIRS = readdirSync(join(root, 'supabase', 'functions'), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => join(root, 'supabase', 'functions', entry.name, 'index.ts'))
+  .filter((path) => { try { return readFileSync(path, 'utf8').length > 0; } catch { return false; } });
+
+test('every Edge Function in the repository is discovered', () => {
+  assert.ok(FUNCTION_DIRS.length >= 2, `expected at least two functions, found ${FUNCTION_DIRS.length}`);
+  assert.ok(FUNCTION_DIRS.some((p) => p.includes('send-invite')), 'send-invite is not being checked');
+});
+
+test('every remote import in every function is a pinned module URL', () => {
+  for (const path of FUNCTION_DIRS) {
+    const src = readFileSync(path, 'utf8');
+    for (const spec of specifiers(src).filter((s) => /^https?:\/\//.test(s))) {
+      const url = new URL(spec);
+      assert.notEqual(url.pathname.replace(/\/+$/, ''), '', `${path}: "${spec}" is a bare host`);
+      assert.match(url.pathname, /@\d+\.\d+\.\d+(?:[/?]|$)/, `${path}: "${spec}" is not pinned to an exact version`);
+    }
+  }
+});
+
+test('every function that declares a version declares a real one', () => {
+  const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
+  const app = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  const rank = (v) => v.split('.').map(Number);
+  let checked = 0;
+  for (const path of FUNCTION_DIRS) {
+    const declared = /const FUNCTION_VERSION = '(\d+\.\d+\.\d+)';/.exec(readFileSync(path, 'utf8'));
+    if (!declared) continue; // licence-sync predates the header and answers with its own codes
+    checked += 1;
+    const version = declared[1];
+    const [dMa, dMi, dPa] = rank(version);
+    const [pMa, pMi, pPa] = rank(app);
+    assert.ok((dMa - pMa || dMi - pMi || dPa - pPa) <= 0, `${path}: FUNCTION_VERSION ${version} is newer than the app (${app})`);
+    assert.match(changelog, new RegExp(`^## \\[?${version.replace(/\./g, '\\.')}\\]?`, 'm'),
+      `${path}: FUNCTION_VERSION ${version} has no CHANGELOG entry`);
+  }
+  assert.ok(checked >= 2, `expected at least two versioned functions, found ${checked}`);
 });
 
 /* ------------------------------------- the function says which build it is

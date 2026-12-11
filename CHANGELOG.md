@@ -3,6 +3,20 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.62.2] — 2026-12-10 · schema 43 (no migration)
+
+**A second function, and a gate that only knew about the first.** `send-invite` shipped in 1.62.0 and CI would not
+have type-checked it: the workflow named `sync-clinic-license/index.ts` by hand, and the import/version tests read
+that one file. A function deployed from source with no type-check is how a `BufferSource` bug reached a deploy once
+already.
+
+- **CI discovers the functions**: `supabase/functions/*/index.ts`, each `deno check`ed with the same per-file
+  retry for esm.sh outages, and the Deno cache key now hashes all of them.
+- **The tests discover them too**: every remote import in every function must be a full, exactly-pinned module URL,
+  and every function that declares `FUNCTION_VERSION` must not run ahead of the app and must have a CHANGELOG entry.
+  `license-sync` predates the header and is skipped by name-free design, not by an allowlist.
+- 1,212 tests.
+
 ## [1.62.1] — 2026-12-10 · schema 43 (no migration)
 
 **The refusal an undeployed function actually produces.** 1.62.0 shipped the invitation email, and the app's
