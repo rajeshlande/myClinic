@@ -92,6 +92,7 @@
 --    39  server-confirmed roster      v1.57.0
 --    40  server-confirmed invitations v1.58.0
 --    41  one licence authority, not the browser v1.59.0
+--    42  the queue is server-confirmed        v1.61.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -11612,5 +11613,198 @@ create or replace function public.license_state(p_clinic uuid)
     notes = 'one licence authority, and it is not the browser: the clinic row is what the screens and the functions read, no browser seat can write it, and an external verdict can only lower it. An upward change needs a single-use receipt the browser cannot mint. Check now is a queued row, not a fetch, so no key or signature ever reaches the bundle. Fail-open stays: an outage leaves the row as it was and the screen says when it was last confirmed'
    where schema_version < 41;
 end $migration41$;
+
+commit;
+
+-- =====================================================================================================
+-- §42 · THE DESK CAN MARK ATTENDANCE (schema 42)
+-- =====================================================================================================
+-- The queue has been the last refused write since 1.49.0. Everything else a clinic does — register a patient,
+-- issue a token, book, save a visit, take a payment, close the day, invite staff — reached a server path, and the
+-- four buttons a front desk presses fifty times a day did not: called in, arrived, completed, no-show. They went
+-- through the queue-backed `update('appointments', …)` that the client refuses in live mode, so a live clinic
+-- could issue a token and could not mark the patient standing in front of it.
+--
+-- That refusal was never a licensing decision or an oversight of convenience: the write had to be *server
+-- confirmed, transaction-safe, and safe against two desks pressing at once*. This is that function.
+--
+-- What it enforces, and why each clause exists:
+--
+--   * **Only today's queue, only this clinic's staff.** `scheduled_on = current_date` and `is_clinic_staff()`. A
+--     historical or future row is a record, not a queue; changing it would rewrite what happened.
+--   * **A state machine, not a patch.** The caller says which state it wants, and the database decides whether
+--     that move is legal from where the row actually is. `completed` is final. A no-show can be reinstated (that
+--     is the "arrived late" button), a cancelled token cannot. The client's menu is a *rendering* of this table,
+--     never the authority over it.
+--   * **Two desks, one truth.** The row is locked `for update` and the doctor's day takes the same advisory lock
+--     `book_appointment()` uses, so a call-in and a booking for the same doctor cannot interleave. `p_expected`
+--     lets the desk say "I was looking at 'checked-in'": if it has moved since, the write is refused with a
+--     conflict rather than silently undoing somebody's call-in.
+--   * **The room limit is the database's.** `queue_room_limit()` (2) is read here, not trusted from the browser,
+--     so two desks cannot call three patients in because each saw one free seat.
+--   * **Idempotent by design.** Asking for the state the row is already in is a success that changes nothing —
+--     a double-tap on a slow phone must not be an error message.
+--   * **The licence still applies.** A read-only clinic cannot write attendances either, through this door or any
+--     other.
+--
+-- Lateness is recorded, not recomputed on the server: the desk's `p_late` and the `no-show → checked-in`
+-- reinstatement both write the `[Arrived late HH:MM]` marker the app already renders (`token-policy.mjs` owns that
+-- text). A server clock in another time zone must not be allowed to relabel a patient as late.
+do $migration42$
+begin
+  if public.app_schema_version() >= 42 then
+    return;
+  end if;
+
+  execute $sql42a$
+  -- ------------------------------------------------ the room limit, in one place
+  -- Mirrored by `ROOM_LIMIT` in src/lib/queue.mjs, and a test reads both. Two patients per doctor in the room at
+  -- once is the assumption the board, the "room full" message and this function all encode.
+  create or replace function public.queue_room_limit()
+    returns integer language sql immutable as $fn$ select 2 $fn$;
+
+  -- ------------------------------------------------ the attendance door
+  create or replace function public.set_appointment_status(
+    p_appointment uuid,
+    p_status text,
+    p_late boolean default false,
+    p_expected text default null
+  )
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_row public.appointments;
+    v_from text;
+    v_to text;
+    v_clinic uuid;
+    v_room integer;
+    v_in_room integer;
+    v_notes text;
+    v_at text;
+    v_allowed text[];
+  begin
+    if p_appointment is null then
+      raise exception 'a token or appointment is required' using errcode = '22023';
+    end if;
+
+    select * into v_row from public.appointments a where a.id = p_appointment for update;
+    if v_row.id is null then
+      raise exception 'that token is not in this clinic' using errcode = 'P0002';
+    end if;
+
+    v_clinic := v_row.clinic_id;
+    if not public.is_clinic_staff(v_clinic) then
+      raise exception 'not a member of this clinic' using errcode = '42501';
+    end if;
+    if not public.clinic_can_write(v_clinic) then
+      raise exception 'this clinic licence is read-only — renew it before changing the queue'
+        using errcode = '42501';
+    end if;
+
+    if v_row.scheduled_on <> current_date then
+      raise exception 'only today''s queue can be changed — this token is for %', to_char(v_row.scheduled_on, 'DD Mon YYYY')
+        using errcode = '22023';
+    end if;
+
+    v_from := lower(btrim(coalesce(v_row.status, 'booked')));
+    v_to := lower(btrim(coalesce(p_status, '')));
+    if v_to = '' then
+      raise exception 'say which state the token is in' using errcode = '22023';
+    end if;
+    if v_to not in ('booked', 'checked-in', 'in-consult', 'completed', 'no-show', 'cancelled') then
+      raise exception 'unknown queue state %', v_to using errcode = '22023';
+    end if;
+
+    -- The desk was looking at a different row than the one it is about to change.
+    if p_expected is not null and lower(btrim(p_expected)) <> v_from then
+      raise exception 'this token is now % — refresh the queue before changing it', v_from
+        using errcode = '40001';
+    end if;
+
+    -- Asking for the state it is already in is not a mistake, and must not be an error message on a slow phone.
+    if v_to = v_from then
+      return jsonb_build_object('appointment', to_jsonb(v_row), 'changed', false, 'from', v_from, 'to', v_to);
+    end if;
+
+    -- The matrix. Read left to right: a booked appointment may be checked in, marked absent or cancelled (a
+    -- mistake); a waiting patient may be called in, marked absent or cancelled; a patient in the room may be
+    -- completed (the visit is over) or, if the doctor sent them back out for a test, put back in the queue; a
+    -- no-show may be reinstated to waiting — the one move the desk needs most, and the reason "No show" used to
+    -- make the token vanish; and completed/cancelled are final, because they are what the day's numbers are made of.
+    v_allowed := case v_from
+      when 'booked'     then array['checked-in', 'no-show', 'cancelled']
+      when 'checked-in' then array['in-consult', 'no-show', 'cancelled']
+      when 'in-consult' then array['completed', 'checked-in']
+      when 'no-show'    then array['checked-in']
+      when 'completed'  then array[]::text[]
+      when 'cancelled'  then array[]::text[]
+      else array[]::text[]
+    end;
+
+    if not (v_to = any(v_allowed)) then
+      if array_length(v_allowed, 1) is null then
+        raise exception 'this token is %, and that is the end of it — nothing more can be recorded for it', v_from
+          using errcode = '22023';
+      end if;
+      raise exception 'a token that is % can only become % — not %',
+        v_from, array_to_string(v_allowed, ' or '), v_to
+        using errcode = '22023';
+    end if;
+
+    -- The room limit, decided here so two desks cannot each see one free seat. The advisory lock is the same key
+    -- `book_appointment()` takes, so a booking and a call-in for one doctor serialize instead of racing.
+    if v_to = 'in-consult' then
+      perform pg_advisory_xact_lock(hashtext(v_row.doctor_id::text || v_row.scheduled_on::text));
+      v_room := public.queue_room_limit();
+      select count(*) into v_in_room from public.appointments a
+       where a.doctor_id = v_row.doctor_id
+         and a.scheduled_on = v_row.scheduled_on
+         and a.status = 'in-consult'
+         and a.id <> v_row.id;
+      if v_in_room >= v_room then
+        raise exception 'this doctor already has % patient(s) in the room — finish or send one back first', v_in_room
+          using errcode = '22023';
+      end if;
+    end if;
+
+    -- Arrival, and only arrival, carries the late marker: `p_late` from the desk, or a reinstatement (somebody who
+    -- was marked absent is late by definition). Same text `token-policy.mjs` writes, replaced rather than appended
+    -- so a second tap cannot stack two markers.
+    v_notes := coalesce(v_row.notes, '');
+    if v_to = 'checked-in' and (p_late or v_from = 'no-show') then
+      v_at := to_char(localtime, 'HH24:MI');
+      v_notes := btrim(regexp_replace(v_notes, '\[Arrived late( \d{2}:\d{2})?\]', '', 'g'));
+      v_notes := concat_ws(' ', nullif(v_notes, ''), '[Arrived late ' || v_at || ']');
+      if char_length(v_notes) > 1000 then
+        raise exception 'the attendance note is full — shorten it before recording a late arrival; nothing was saved'
+          using errcode = '22023';
+      end if;
+    end if;
+
+    update public.appointments
+       set status = v_to,
+           notes = v_notes
+     where id = v_row.id
+     returning * into v_row;
+
+    -- `audit_row()` already writes the before/after into `audit_events` with the caller as actor, so this function
+    -- adds no second log. It returns the row the database now holds, which is what the screen renders.
+    return jsonb_build_object('appointment', to_jsonb(v_row), 'changed', true, 'from', v_from, 'to', v_to);
+  end $fn$;
+
+  revoke all on function public.set_appointment_status(uuid, text, boolean, text) from public, anon;
+  grant execute on function public.set_appointment_status(uuid, text, boolean, text) to authenticated;
+  revoke all on function public.queue_room_limit() from public, anon;
+  grant execute on function public.queue_room_limit() to authenticated;
+  $sql42a$;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (42, 'queue-attendance', '1.61.0',
+          'set_appointment_status(): the four buttons a front desk presses (arrived, called in, completed, no-show) become server-confirmed. One row locked for update, the same per-doctor/day advisory lock book_appointment() takes, a state machine that decides what may follow what (completed and cancelled final, a no-show reinstatable), p_expected for a desk that was looking at an older row, idempotent when the state is unchanged, the room limit read from queue_room_limit() rather than trusted from the browser, and the clinic licence still enforced. Lateness is recorded from the desk and on reinstatement, in the marker token-policy.mjs renders')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 42, applied_at = now(),
+    notes = 'the queue is server-confirmed: called in, arrived, completed and no-show go through set_appointment_status(), which locks the row, serializes per doctor and day, refuses an illegal move or a stale one, reads the two-patient room limit from the database, and records lateness without letting a server clock relabel a patient. Nothing in the app is refused for want of a server path now'
+   where schema_version < 42;
+end $migration42$;
 
 commit;

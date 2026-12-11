@@ -1,7 +1,7 @@
 /**
- * The eleven writes the database confirms — patients (29), tokens (30), bookings (31), visits (32),
- * payments (33), the day close (34), the void (35), the bill written by hand (36), the correction (37),
- * clinic settings (38), the roster (39), and the invitation (40).
+ * The writes the database confirms — patients (29), tokens (30), bookings (31), visits (32), payments (33),
+ * the day close (34), the void (35), the bill written by hand (36), the correction (37), clinic settings (38),
+ * the roster (39), the invitation (40), and the queue's own four buttons (42).
  *
  * These lived in the provider until 1.49.0, and the line-budget ratchet in the test suite stopped it:
  * `store.jsx` must stay under 1300 lines, because a provider that absorbs every feature is how a
@@ -35,7 +35,14 @@ import { describeStaffWriteError, readStaffResponse, staffPayload } from './staf
 import {
   describeInviteWriteError, describeWithdrawError, invitePayload, readInviteResponse, readWithdrawResponse,
 } from './invite-write.mjs';
+import {
+  describeAttendanceWriteError, legalNextStates, readAttendanceResponse, statusPayload,
+} from './attendance-write.mjs';
 import { today } from './logic.mjs';
+import { withLateNote } from './token-policy.mjs';
+
+/** HH:MM on this device, used only by the demo path — with no server there is no other clock to ask. */
+const nowHHMM = (d = new Date()) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
 /**
  * @param {{
@@ -258,6 +265,61 @@ export function createConfirmedWrites({
       consultations: [row, ...(prev.consultations ?? []).filter((c) => c.id !== row.id)],
     }));
     return row;
+  }
+
+  /**
+   * Move one token to the next state of the visit — arrived, called in, completed, absent (schema 42).
+   *
+   * The last refused write in the app, and the one a front desk presses all day. The desk says which state it
+   * means and which state it was looking at; the database decides whether the move is legal, whether the token
+   * is today's and this clinic's, whether the room has space, and whether somebody else got there first. The
+   * screen then keeps *that* row, so a stale board is corrected by the answer rather than by a refresh.
+   *
+   * Nothing here computes a note, a time or a seat: a computed patch is the thing that made two desks disagree.
+   */
+  async function setAppointmentStatus(appointment, { status, late = false } = {}) {
+    const appointmentId = typeof appointment === 'string' ? appointment : appointment?.id;
+    const expected = typeof appointment === 'string' ? null : appointment?.status ?? null;
+
+    if (mode !== 'live') {
+      if (!appointmentId) throw new Error('Choose the token to change.');
+      const current = (getState().appointments ?? []).find((row) => row.id === appointmentId);
+      if (!current) throw new Error('That token is no longer on this board. Refresh the queue.');
+      // The demo workspace has no server to decide a state machine, so it keeps the shape of one: the same
+      // legal moves (`QUEUE_TRANSITIONS`, pinned against the SQL by a test), the same late marker, and the same
+      // refusal when a move is not one of them.
+      const legal = legalNextStates(current.status);
+      if (status === current.status) return { ...current, changed: false };
+      if (!legal.includes(status)) {
+        throw new Error(`A token that is ${current.status} can only become ${legal.join(' or ') || 'nothing more'} — not ${status}. Nothing was changed.`);
+      }
+      const notes = status === 'checked-in' && (late || current.status === 'no-show')
+        ? withLateNote(current.notes, nowHHMM())
+        : current.notes;
+      await update('appointments', appointmentId, { status, notes });
+      return { ...current, status, notes, changed: true };
+    }
+
+    if (!supabase) throw new Error('This build has no Supabase project configured, so the queue cannot be updated.');
+    if (!isOnline()) {
+      throw new Error('The queue is confirmed by the server, so nothing was changed while you are offline. Nothing was queued.');
+    }
+    if (readOnly()) {
+      throw new Error('Nothing was changed: this clinic’s licence is read-only. Renew the subscription first.');
+    }
+
+    const { data, error } = await supabase.rpc(
+      'set_appointment_status',
+      statusPayload({ appointmentId, status, late, expected }),
+    );
+    if (error) throw new Error(describeAttendanceWriteError(error));
+
+    const { appointment: row, changed } = readAttendanceResponse(data);
+    persistLocal((prev) => ({
+      ...prev,
+      appointments: [row, ...(prev.appointments ?? []).filter((a) => a.id !== row.id)],
+    }));
+    return { ...row, changed };
   }
 
   /**
@@ -684,7 +746,7 @@ export function createConfirmedWrites({
   }
 
   return {
-    savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone,
+    savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, setAppointmentStatus,
     recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice,
     saveClinicSettings, saveStaff, inviteStaff, revokeInvite,
   };

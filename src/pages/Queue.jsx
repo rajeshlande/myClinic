@@ -12,7 +12,7 @@ import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
 import MessageSheet from '../components/MessageSheet.jsx';
 import { tokenMessage } from '../lib/messages.mjs';
-import { appointmentInvoiceState, attendanceCounts, attendanceOf, arrivalPatch, noShowPatch } from '../lib/token-policy.mjs';
+import { appointmentInvoiceState, attendanceCounts, attendanceOf, isArrivingLate } from '../lib/token-policy.mjs';
 import { AttendanceBadge, AttendanceSummary, MissedTokens, PriorityBadge, attendanceActionsFor } from '../components/TokenAttendance.jsx';
 import { PanelList } from '../components/lists/PanelList.jsx';
 import { RecordList } from '../components/lists/RecordList.jsx';
@@ -69,16 +69,26 @@ export default function Queue() {
     return <Button size="sm" variant={variant} icon={intent.icon} onClick={intent.run}>{intent.label}</Button>;
   };
 
-  async function setStatus(appt, status, message) {
+  const minutesNow = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+
+  /**
+   * Move one token, and let the server decide it (schema 42).
+   *
+   * Everything this used to compute — the note, the timestamp, what may follow what — is decided by
+   * `set_appointment_status()`. What the desk sends is the state it means plus the state it was looking at, so a
+   * board that is a few seconds stale is refused instead of quietly overwriting somebody's call-in. A refusal is
+   * said here, under the finger that pressed, and nowhere else on the page.
+   */
+  async function setStatus(appt, status, message, { late = false } = {}) {
     if (appt?.scheduled_on !== today() || !isToday) { toast.error('Historical or future queue records are read-only.'); return; }
     try {
-      await store.update('appointments', appt.id, { status });
-      toast.success(message);
+      const row = await store.setAppointmentStatus(appt, { status, late });
+      toast.success(row?.changed === false ? `${tokenLabel(appt.token_no)} is already ${status}.` : message);
     } catch (e) { toast.error(e.message ?? 'Could not update the queue.'); }
   }
 
-  // Re-check this tab's current state and serialize its calls per doctor. Token issuance is the server's; the
-  // attendance/status writes below are still refused in live mode, and the banner says exactly that.
+  // Re-check this tab's current state and serialize its calls per doctor. Token issuance and every attendance
+  // move are the server's now, so this lock only stops one tablet pressing the same doctor twice at once.
   const storeRef = useRef(store);
   storeRef.current = store;
   const callingRef = useRef(new Set());
@@ -114,36 +124,22 @@ export default function Queue() {
 
   /* v1.35.4 — attendance. Every path below updates the *existing* appointment;
      none of them writes a new token number. A no-show used to vanish from the
-     board, which is exactly what made the desk issue a second token. */
-  const hhmm = (d = new Date()) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-
-  async function applyPatch(appt, patch, message) {
-    if (appt?.scheduled_on !== today() || !isToday) { toast.error('Historical or future queue records are read-only.'); return; }
-    try {
-      await store.update('appointments', appt.id, patch);
-      toast.success(message);
-    } catch (e) { toast.error(e.message ?? 'Could not update this token.'); }
-  }
-
-  function markArrived(appt) {
-    const now = new Date();
-    try {
-      const patch = arrivalPatch(appt, { at: hhmm(now), nowMinutes: now.getHours() * 60 + now.getMinutes() });
-      const late = patch.notes.includes('Arrived late');
-      applyPatch(appt, patch, late
-        ? `${tokenLabel(appt.token_no)} arrived late — back in the queue.`
-        : `${tokenLabel(appt.token_no)} is at the desk.`);
-    } catch (e) { toast.error(e.message ?? 'Could not record arrival.'); }
+     board, which is exactly what made the desk issue a second token. The rules
+     for what may follow what live in the database now, not in a filter here. */
+  function markArrived(appt, { forceLate = false } = {}) {
+    const late = isArrivingLate(appt, { nowMinutes: minutesNow(), forceLate });
+    const phrase = late
+      ? `${tokenLabel(appt.token_no)} arrived late — back in the queue.`
+      : `${tokenLabel(appt.token_no)} is at the desk.`;
+    setStatus(appt, 'checked-in', phrase, { late });
   }
 
   function markArrivedLate(appt) {
-    try { applyPatch(appt, arrivalPatch(appt, { at: hhmm(), forceLate: true }),
-      `${tokenLabel(appt.token_no)} is back in the queue — marked arrived late.`); }
-    catch (e) { toast.error(e.message ?? 'Could not record arrival.'); }
+    markArrived(appt, { forceLate: true });
   }
 
   function markNoShow(appt) {
-    applyPatch(appt, noShowPatch(),
+    setStatus(appt, 'no-show',
       `${tokenLabel(appt.token_no)} marked as no show — restore it with Arrived late, not a new token.`);
   }
 

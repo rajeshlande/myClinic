@@ -110,21 +110,16 @@ export function isPastSlot(appt, nowMinutes = null, graceMinutes = 15) {
 }
 
 /**
- * The patch that puts an existing token back in the queue. A no-show is always
- * late (they are coming back after being marked absent); a booked token past its
- * slot is late automatically; the desk can also force it with `forceLate`.
+ * Is this arrival a late one? The one rule, asked in one place.
+ *
+ * A no-show is always late (they are coming back after being marked absent), a booked token past its slot is late
+ * automatically, and the desk can force it. Since schema 42 the client sends *this answer* alongside the move and
+ * the database writes the marker — `arrivalPatch()` and `noShowPatch()` used to build a local row patch instead,
+ * which is exactly what stopped being safe.
  */
-export function arrivalPatch(appt, { at = '', nowMinutes = null, graceMinutes = 15, forceLate = false } = {}) {
-  const late = forceLate || appt?.status === 'no-show' || isArrivedLate(appt)
-    || isPastSlot(appt, nowMinutes, graceMinutes);
-  return {
-    status: 'checked-in',
-    notes: late ? withLateNote(appt?.notes, at) : String(appt?.notes ?? ''),
-  };
-}
-
-export function noShowPatch() {
-  return { status: 'no-show' };
+export function isArrivingLate(appt, { nowMinutes = null, graceMinutes = 15, forceLate = false } = {}) {
+  return Boolean(forceLate || appt?.status === 'no-show' || isArrivedLate(appt)
+    || isPastSlot(appt, nowMinutes, graceMinutes));
 }
 
 /** Counts for the queue header — still no DOM, still no clock. */

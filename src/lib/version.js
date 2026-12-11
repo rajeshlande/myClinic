@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.60.1';
-export const SCHEMA_VERSION = 41;
+export const APP_VERSION = '1.61.0';
+export const SCHEMA_VERSION = 42;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.61.0', date: '2026-12-10', schema: 42,
+    highlights: [
+      'The queue is server-confirmed: arrived, called in, completed and no-show are decided by the database.',
+      'A token only moves forward. Completed is final, a no-show can be reinstated, and two desks can no longer disagree.',
+      'The two-patient room limit is counted where the row is written, so a third call-in is refused by the server.',
+      'A stale board is told it is stale instead of quietly overwriting the other desk’s call-in.',
+    ],
+  },
   {
     version: '1.60.1', date: '2026-12-10', schema: 41,
     highlights: [

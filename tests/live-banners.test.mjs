@@ -22,12 +22,15 @@ test('the queue carries no banner at all, and the refusal speaks when it is pres
   assert.doesNotMatch(queue, /var\(--warn-bg\)/);
   // The refresh affordance it carried is a control in the header now, where a refresh belongs.
   assert.match(queue, /icon=\{RefreshCw\} onClick=\{\(\) => store\.refresh\(\)\}/);
-  // Attendance and status still go through the queue-backed path, which refuses a guarded table in live mode,
-  // and the refusal names the action in front of the person rather than listing features that were fixed.
-  assert.match(queue, /await store\.update\('appointments', appt\.id, \{ status \}\)/);
+  // Attendance is the server's since schema 42: the queue asks the database to move the token, and never patches
+  // the row itself. The guarded table stays guarded — as a belt on a call site that is no longer there — and its
+  // words no longer name a refusal that has been lifted.
+  assert.match(queue, /await store\.setAppointmentStatus\(appt, \{ status, late \}\)/);
+  assert.doesNotMatch(queue, /store\.update\('appointments'/);
   assert.match(offline, /GUARDED_FINAL_TABLES = Object\.freeze\(\[[^\]]*'appointments'/);
-  assert.match(offline, /called in, arrived, completed or no-show — was not saved/);
-  assert.match(offline, /Issuing a token, saving a visit and taking a payment all still work/);
+  assert.match(offline, /are moved by the server/);
+  assert.doesNotMatch(offline, /does not confirm that write yet/);
+  assert.doesNotMatch(offline, /Issuing a token, saving a visit and taking a payment all still work/);
   assert.doesNotMatch(offline, /clinical, billing, patient-record, staff or clinic-settings action is temporarily disabled/);
 });
 

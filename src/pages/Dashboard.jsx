@@ -148,9 +148,11 @@ export default function Dashboard() {
   const revenueDelta = prev.collected ? (totals.collected - prev.collected) / prev.collected : null;
   const collectedRate = totals.billed ? Math.round((totals.collected / totals.billed) * 100) : 0;
 
+  // Check-in is the same server-confirmed move the queue uses (schema 42): the database decides it, and the
+  // refusal is said on the row that was pressed.
   async function setStatus(appt, status, label) {
     try {
-      await store.update('appointments', appt.id, { status });
+      await store.setAppointmentStatus(appt, { status });
       toast.success(`${store.patients.find((p) => p.id === appt.patient_id)?.full_name ?? 'Patient'} · ${label}`);
     } catch (e) { toast.error(e.message ?? 'Could not update the appointment.'); }
   }

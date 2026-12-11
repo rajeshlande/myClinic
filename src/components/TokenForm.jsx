@@ -8,17 +8,12 @@ import {
 } from '../lib/logic.mjs';
 import { canMessage, tokenMessage } from '../lib/messages.mjs';
 import { tokenSlipModel } from '../lib/token-slip.mjs';
-import { tokenIssueCheck, tokensForPatientOnDay, arrivalPatch } from '../lib/token-policy.mjs';
+import { tokenIssueCheck, tokensForPatientOnDay, isArrivingLate } from '../lib/token-policy.mjs';
 import { ExistingTokenPanel } from './TokenAttendance.jsx';
 import { downloadSlip, printTokenSlip } from '../lib/token-slip-image.js';
 import { TokenIssuedPanel, TokenSlipPrintPortal } from './TokenSlip.jsx';
 import MessageSheet from './MessageSheet.jsx';
 import { useWorkspaceGuard } from '../lib/use-workspace-guard.js';
-
-/** Local HH:MM, passed into the pure attendance rules so they never read a clock. */
-function hhmm(now = new Date()) {
-  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-}
 
 /**
  * Front-desk token issue. One screen: pick patient (or register), pick doctor,
@@ -143,13 +138,13 @@ export default function TokenForm({ onClose, defaults = {}, onNext, onRegister, 
     savingRef.current = true;
     setSaving(true);
     const now = new Date();
+    // The desk decides "late" (its clock, its patient); the database decides the state, writes the marker and
+    // refuses the move if somebody else already made it (schema 42).
+    const late = isArrivingLate(appt, { nowMinutes: now.getHours() * 60 + now.getMinutes(), forceLate });
     try {
-      const patch = arrivalPatch(appt, {
-        at: hhmm(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), forceLate,
-      });
-      await store.update('appointments', appt.id, patch);
-      showExisting({ ...appt, ...patch });
-      toast.success(forceLate || patch.notes.includes('Arrived late')
+      const row = await store.setAppointmentStatus(appt, { status: 'checked-in', late });
+      showExisting({ ...appt, ...row });
+      toast.success(late
         ? `${tokenLabel(appt.token_no)} is back in the queue — marked arrived late.`
         : `${tokenLabel(appt.token_no)} is at the desk.`);
     } catch (e) {

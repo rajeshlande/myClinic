@@ -492,10 +492,10 @@ export const GUARDED_FINAL_TABLES = Object.freeze(['patients', 'appointments', '
  * What a refused write says.
  *
  * It used to list clinical work, billing, patient records, staff and clinic settings as disabled — which became
- * untrue one slice at a time (§36–§40 gave every one of those a server path). What is still reached by this
- * function is the *legacy queue-backed* path, and the only screen that still presses it in a live clinic is the
- * queue's attendance row. So the sentence names the action in front of the person, says what did not happen, and
- * says what still works — and it never lists a feature that has since been fixed.
+ * untrue one slice at a time (§36–§40 gave every one of those a server path), and the last one, the queue's
+ * attendance row, got its own door in §42. So no live screen reaches this function any more: it is the belt
+ * behind the braces, the thing that refuses a write if a call site is added back by accident. The words say what
+ * did not happen and do not claim a feature is missing when it is not.
  */
 const GUARDED_LABELS = Object.freeze({
   patients: 'patient', consultations: 'visit', invoices: 'bill', day_closes: 'day-close',
@@ -504,8 +504,11 @@ const GUARDED_LABELS = Object.freeze({
 
 export function guardedWriteMessage(table) {
   if (table === 'appointments') {
-    return 'A queue status change — called in, arrived, completed or no-show — was not saved: the server does not '
-      + 'confirm that write yet. Issuing a token, saving a visit and taking a payment all still work. Nothing was queued.';
+    // Called in, arrived, completed and no-show have been server-confirmed since schema 42
+    // (`set_appointment_status()`), so this branch is a guard against a call site being added back, not a
+    // description of what the product cannot do. It names the door that does work and stops there.
+    return 'A queue status change was not saved through the local queue: called in, arrived, completed and '
+      + 'no-show are moved by the server. Nothing was queued.';
   }
   const label = GUARDED_LABELS[table] ?? 'that';
   return `That ${label} change was not saved: this screen still uses a write path the server does not confirm. `

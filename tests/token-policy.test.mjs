@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   LATE_MARK, ATTENDANCE, tokensForPatientOnDay, tokenIssueCheck, duplicateTokenReason,
   attendanceOf, attendanceCounts, isArrivedLate, lateStamp, withLateNote,
-  isPastSlot, arrivalPatch, noShowPatch,
+  isPastSlot, isArrivingLate,
 } from '../src/lib/token-policy.mjs';
 import { queueBoard } from '../src/lib/queue.mjs';
 
@@ -115,15 +115,17 @@ test('lateness is a real rule, not a guess, and every patch restores the same to
   assert.equal(isPastSlot(appt({ scheduled_at: '09:00' }), 10 * 60 + 30, 15), true);
   assert.equal(isPastSlot(appt({}), null), false, 'no clock, no assumption');
 
-  const onTime = arrivalPatch(appt({ status: 'booked', scheduled_at: '14:30', notes: '' }), { at: '14:35', nowMinutes: 14 * 60 + 35 });
-  assert.deepEqual(onTime, { status: 'checked-in', notes: '' });
-  const late = arrivalPatch(appt({ status: 'booked', scheduled_at: '09:00', notes: 'Priority token' }), { at: '10:30', nowMinutes: 630 });
-  assert.equal(late.status, 'checked-in');
-  assert.match(late.notes, /Priority token \[Arrived late 10:30\]/);
-  const back = arrivalPatch(appt({ status: 'no-show', notes: '' }), { at: '14:35' });
-  assert.match(back.notes, /\[Arrived late 14:35\]/, 'a no-show returning is always late');
-  assert.match(arrivalPatch(appt({ status: 'booked' }), { at: '14:35', forceLate: true }).notes, /Arrived late/);
-  assert.deepEqual(noShowPatch(), { status: 'no-show' });
+  // One rule, asked in one place. The client sends this answer with the move; the database writes the marker
+  // (schema 42), so there is no local patch left to disagree with it.
+  assert.equal(isArrivingLate(appt({ status: 'booked', scheduled_at: '14:30' }), { nowMinutes: 14 * 60 + 35 }), false);
+  assert.equal(isArrivingLate(appt({ status: 'booked', scheduled_at: '09:00' }), { nowMinutes: 630 }), true);
+  assert.equal(isArrivingLate(appt({ status: 'booked', scheduled_at: '09:00' }), { nowMinutes: 630, graceMinutes: 120 }), false);
+  assert.equal(isArrivingLate(appt({ status: 'no-show', scheduled_at: '09:00' }), { nowMinutes: 9 * 60 + 5 }), true,
+    'a no-show returning is always late');
+  assert.equal(isArrivingLate(appt({ status: 'booked', scheduled_at: '14:30' }), { forceLate: true }), true);
+  assert.equal(isArrivingLate(appt({ status: 'checked-in', notes: '[Arrived late 09:05]' }), {}), true,
+    'a marker already on the row survives a second press');
+  assert.equal(isArrivingLate(appt({}), null ?? undefined), false, 'no clock, no assumption');
 });
 
 test('attendance counts ignore cancelled rows and other days', () => {
@@ -172,7 +174,8 @@ test('TokenForm refuses a duplicate before AND at click time, and re-uses the ro
   assert.match(q, /if \(!freshCheck\.ok\) \{ toast\.error\(freshCheck\.reason/, 'a race cannot write a second token');
   assert.match(q, /<ExistingTokenPanel/, 'the desk is told which number to re-use');
   assert.match(q, /disabled=\{!patientId \|\| check\.code === 'duplicate'\}/, 'the Issue button is disabled');
-  assert.match(q, /store\.update\('appointments', appt\.id, patch\)/, 'attendance updates the existing row');
+  assert.doesNotMatch(q, /store\.update\('appointments'/, 'attendance is the server\u2019s since schema 42');
+  assert.match(q, /await store\.setAppointmentStatus\(appt, \{ status: 'checked-in', late \}\)/, 'the token slip asks the database to move the token');
   assert.doesNotMatch(q, /store\.create\('appointments'[\s\S]{0,400}applyAttendance/, 'no second insert on the re-use path');
 });
 
@@ -191,9 +194,12 @@ test('the queue shows attendance and restores no-shows with the same number', ()
   assert.match(q, /<AttendanceBadge appt=\{appt\}/);
   assert.match(q, /<AttendanceSummary counts=\{counts\}/);
   assert.match(q, /attendanceCounts\(selectedAppointments, date\)/);
-  assert.match(q, /arrivalPatch\(appt, \{ at: hhmm\(now\), nowMinutes/);
-  assert.match(q, /forceLate: true/, 'an explicit arrived-late action');
-  assert.match(q, /noShowPatch\(\)/);
+  // The late decision is the desk's (their clock, their patient); the note and the state machine are the
+  // database's. So the rule is computed here and *sent*, never written as a patch.
+  assert.match(q, /const late = isArrivingLate\(appt, \{ nowMinutes: minutesNow\(\), forceLate \}\)/);
+  assert.match(q, /setStatus\(appt, 'checked-in', phrase, \{ late \}\)/);
+  assert.match(q, /markArrived\(appt, \{ forceLate: true \}\)/, 'an explicit arrived-late action');
+  assert.match(q, /setStatus\(appt, 'no-show',/);
   assert.doesNotMatch(q, /queueState\(/, 'one attendance vocabulary, not two');
 });
 
@@ -206,6 +212,11 @@ test('the attendance components are presentational and server-renderable', () =>
   assert.match(q, /No show \/ arrived later/);
   assert.match(q, /Use \{tokenLabel\(existing\.token_no\)\}/);
   assert.doesNotMatch(q, /useStore|new Date\(|navigator/, 'no data or clock of its own');
+  // The menu is a rendering of the database's state machine (schema 42). An action offered here and refused there
+  // is how two desks come to disagree, so the badge reads the matrix rather than keeping a second list of statuses.
+  assert.match(q, /const next = legalNextStates\(appt\?\.status \?\? 'booked'\)/);
+  assert.match(q, /canMiss: next\.includes\('no-show'\)/);
+  assert.doesNotMatch(q, /\['not-arrived', 'waiting', 'arrived-late', 'in-room'\]/);
 });
 
 test('queueBoard gained the missed rows without a schema change', () => {

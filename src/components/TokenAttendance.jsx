@@ -2,6 +2,7 @@ import { AlertTriangle, BadgeCheck, LogIn, RotateCcw, Ticket, UserX } from 'luci
 import { Badge, Button } from './ui.jsx';
 import { tokenLabel } from '../lib/logic.mjs';
 import { attendanceOf, isPriorityToken, lateStamp } from '../lib/token-policy.mjs';
+import { legalNextStates } from '../lib/attendance-write.mjs';
 
 /**
  * Presentational pieces for token attendance. Everything that decides *what a
@@ -22,10 +23,14 @@ export function AttendanceBadge({ appt }) {
 /** Which attendance actions make sense for this token — a rule, but a presentational one. */
 export function attendanceActionsFor(appt) {
   const id = attendanceOf(appt).id;
+  // The menu is a rendering of the database's state machine (schema 42), not a second opinion about it: an action
+  // offered here and refused there is how two desks come to disagree. `in-room` therefore has no "No show" — a
+  // patient in the consultant's room is not absent — and the move it does allow is "Consult", not this badge.
+  const next = legalNextStates(appt?.status ?? 'booked');
   return {
-    canArrive: id === 'not-arrived',
-    canReinstate: id === 'no-show',
-    canMiss: ['not-arrived', 'waiting', 'arrived-late', 'in-room'].includes(id),
+    canArrive: id === 'not-arrived' && next.includes('checked-in'),
+    canReinstate: id === 'no-show' && next.includes('checked-in'),
+    canMiss: next.includes('no-show'),
   };
 }
 

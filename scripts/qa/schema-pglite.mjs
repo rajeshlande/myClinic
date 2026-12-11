@@ -1396,6 +1396,84 @@ const requestsVisible = await refuse('select * from public.write_requests');
 check('a seat cannot read the counters', /permission denied/.test(countersVisible), countersVisible || 'VISIBLE');
 check('a seat cannot read the idempotency log', /permission denied/.test(requestsVisible), requestsVisible || 'VISIBLE');
 
+
+// ---- schema 42 · the queue is server-confirmed
+// The four buttons a front desk presses fifty times a day used to be the client's own write. §42 moves them to
+// set_appointment_status(), so what is asserted here is not only that the moves work but that the database is now
+// the one deciding them: an illegal move, a stale row, a third patient in the room, yesterday's token and a
+// read-only licence all have to be refused by the server, because the browser is no longer the authority.
+const qaDoctorA = (await operatorRows('select id from public.staff where clinic_id = $1 and role = $2 limit 1',
+  [clinicA, 'doctor']))[0].id;
+// One start time per token: `appointments_slot_unique` is (doctor, day, time), so the seeds step down the morning.
+const seedToken = async (no, status, on = 'current_date') => (await operatorRows(
+  `insert into public.appointments (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes,
+     kind, source, status, token_no, notes)
+   values ($1, $2, $3, ${on}, ('06:00'::time + make_interval(mins => $6)), 15, 'Walk-in', 'walk-in', $4, $5, '')
+   returning id`,
+  [clinicA, qaPatient, qaDoctorA, status, no, no % 240]))[0].id;
+// Token numbers 901+ so this block cannot collide with the queue the earlier checks issued.
+const todayTokens = [await seedToken(901, 'checked-in'), await seedToken(902, 'checked-in'), await seedToken(903, 'checked-in')];
+const yesterdayToken = await seedToken(950, 'booked', "current_date - 1");
+const statusNow = async (id) => (await operatorRows('select status, notes from public.appointments where id = $1', [id]))[0];
+
+const setStatus = 'select public.set_appointment_status($1, $2, $3, $4) as r';
+await signIn(seat.deskA);
+const calledIn = await rows(setStatus, [todayTokens[0], 'in-consult', false, 'checked-in']);
+check('the front desk can call a waiting token into the room, and the server says what it did',
+  calledIn[0].r?.changed === true && calledIn[0].r?.appointment?.status === 'in-consult',
+  JSON.stringify(calledIn[0].r?.to ?? calledIn[0].r));
+const pressedTwice = await rows(setStatus, [todayTokens[0], 'in-consult', false, null]);
+check('and pressing it twice is a success that changes nothing, not an error on a slow phone',
+  pressedTwice[0].r?.changed === false, JSON.stringify(pressedTwice[0].r?.changed));
+
+const skipAhead = await refuse(setStatus, [await seedToken(904, 'booked'), 'completed', false, null]);
+check('a booked token cannot jump straight to completed - the server names the legal moves',
+  /can only become/.test(skipAhead) && /checked-in/.test(skipAhead), skipAhead || 'ALLOWED');
+const stalePress = await refuse(setStatus, [todayTokens[1], 'in-consult', false, 'booked']);
+check('a desk that was looking at an older row is refused rather than undoing somebody else',
+  /refresh the queue/.test(stalePress), stalePress || 'ALLOWED');
+
+await rows(setStatus, [todayTokens[1], 'in-consult', false, null]);
+const thirdInRoom = await refuse(setStatus, [todayTokens[2], 'in-consult', false, null]);
+check('the room limit is the database\u2019s: two in the room and the third call-in is refused',
+  /already has 2 patient/.test(thirdInRoom), thirdInRoom || 'ALLOWED');
+
+const lateArrival = await rows(setStatus, [todayTokens[2], 'no-show', false, null]);
+check('a token can be marked absent', lateArrival[0].r?.appointment?.status === 'no-show', lateArrival[0].r?.to);
+const absentToken = await seedToken(905, 'checked-in');
+await rows(setStatus, [absentToken, 'no-show', false, null]);
+const reinstated = await rows(setStatus, [absentToken, 'checked-in', false, 'no-show']);
+check('and a no-show is put back in the queue, with the late marker the app renders',
+  reinstated[0].r?.appointment?.status === 'checked-in' && /\[Arrived late \d{2}:\d{2}\]/.test(reinstated[0].r?.appointment?.notes ?? ''),
+  reinstated[0].r?.appointment?.notes ?? 'no marker');
+
+const finish = await rows(setStatus, [todayTokens[0], 'completed', false, null]);
+check('the visit is completed', finish[0].r?.appointment?.status === 'completed', finish[0].r?.to);
+const reopen = await refuse(setStatus, [todayTokens[0], 'checked-in', false, null]);
+check('and completed is final, in words that say so', /end of it/.test(reopen), reopen || 'ALLOWED');
+
+const yesterday = await refuse(setStatus, [yesterdayToken, 'checked-in', false, null]);
+check('yesterday\u2019s queue is a record, not a queue', /only today/.test(yesterday), yesterday || 'ALLOWED');
+
+await signIn(seat.doctorB);
+const foreignDesk = await refuse(setStatus, [todayTokens[2], 'completed', false, null]);
+check('another clinic\u2019s doctor cannot move this clinic\u2019s tokens', /not a member of this clinic/.test(foreignDesk), foreignDesk || 'ALLOWED');
+
+// The licence applies to the queue too: a read-only clinic cannot mark attendance either.
+await operatorRows("update public.clinic_subscriptions set status = 'read_only' where clinic_id = $1", [clinicA]);
+await signIn(seat.deskA);
+const readOnlyQueue = await refuse(setStatus, [todayTokens[2], 'completed', false, null]);
+check('a read-only clinic cannot write the queue through the new door either',
+  /licence is read-only/.test(readOnlyQueue), readOnlyQueue || 'ALLOWED');
+await operatorRows("update public.clinic_subscriptions set status = 'active' where clinic_id = $1", [clinicA]);
+
+await db.exec('reset role');
+await db.exec("select set_config('request.jwt.claims', '', false)");
+await db.exec('set role anon');
+const anonAttendance = await refuse(setStatus, [todayTokens[2], 'completed', false, null]);
+await db.exec('reset role');
+check('anon cannot call the attendance door at all', /permission denied for function/.test(anonAttendance), anonAttendance || 'ALLOWED');
+
 await db.exec('reset role');
 await db.close();
 console.log(failures.length ? `\nschema-pglite: ${failures.length} failed` : '\nschema-pglite: all checks passed');

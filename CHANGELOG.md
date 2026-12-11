@@ -3,6 +3,40 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.61.0] — 2026-12-10 · schema 42
+
+**The queue is server-confirmed.** Called in, arrived, completed and no-show were the last buttons in the app that
+wrote through the browser's own queue. Since 1.49.0 a live clinic could issue a token and could not mark the patient
+standing in front of it: the press went to a guarded table, was refused, and the desk was told "the server does not
+confirm that write yet". That sentence is gone, because the write exists.
+
+- **`set_appointment_status()` (schema 42) is the door.** The desk sends the state it means and the state it was
+  looking at; the database locks the row `for update`, checks that the token is today's and in this clinic, checks
+  the clinic's licence, and decides whether the move is one that can be made from where the row actually is.
+- **A state machine, not a patch.** `booked → checked-in → in-consult → completed`, with `no-show`/`cancelled` where
+  they are legal and `no-show → checked-in` for the reinstatement a front desk needs most. `completed` and
+  `cancelled` are final — they are what the day's numbers are made of. The client's menu is a rendering of this
+  table (`QUEUE_TRANSITIONS`), never the authority over it, and a test reads both copies so they cannot drift.
+- **Two desks, one truth.** `p_expected` makes a stale board a refusal instead of an overwrite, and the advisory
+  lock is the same per-doctor/per-day key `book_appointment()` takes, so a booking and a call-in serialize.
+- **The room limit is the database's.** `queue_room_limit()` returns 2 — the number `ROOM_LIMIT` in `queue.mjs`
+  already encoded — and the count is taken under that lock, so two desks cannot call three patients in because each
+  saw one free seat.
+- **A double-tap is a success.** Asking for the state the row is already in changes nothing and says so; a front desk
+  pressing a button twice on a slow phone is not an error message.
+- **Lateness is recorded, not recomputed.** `p_late` and a reinstatement write the same `[Arrived late HH:MM]`
+  marker `token-policy.mjs` renders; a server clock in another time zone never relabels a patient.
+- **Four screens moved onto it**: the queue board, the token slip's arrive/arrive-late actions, the dashboard's
+  check-in, and the demo workspace (which keeps the shape of the state machine and says so). Each refusal is stated
+  under the control that was pressed; there is no banner.
+- **The guarded path stays guarded, its words do not lie.** `appointments` remains in `GUARDED_FINAL_TABLES` as a
+  belt on a call site that is no longer there, and the message it produces no longer claims a feature is missing.
+
+Nothing changed in `clinic_can_write()`, `license_state()`, `plan_seat_limit()`, `apply_keyless_grant()` or the
+licence guard. Schema 42 is one additive migration: one function, one constant, four grants, a `schema_migrations`
+row. The suite is 1,199 tests; `schema-pglite` gains 18 assertions that hold the database to the state machine,
+including the room limit and the read-only licence.
+
 ## [1.60.1] — 2026-12-10 · schema 41 (no migration)
 
 **The deploy gate failed a correct build.** 1.60.0 added a bundle check that greps `dist/assets` for

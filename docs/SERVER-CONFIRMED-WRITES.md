@@ -1,19 +1,21 @@
 # Server-confirmed writes — the path out of the safety stop
 
-**Status:** the rollout is **complete** — schema **40** implements steps 1–7 of the table below: `patients` via
+**Status:** the rollout is **complete** — schema **42** implements steps 1–8 of the table below: `patients` via
 `upsert_patient()`, tokens via `issue_token_confirmed()`, bookings via `book_appointment()`, visits via
 `save_consultation()`, payments via `record_payment()` / `reverse_payment()`, the day close via `close_day()` —
 plus `void_invoice()` and `save_invoice()` / `issue_invoice()`, the two billing shapes that are not a payment,
 including the owner's correction of an issued bill; **clinics** since schema 38 (`save_clinic_settings()`),
 **staff and branches** since schema 39 (`save_staff()`, `create_branch()`, `set_staff_branches()`), and
-**invitations** since schema 40 (`invite_staff()`, `revoke_invite()`, `accept_invite()`). Each is exercised
+**invitations** since schema 40 (`invite_staff()`, `revoke_invite()`, `accept_invite()`), and **the queue's own
+attendance** since schema 42 (`set_appointment_status()` — arrived, called in, completed, no-show). Each is exercised
 against a real PostgreSQL in `scripts/qa/schema-pglite.mjs`, and each screen was repointed in the same commit
 that shipped its RPC. `insert/update/delete` is revoked on every one of those tables, so the functions are not
 one way in — they are the only way in. The yellow safety strip retired in 1.55.1 with the last refusal it
-named; the queue guard and the SQL `revoke` were what was holding, and both are still asserted.
+named; the queue guard and the SQL `revoke` are what was holding, and both are still asserted — the queue's four
+buttons were the last write still going through the guard, and schema 42 gave them a door.
 
 The stop was lifted **one table at a time**, never in one commit — that is the whole point of the table below,
-and there is no row left untick'd. The queue guard in `src/lib/offline.js` (`GUARDED_FINAL_TABLES`) and the
+and there is no row left unticked. The queue guard in `src/lib/offline.js` (`GUARDED_FINAL_TABLES`) and the
 SQL `revoke` statements stay where they are: they are what makes a bypass impossible, not what makes it
 inconvenient.
 
@@ -129,8 +131,8 @@ commit** that repoints the UI at its RPC, and never before its tests pass.
 
 The rows were taken out of order: **step 5 before step 4**. A visit is what the clinic does all day,
 and `save_consultation()` raises the draft invoice itself, so the screen needed a *transaction*, not a
-payment ledger. All seven rows have since landed, the last being the invitation (schema 40), so the banner that
-used to name what was still refused has nothing left to name and retired in 1.55.1.
+payment ledger. All eight rows have since landed, the last being the queue's attendance (schema 42), so the banner
+that used to name what was still refused has nothing left to name and retired in 1.55.1.
 
 | # | table | what must be proven first | stop lifted when |
 |---|---|---|---|
@@ -141,6 +143,7 @@ used to name what was still refused has nothing left to name and retired in 1.55
 | 5 | `consultations` | one transaction covers consultation + status + invoice + follow-up, or none of them | **done in 1.50.0** — `save_consultation` writes the chart entry, its prescription number, the appointment status and (at the desk's request) the draft invoice in one transaction; `rx_number` and the invoice number come from `clinic_counters` under a row lock; edits keep the number and bump `rx_version`; a follow-up is stored only when dated; a recall tick is the same call with the visit id and one field (and does not bump the version); an unknown payload field is refused. Steps 4 and 6 are unchanged by this |
 | 6 | `day_closes` | recomputed totals equal the ledger, under a concurrent payment | **done in 1.52.0** — `close_day` reads the ledger, not the screen: `totals.source = 'ledger'`, one drawer per branch, one close per (clinic, branch, day) under an advisory lock, late money marked `post_close`, a variance refused without a note |
 | 7 | `staff` / `clinics` / `invites` | seat limits, role escalation and the invitation refused server-side | **done in 1.56.0–1.58.0** — `save_clinic_settings` (38), `save_staff` / `create_branch` / `set_staff_branches` (39), `invite_staff` / `revoke_invite` / `accept_invite` (40); a pending invitation counts against the plan, a withdrawn one is marked and its token stops working, and direct writes to all three tables are revoked |
+| 8 | `appointments` / attendance | two desks pressing *called in* for one doctor never both win, and a third patient cannot enter a two-seat room | **done in 1.61.0** — `set_appointment_status()` (42): the row locked `for update`, the same per-doctor/day advisory lock `book_appointment()` takes, a state machine (`completed`/`cancelled` final, a no-show reinstatable), `p_expected` so a stale board is refused instead of overwriting, idempotent when the state is unchanged, `queue_room_limit()` read from the database, the licence still enforced, and the `[Arrived late HH:MM]` marker written where `token-policy.mjs` reads it |
 
 ## Acceptance — the tests that decide whether the stop may be lifted
 

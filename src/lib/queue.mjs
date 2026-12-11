@@ -23,6 +23,9 @@ export function tokenLabel(n) {
  * The board used to return exactly one `serving` per doctor while "Call next"
  * flipped a second token to `in-consult` unconditionally — so the data could hold
  * two people in the room and every screen showed only one. One constant, one gate.
+ *
+ * Since schema 42 the same number is `queue_room_limit()` in `supabase/schema.sql`, and the door that moves a
+ * token counts the seats itself — two desks cannot each see one free seat. A test reads both.
  */
 export const ROOM_LIMIT = 2;
 
