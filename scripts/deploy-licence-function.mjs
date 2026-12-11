@@ -15,7 +15,7 @@
  *
  *   npm run deploy:function -- <project-ref>
  *   SUPABASE_PROJECT_REF=abcdefghijklmnop npm run deploy:function
- *   npm run deploy:function -- <ref> --skip-check       # CI type-checks anyway
+ *   npm run deploy:function -- <ref> --skip-check       # CI type-checks anyway (and does when Deno is absent)
  *   SUPABASE_CLI=2.122.1 npm run deploy:function -- <ref>   # CLI that accepts a legacy config
  */
 import { spawnSync } from 'node:child_process';
@@ -43,6 +43,46 @@ export function deployArgs(cliVersion, ref, name = FUNCTION) {
   return major >= 3
     ? ['functions', 'deploy', name, `--remote=${ref}`]
     : ['functions', 'deploy', name, '--project-ref', ref];
+}
+
+/**
+ * The same flag question for `secrets set`, which deprecated `--project-ref` in the same release: the CLI prints
+ * "Warning: --project-ref is deprecated and will be removed in v4" and the owner reasonably wonders whether the
+ * secret landed. It did — but a command this file prints should not be the one that warns.
+ */
+export function secretsArgs(cliVersion, ref, assignments) {
+  const major = Number(String(cliVersion).split('.')[0]) || 3;
+  return major >= 3
+    ? ['secrets', 'set', ...assignments, `--remote=${ref}`]
+    : ['secrets', 'set', ...assignments, '--project-ref', ref];
+}
+
+/**
+ * The site URL the invitation link points at, taken from the repository itself rather than left as
+ * `<owner>.github.io/<repo>`: a placeholder someone pastes literally is a broken secret, and that has already
+ * cost one round trip.
+ */
+export function siteUrl(pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))) {
+  const url = String(pkg.homepage || '').trim().replace(/\/+$/, '');
+  return /^https?:\/\/./.test(url) ? url : '';
+}
+
+/**
+ * Which Deno to type-check with — and whether there is one at all.
+ *
+ * On Windows `npx --yes deno@2` can fail before Deno ever runs ("The system cannot find the path specified"),
+ * which is a missing tool, not a type error. The deploy itself does not need Deno (the CLI bundles the function
+ * in its own binary), so a machine without it should deploy and say what is unchecked — not stop.
+ */
+export function denoCheckPlan(probe = { deno: false, npxDeno: false }, file = 'supabase/functions/sync-clinic-license/index.ts') {
+  if (probe.deno) return { command: 'deno', argv: ['check', file], how: 'deno on PATH' };
+  if (probe.npxDeno) return { command: 'npx', argv: ['--yes', 'deno@2', 'check', file], how: 'npx deno@2' };
+  return null;
+}
+
+/** Output that means "the tool is not installed here", as opposed to "the tool ran and hated the code". */
+export function looksLikeMissingTool(text) {
+  return /cannot find the path specified|is not recognized as an internal or external command|command not found|ENOENT|unable to find|npm error code 1[0-9]{2}/i.test(String(text || ''));
 }
 
 /**
@@ -126,6 +166,16 @@ function main() {
     );
   }
 
+  /** Same spawn, no exit: used for probes and for commands whose failure has more than one meaning. */
+  const capture = (command, argv) => {
+    const result = spawnSync(command, argv, { encoding: 'utf8', ...shellOptions() });
+    return {
+      status: result.error ? 127 : (result.status ?? 1),
+      out: `${result.stdout ?? ''}${result.stderr ?? ''}`.trim(),
+    };
+  };
+  const can = (command, argv) => capture(command, argv).status === 0;
+
   /**
    * Run something and *show* what it said. The first version used execFileSync
    * with inherited stdio and a bare catch: on Windows the spawn failed with
@@ -165,10 +215,38 @@ function main() {
 
   // 1. It has to type-check: a green deploy of an unbuildable function is a trap.
   //    `--skip-check` exists because CI runs this on every push to main.
+  //    A machine with no Deno is a different thing from code that does not compile, and the deploy does not need
+  //    Deno at all — the CLI bundles the function in its own binary. So: check when there is a checker, say what
+  //    is unchecked when there is not, and never print a type-error remedy for a missing tool.
   if (skipCheck) {
     console.log('· skipping the type-check (--skip-check); CI runs it on every push to main');
   } else {
-    run('npx', ['--yes', 'deno@2', 'check', `supabase/functions/${name}/index.ts`]);
+    const file = `supabase/functions/${name}/index.ts`;
+    const probe = {
+      deno: can('deno', ['--version']),
+      npxDeno: can('npx', ['--yes', 'deno@2', '--version']),
+    };
+    const plan = denoCheckPlan(probe, file);
+    if (!plan) {
+      console.log('· no Deno on this machine — the type-check is being skipped, not passed.');
+      console.log('  CI type-checks every function on every push to main (.github/workflows/ci.yml, "Type-check every Edge Function"),');
+      console.log('  so this deploy is not unchecked forever. To get it locally, in PowerShell:');
+      console.log('    irm https://deno.land/install.ps1 | iex');
+      console.log('  then reopen Git Bash. Or skip this message next time with --skip-check.');
+    } else {
+      const result = capture(plan.command, plan.argv);
+      if (result.status !== 0 && looksLikeMissingTool(result.out)) {
+        console.log(`· ${plan.how} could not run (${result.out.split('\n')[0]}) — that is a missing tool, not a type error.`);
+        console.log('  The deploy continues; CI type-checks the function on every push to main.');
+      } else if (result.status !== 0) {
+        die(
+          `\`${plan.command} ${plan.argv.slice(0, -1).join(' ')} ${file}\` exited ${result.status} — the function does not type-check, so it is not being deployed.`,
+          `it said:\n  ${result.out.split('\n').slice(-8).join('\n  ')}`,
+        );
+      } else {
+        console.log(`✓ type-checked with ${plan.how}`);
+      }
+    }
   }
 
   // 2. Deploy, with the flag this CLI version understands.
@@ -176,9 +254,10 @@ function main() {
 
   console.log('');
   if (name === 'send-invite') {
+    const url = siteUrl();
     console.log('Deployed send-invite. Two things must be in place before an invitation can be emailed:');
-    console.log('  1. the MYCLINIC_SITE_URL secret — the app URL the invitation link points at');
-    console.log('     (npx supabase secrets set MYCLINIC_SITE_URL=https://<owner>.github.io/<repo> --project-ref <ref>)');
+    console.log(`  1. the MYCLINIC_SITE_URL secret — the app URL the invitation link points at. This project's is:`);
+    console.log(`     npx --yes supabase@${CLI} ${secretsArgs(CLI, REF, [`MYCLINIC_SITE_URL=${url || '(set a homepage in package.json)'}`]).join(' ')}`);
     console.log('  2. a custom SMTP server under Authentication → Emails → SMTP Settings.');
     console.log('     Supabase\'s built-in sender only delivers to members of your Supabase organisation and');
     console.log('     is capped at 2 an hour, so every staff address is refused until this is set.');

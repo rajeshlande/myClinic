@@ -4,7 +4,14 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deployArgs, findLegacyConfig } from '../scripts/deploy-licence-function.mjs';
+import {
+  deployArgs,
+  denoCheckPlan,
+  findLegacyConfig,
+  looksLikeMissingTool,
+  secretsArgs,
+  siteUrl,
+} from '../scripts/deploy-licence-function.mjs';
 
 /*
  * The deploy that never reached the function: Supabase CLI 3.0.0 refuses a
@@ -154,4 +161,42 @@ test('the app version is the same in the package, the lock and version.js', () =
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const version = readFileSync(join(root, 'src/lib/version.js'), 'utf8');
   assert.match(version, new RegExp(`APP_VERSION = '${pkg.version.replace(/\./g, '\\.')}'`));
+});
+
+/* ------------------------- a missing tool is not a type error, and not a placeholder
+ * 1.62.2 was deployed by hand because `npx --yes deno@2 check` answered "The system cannot find the path
+ * specified" on Windows — Deno was absent, the code was fine — and the script read that as "does not compile".
+ * The deploy does not need Deno at all; the CLI bundles the function itself.
+ */
+
+test('Deno on PATH is preferred, npx is the fallback, nothing is a real answer', () => {
+  assert.deepEqual(denoCheckPlan({ deno: true, npxDeno: true }, 'f.ts'), { command: 'deno', argv: ['check', 'f.ts'], how: 'deno on PATH' });
+  assert.deepEqual(denoCheckPlan({ deno: false, npxDeno: true }, 'f.ts'), { command: 'npx', argv: ['--yes', 'deno@2', 'check', 'f.ts'], how: 'npx deno@2' });
+  assert.equal(denoCheckPlan({ deno: false, npxDeno: false }, 'f.ts'), null);
+});
+
+test('the exact Windows failure that stopped a deploy is read as a missing tool', () => {
+  assert.equal(looksLikeMissingTool('The system cannot find the path specified.'), true);
+  assert.equal(looksLikeMissingTool("'deno' is not recognized as an internal or external command"), true);
+  assert.equal(looksLikeMissingTool('spawn deno ENOENT'), true);
+  // A real type error must not be swallowed as "no Deno here".
+  assert.equal(looksLikeMissingTool('error: TS2339 [ERROR]: Property \'x\' does not exist on type \'BufferSource\'.'), false);
+  assert.equal(looksLikeMissingTool(''), false);
+});
+
+test('the secret command is literal: a real site URL and the real ref, no angle brackets', () => {
+  const args = secretsArgs('3', 'nosqdnmnztsikfygyiqa', ['MYCLINIC_SITE_URL=https://example.test/site']);
+  assert.deepEqual(args, ['secrets', 'set', 'MYCLINIC_SITE_URL=https://example.test/site', '--remote=nosqdnmnztsikfygyiqa']);
+  assert.deepEqual(secretsArgs('2.122.1', 'nosqdnmnztsikfygyiqa', ['A=b']), ['secrets', 'set', 'A=b', '--project-ref', 'nosqdnmnztsikfygyiqa']);
+  for (const argv of [args, secretsArgs('2.122.1', 'nosqdnmnztsikfygyiqa', ['A=b'])]) {
+    assert.ok(!argv.join(' ').includes('<'), 'a printed command must not contain a placeholder');
+  }
+});
+
+test('the site URL comes from the package, not from a placeholder', () => {
+  const url = siteUrl();
+  assert.match(url, /^https:\/\/[^/]+\/[^/]+$/, `expected an absolute site URL, got "${url}"`);
+  assert.ok(!url.endsWith('/'), 'a trailing slash would make the invitation link //#/join');
+  assert.equal(siteUrl({ homepage: '  https://example.test/app/  ' }), 'https://example.test/app');
+  assert.equal(siteUrl({}), '', 'no homepage must be reported as empty, never guessed');
 });

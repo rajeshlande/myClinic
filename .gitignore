@@ -17,3 +17,5 @@ coverage/
 
 # security-audit skill output (findings.json, coverage-ledger.json, reports/)
 .security-audit/
+# the Supabase CLI's scratch directory (created by any `supabase` command, also on a dry run)
+supabase/.temp/

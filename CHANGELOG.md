@@ -3,6 +3,21 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.62.3] — 2026-12-11 · schema 43 (no migration)
+
+**A missing tool is not a type error.** `npm run deploy:function` type-checks first, which is right — but on
+Windows `npx --yes deno@2 check` can fail before Deno runs at all ("The system cannot find the path specified"),
+and the script reported that as the function failing its check. Deno was never installed; the code was fine; the
+deploy was abandoned for the wrong reason.
+
+- **The check probes first**: `deno` on PATH, then `npx deno@2`, and if neither answers it says the check is being
+  *skipped, not passed* — naming the PowerShell install line and the CI step that does check it. Output that means
+  "no such command" is treated as a missing tool; a real `TSxxxx [ERROR]` still stops the deploy.
+- **The command it prints is literal**: the `MYCLINIC_SITE_URL` line now carries this project's own site
+  URL (read from `package.json` `homepage`) and the actual project ref, and `secrets set` uses `--remote=<ref>`,
+  the flag CLI 3.x accepts, instead of the one it deprecates.
+- 1,216 tests.
+
 ## [1.62.2] — 2026-12-10 · schema 43 (no migration)
 
 **A second function, and a gate that only knew about the first.** `send-invite` shipped in 1.62.0 and CI would not
