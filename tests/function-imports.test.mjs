@@ -215,3 +215,23 @@ test('every response carries the version, and the browser may read it', () => {
     'without Expose-Headers the browser cannot read either header back',
   );
 });
+
+test('every function stays one file, so the dashboard editor can take it', () => {
+  // Not a style preference: the Supabase dashboard deploys a single editor body. A helper split into
+  // `supabase/functions/_shared/x.ts` would paste as a function that cannot resolve its own import, and the
+  // failure would appear only on the deployed copy — the one place nobody can debug it.
+  for (const path of FUNCTION_DIRS) {
+    const src = readFileSync(path, 'utf8');
+    const relative = specifiers(src).filter((spec) => spec.startsWith('./') || spec.startsWith('../'));
+    assert.deepEqual(relative, [], `${path} imports ${relative.join(', ')} — the portal paste would break`);
+    // `Deno.serve` is the current entry point; `license-sync` predates it and uses the older default-export
+    // handler, which the platform still calls. Either way the file must be a complete handler on its own.
+    assert.match(src, /Deno\.serve\(|export default \{/, `${path} is not a complete handler on its own`);
+  }
+});
+
+test('the setup document describes the dashboard route, not only the CLI', () => {
+  const doc = readFileSync(join(root, 'docs', 'SUPABASE-SETUP.md'), 'utf8');
+  assert.match(doc, /Deploy a new function/, 'the dashboard route is documented');
+  assert.match(doc, /Verify JWT/, 'the one toggle that decides which refusals the app reads');
+});

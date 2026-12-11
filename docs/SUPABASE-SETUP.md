@@ -229,10 +229,19 @@ SMTP) and a sender on the verified domain; deliverability is better and the mail
 
 **2. The `send-invite` function, deployed, with its one secret.**
 
-```bash
-npm run deploy:function -- nosqdnmnztsikfygyiqa send-invite
-npx --yes supabase@3 secrets set MYCLINIC_SITE_URL=https://rajeshlande.github.io/myClinic --remote=nosqdnmnztsikfygyiqa
-```
+There are two ways to deploy it, and they are the same file — do not keep a second copy:
+
+- **Dashboard, no CLI and no Deno:** Supabase → **Edge Functions** → *Deploy a new function* → name it
+  `send-invite` → paste the whole of `supabase/functions/send-invite/index.ts` into the editor → switch
+  **Verify JWT** *off* → **Deploy**. Secrets are project-wide, so `MYCLINIC_SITE_URL` (already set) is there
+  without pasting it. Why JWT off: the function authenticates the caller itself with the caller's own token and
+  refuses with its own sentence; the gateway's "Missing authorization header" never reaches the app.
+- **CLI:**
+
+  ```bash
+  npm run deploy:function -- nosqdnmnztsikfygyiqa send-invite
+  npx --yes supabase@3 secrets set MYCLINIC_SITE_URL=https://rajeshlande.github.io/myClinic --remote=nosqdnmnztsikfygyiqa
+  ```
 
 Update the secret if the site moves. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected by the platform;
 nothing is pasted into a build, and the app bundle contains no mail credential (`tests/invite-mail.test.mjs`

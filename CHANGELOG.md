@@ -3,6 +3,21 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.63.1] — 2026-12-11 · schema 43 (no migration)
+
+**The same function, deployed from the dashboard.** No CLI, no Deno install, no workspace — the owner pastes it into
+the Edge Functions editor and presses Deploy.
+
+- `send-invite` is confirmed paste-ready: **one file**, one remote import (`esm.sh`, pinned), `Deno.serve` at the
+  top level, no relative imports and nothing from `_shared`. Its header now says so, and names both routes.
+- **`Verify JWT` off** is documented as the setting: the function authenticates the caller itself with the caller's
+  own token and refuses with its own sentence, so the app never reads the gateway's *"Missing authorization
+  header"* instead. Secrets are project-wide, so `MYCLINIC_SITE_URL` is already there.
+- A test keeps every function to a single file with a complete handler — the failure mode it prevents (a helper
+  split that pastes as an unresolvable import) would show up only on the deployed copy.
+- `FUNCTION_VERSION` 1.63.1, so a refusal is still attributable to a build.
+- 1,226 tests.
+
 ## [1.63.0] — 2026-12-11 · schema 43 (no migration)
 
 **An invitation you send yourself.** The owner's instruction was plain: no Edge Function, so no Deno deploy — and

@@ -24,13 +24,22 @@
 //
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are injected by the platform.
 //
-// Deploy:  npx supabase functions deploy send-invite --project-ref <clinic-ref>
+// Deploy, either way — the same file, no second copy to drift:
+//
+//   · CLI:       npx supabase functions deploy send-invite --remote=<clinic-ref>
+//   · Dashboard: Supabase → Edge Functions → Deploy a new function → name it `send-invite` → paste this whole
+//                file into the editor → switch **Verify JWT** off (this function authenticates the caller itself,
+//                below, and answers with its own sentence) → Deploy. docs/SUPABASE-SETUP.md has the steps.
+//
+// This file is deliberately *one file*: no relative imports, nothing from `_shared`. The dashboard editor takes a
+// single body, so a helper split out later would paste as a function that cannot resolve its own import.
+// `tests/function-imports.test.mjs` keeps that true.
 //
 // This function never returns a token, an address it was not given, a key, or the mail server's raw response.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.119.0';
 
-const FUNCTION_VERSION = '1.62.0';
+const FUNCTION_VERSION = '1.63.1';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
