@@ -54,6 +54,11 @@ test('every refusal the function can produce has words that name the next step',
     [{ code: 'NOT_FOUND', message: 'Requested function was not found' }, /not deployed/],
     [{ message: 'Requested function was not found' }, /not deployed/],
     [{ message: 'Failed to fetch' }, /could not be reached/],
+    // The gateway, with the function deployed and `Verify JWT` left on: verified against the live project on
+    // 2026-12-11, which answered exactly this for a call with no Authorization header.
+    [{ code: 'UNAUTHORIZED_NO_AUTH_HEADER', message: 'Missing authorization header' }, /Sign in again/],
+    [{ message: 'InvalidJWT: token has expired' }, /Sign in again/],
+    [{ code: 'UNAUTHORIZED_INVALID_JWT' }, /Sign in again/],
   ];
   for (const [error, expectation] of cases) {
     const text = describeInviteSendError(error);

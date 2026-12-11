@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.63.1';
+export const APP_VERSION = '1.63.2';
 export const SCHEMA_VERSION = 43;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,13 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.63.2', date: '2026-12-11', schema: 43,
+    highlights: [
+      'The platform\'s own 401 now reads as "Sign in again", not "Missing authorization header".',
+      'Seen live: send-invite is deployed and answering with its own refusals.',
+    ],
+  },
   {
     version: '1.63.1', date: '2026-12-11', schema: 43,
     highlights: [

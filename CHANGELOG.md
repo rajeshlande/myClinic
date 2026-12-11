@@ -3,6 +3,20 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.63.2] — 2026-12-11 · schema 43 (no migration)
+
+**The platform's refusal, in the owner's language.** `send-invite` is deployed, so the gateway is now the first
+thing a call can meet: with *Verify JWT* left on, a session that expired between loading the page and pressing
+Send is answered `UNAUTHORIZED_NO_AUTH_HEADER` / `InvalidJWT` — before the function runs. The app appended that to
+*"the invitation was not sent"*, which names nothing actionable.
+
+- `describeInviteSendError` maps `UNAUTHORIZED…` codes and *missing authorization header / invalid jwt / token has
+  expired* to **"Sign in again, then send the invitation."** — the same sentence the function gives for
+  `not_signed_in`, because it is the same situation.
+- The codes are taken from the live project: a call with no `Authorization` header answered
+  `{"code":"UNAUTHORIZED_NO_AUTH_HEADER","message":"Missing authorization header"}` on 2026-12-11.
+- 1,226 tests, three new refusal cases inside the existing one.
+
 ## [1.63.1] — 2026-12-11 · schema 43 (no migration)
 
 **The same function, deployed from the dashboard.** No CLI, no Deno install, no workspace — the owner pastes it into

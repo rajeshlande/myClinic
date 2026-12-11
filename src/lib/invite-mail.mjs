@@ -59,6 +59,13 @@ export function describeInviteSendError(error) {
   if (code === 'NOT_FOUND' || /function was not found|Failed to send a request to the Edge Function|not found|404/i.test(message)) {
     return 'The send-invite function is not deployed for this project, so no email can be sent. Deploy it (see docs/SUPABASE-SETUP.md), or copy the link and send it yourself — nothing was lost.';
   }
+  // The gateway, with `Verify JWT` left on. A session that expired between loading the page and pressing Send is
+  // answered by the platform, before the function: `UNAUTHORIZED_NO_AUTH_HEADER` / `InvalidJWT` and a body that
+  // says "Missing authorization header". The owner needs the same sentence the function would have given, not the
+  // platform's own words appended to "the invitation was not sent".
+  if (/^UNAUTHORIZED/i.test(code) || /missing authorization header|invalid jwt|jwt expired|token has expired/i.test(message)) {
+    return 'Sign in again, then send the invitation.';
+  }
   if (/Failed to fetch|NetworkError|load failed/i.test(message)) {
     return 'The server could not be reached, so the invitation was not sent. Try again when the connection is back — the invitation row is unchanged.';
   }
