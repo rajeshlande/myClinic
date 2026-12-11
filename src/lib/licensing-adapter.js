@@ -1,41 +1,33 @@
 /**
  * The licence the app acts on, and the three things it lets a clinic do.
  *
- * `license.mjs` decides what a subscription *means* — `licenseState`, `canWrite`,
- * `seatUsage`, `billingPeriod`, `extendPeriod` are pure and tested. What stayed in
- * `store.jsx` was the composition around it: that Central's answer outranks the
- * clinic's own row, that a demo workspace is exempt from the "Central owns the
- * plan" rule, and the exact shape of the subscription a demo click writes. Those
- * are rules, not rendering, so they live here — injected, with the clock as an
- * argument, and no React or Supabase in sight.
+ * `license.mjs` decides what a subscription *means* — `licenseState`, `canWrite`, `seatUsage`, `billingPeriod`,
+ * `extendPeriod` are pure and tested. What lives here is the composition around it: which subscription the app
+ * believes, how many seats are in use, and the shape a demo click writes. Rules, not rendering, so they are
+ * injected, with the clock as an argument, and no React or Supabase in sight.
+ *
+ * **There is one authority: the clinic's own row.** Until 1.60.0 this file also carried a `central` branch, where
+ * an answer fetched by the browser outranked `clinic_subscriptions`, plus the placeholder that made silence read as
+ * read-only. That was a second authority in the bundle, and schema 41 moved it where it belongs: the platform's
+ * verdict arrives through the server (`record_authority_answer`) and lands *in* the row. So the row is the answer,
+ * and a clinic that is offline keeps its own record instead of losing the licence to a failed fetch.
  */
 
 import { TRIAL_DAYS, billingPeriod, canWrite, extendPeriod, licenseState } from './license.mjs';
-import { DEFAULT_PLAN, FALLBACK_PLAN, isPlanId, planLimits, planLabel } from './plans.mjs';
-import { CENTRAL_MANAGED_MESSAGE } from './central-sync.mjs';
-
-// The refusal every plan action uses, from the one place that words it.
-export { CENTRAL_MANAGED_MESSAGE };
-
-/** What Central's silence means: a paid plan nobody has confirmed is not a free one. */
-export const CENTRAL_UNAVAILABLE_SUBSCRIPTION = Object.freeze({
-  status: 'read_only', plan: FALLBACK_PLAN, interval: 'yearly',
-});
-
+import { DEFAULT_PLAN, isPlanId, planLimits, planLabel } from './plans.mjs';
 /** The one sentence a blocked write shows. Kept here so both paths say the same thing. */
 export const WRITE_BLOCKED_MESSAGE = 'The subscription is read-only, so this change was not saved. '
   + 'Everything stays readable and exportable — renew the plan to resume writing.';
 
 /**
- * Which subscription the app believes.
+ * Which subscription the app believes: the one it was given, and nothing else.
  *
- * With Central configured the answer must come from Central: the clinic's own row
- * is writable by the clinic, so a plan read from it would be a plan the customer
- * could award themselves. Central answering nothing is read-only, not "no plan".
+ * The row arrives from `license_state()`, which is the same function `clinic_can_write()` refuses on, so the card
+ * and the refusal are reading one record. A caller cannot pass a second, more generous subscription — that is the
+ * signature's whole point now.
  */
-export function resolveLicense({ subscription = null, central = { enabled: false, subscription: null }, now = new Date() } = {}) {
-  if (!central.enabled) return licenseState(subscription, now);
-  return licenseState(central.subscription ?? { ...CENTRAL_UNAVAILABLE_SUBSCRIPTION }, now);
+export function resolveLicense({ subscription = null, now = new Date() } = {}) {
+  return licenseState(subscription, now);
 }
 
 /**
@@ -72,11 +64,6 @@ export function writeGate({ mode, license }) {
 export function assertCanWrite({ readOnly }) {
   if (!readOnly) return;
   throw new Error(WRITE_BLOCKED_MESSAGE);
-}
-
-/** Central owns the plan while it is configured; a local click would be a lie it contradicts. */
-export function assertPlanIsLocal(centralEnabled) {
-  if (centralEnabled) throw new Error(CENTRAL_MANAGED_MESSAGE);
 }
 
 /** The demo preserves the recorded term and status; it does not calculate a payment or proration. */

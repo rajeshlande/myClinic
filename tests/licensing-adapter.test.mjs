@@ -6,19 +6,21 @@ const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'u
 
 import { DEFAULT_PLAN, FALLBACK_PLAN } from '../src/lib/plans.mjs';
 import { TRIAL_DAYS, canWrite, licenseState } from '../src/lib/license.mjs';
-import { CENTRAL_MANAGED_MESSAGE } from '../src/lib/central-sync.mjs';
 import {
-  CENTRAL_UNAVAILABLE_SUBSCRIPTION, WRITE_BLOCKED_MESSAGE, assertCanWrite, assertPlanIsLocal,
+  WRITE_BLOCKED_MESSAGE, assertCanWrite,
   demoPlanChange, demoRenewal, demoTrial, resolveLicense, seatUsageCounts, writeGate,
 } from '../src/lib/licensing-adapter.js';
 
 /**
  * The licence the app acts on.
  *
- * `license.mjs` already decides what a subscription means and is tested on its own.
- * What these tests cover is the composition that used to sit inside `store.jsx`:
- * whose answer wins, which writes are refused, and the exact row a demo click
- * writes. All of it is now injected and clocked, so none of it needs a browser.
+ * `license.mjs` already decides what a subscription means and is tested on its own. What these tests cover is the
+ * composition that used to sit inside `store.jsx`: which row is believed, which writes are refused, and the exact
+ * row a demo click writes. All of it is injected and clocked, so none of it needs a browser.
+ *
+ * The "whose answer wins" section used to pit the clinic's row against a verdict the browser had fetched. That
+ * second answer no longer exists — 1.60.0 deleted it, along with the pepper that verified it — so what is left to
+ * prove is the opposite: the row is the answer, a caller cannot smuggle in a better one, and silence costs nothing.
  */
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -31,7 +33,7 @@ const activeRow = (over = {}) => ({
 
 /* ------------------------------------------------------- whose answer wins */
 
-test('with Central off, the licence is the clinic row and nothing else', () => {
+test('the licence is the clinic row, and nothing else can be passed in', () => {
   const license = resolveLicense({ subscription: activeRow(), now: NOW });
   assert.equal(license.status, 'active');
   assert.equal(license.plan, 'growth');
@@ -39,37 +41,34 @@ test('with Central off, the licence is the clinic row and nothing else', () => {
   assert.equal(resolveLicense({ now: NOW }).status, 'expired');
 });
 
-test('with Central on, the clinic row is ignored — even when it claims a paid plan', () => {
-  // this is the whole point of Central: a plan the clinic can write is a plan it
-  // can award itself
+test('a second subscription cannot outrank the row — the signature has nowhere to put one', () => {
+  // This is the shape the deleted path used: `central: { enabled, subscription }`. It must have no effect, because a
+  // licence a caller can hand in from outside is a licence a caller can award itself.
   const license = resolveLicense({
-    subscription: activeRow({ plan: 'chain', status: 'active' }),
-    central: { enabled: true, subscription: null },
-    now: NOW,
-  });
-  assert.equal(license.status, 'read_only', 'Central saying nothing must read as read-only');
-  assert.equal(license.plan, FALLBACK_PLAN, 'and must not keep the clinic\'s own plan');
-  assert.equal(canWrite(license), false);
-
-  // when Central does answer, that answer is the licence
-  const verified = resolveLicense({
     subscription: activeRow({ plan: 'solo' }),
-    central: { enabled: true, subscription: activeRow({ plan: 'growth', interval: 'yearly' }) },
+    central: { enabled: true, subscription: activeRow({ plan: 'chain', interval: 'yearly', status: 'active' }) },
     now: NOW,
   });
-  assert.equal(verified.plan, 'growth');
-  assert.equal(verified.interval, 'yearly');
-  assert.equal(canWrite(verified), true);
+  assert.equal(license.plan, 'solo', 'the row wins; the extra argument is ignored');
+  assert.equal(license.interval, 'monthly');
+  assert.equal(canWrite(license), true);
 });
 
-test('the "Central has not answered" row is one frozen constant, not a literal per call', () => {
-  assert.deepEqual({ ...CENTRAL_UNAVAILABLE_SUBSCRIPTION }, { status: 'read_only', plan: FALLBACK_PLAN, interval: 'yearly' });
-  assert.ok(Object.isFrozen(CENTRAL_UNAVAILABLE_SUBSCRIPTION));
-  // resolving twice must not hand back the same mutable object to be edited by a caller
-  const a = resolveLicense({ central: { enabled: true }, now: NOW });
-  const b = resolveLicense({ central: { enabled: true }, now: NOW });
-  assert.notEqual(a, b);
-  assert.equal(a.status, b.status);
+test('no subscription is expired, not read-only-forever', () => {
+  const empty = resolveLicense({ subscription: null, now: NOW });
+  assert.equal(empty.status, 'expired');
+  // Silence used to mean a *read-only paid plan* the browser had invented. It now means what the row says: nothing
+  // has been bought, and the card shows the catalogue's default plan rather than a plan nobody paid for.
+  assert.equal(empty.plan, DEFAULT_PLAN);
+  assert.equal(FALLBACK_PLAN, 'solo', 'the smallest plan is still the fallback vocabulary');
+});
+
+test('the adapter carries no second authority and no placeholder for silence', () => {
+  const body = source('src/lib/licensing-adapter.js');
+  assert.doesNotMatch(body, /central-sync/, 'the client-side platform module is gone');
+  assert.doesNotMatch(body, /CENTRAL_UNAVAILABLE_SUBSCRIPTION|assertPlanIsLocal|CENTRAL_MANAGED_MESSAGE/);
+  // Silence used to mean read-only; it now means "this row is what you have", and the row decides.
+  assert.match(body, /export function resolveLicense\(\{ subscription = null, now = new Date\(\) \} = \{\}\) \{\n  return licenseState\(subscription, now\);/);
 });
 
 /* --------------------------------------------------------------- seat usage */
@@ -122,14 +121,16 @@ test('the refusal throws one sentence, and only when read-only', () => {
   assert.match(WRITE_BLOCKED_MESSAGE, /readable and exportable/);
 });
 
-/* ------------------------------------------------------- Central owns the plan */
+/* ------------------------------------------------------- the plan the row says */
 
-test('a plan change is refused while Central is configured, with Central\'s own words', () => {
-  assert.doesNotThrow(() => assertPlanIsLocal(false));
-  assert.throws(() => assertPlanIsLocal(true), (e) => e.message === CENTRAL_MANAGED_MESSAGE);
-  // the sentence lives in central-sync.mjs; the adapter must not retype it
+test('nothing in the browser can refuse or grant a plan on the platform\'s behalf', () => {
+  // `assertPlanIsLocal(true)` used to throw "managed centrally". Both the function and the sentence are gone: a live
+  // clinic refuses a local plan change because payment is not server-confirmed yet, and a bound clinic shows its
+  // issued plan read-only. Neither decision is made from a platform verdict fetched by the browser.
   const adapter = read('../src/lib/licensing-adapter.js');
-  assert.doesNotMatch(adapter, /This clinic subscription is managed centrally/, 'the refusal was retyped');
+  assert.doesNotMatch(adapter, /assertPlanIsLocal|managed centrally/i);
+  const store = read('../src/lib/store.jsx');
+  assert.doesNotMatch(store, /central/i, 'store.jsx holds no platform state at all — not even a comment about one');
 });
 
 /* ------------------------------------------------------------ demo arithmetic */
@@ -184,8 +185,10 @@ test('the provider delegates the licence instead of composing it', () => {
   assert.match(store, /resolveLicense\(\{/);
   assert.match(store, /seatUsageCounts\(state\.staff, state\.branches\)/);
   assert.match(store, /writeGate\(\{ mode, license \}\)/);
-  assert.match(store, /assertPlanIsLocal\(centralEnabled\)/, 'the Central rule must be applied, not restated');
-  assert.equal((store.match(/assertPlanIsLocal\(centralEnabled\)/g) ?? []).length, 3, 'three plan actions, three guards');
+  // The three plan actions no longer consult a platform flag; a live clinic refuses all of them for one reason, and
+  // that reason is stated once per action.
+  assert.equal((store.match(/mode !== 'demo'\) throw new Error\('Live (?:subscription|trial)/g) ?? []).length, 3,
+    'three plan actions, and each still refuses in a live clinic for its own stated reason');
   // the adapter is a leaf in the direction that matters: no React, no store, no client
   const adapter = read('../src/lib/licensing-adapter.js');
   const code = adapter.replace(/\/\*[\s\S]*?\*\//g, '');   // the doc comment may name store.jsx

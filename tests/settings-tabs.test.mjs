@@ -193,7 +193,7 @@ test('Plan & data no longer prints the workspace census line', () => {
   // v1.35.6: the switch is a real subscription change, not a legacy column edit.
   assert.match(plan, /store\.changePlan\(/);
   assert.doesNotMatch(plan, /store\.update\('clinic'/);
-  assert.match(plan, /isCentralManaged\(store\)/);
+  assert.match(plan, /isAuthorityManaged\(store\)/);
 });
 
 test('the Settings page dropped the dead diagnostics state', () => {

@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.59.3';
+export const APP_VERSION = '1.60.0';
 export const SCHEMA_VERSION = 41;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.60.0', date: '2026-12-10', schema: 41,
+    highlights: [
+      'The browser is no longer a licence authority: 1,129 lines of client-side platform verification are deleted.',
+      'A licence check is one RPC. The server asks the platform and writes the answer into this clinic’s own row.',
+      'The card shows what the row says — plan, tier and “last confirmed” — instead of a verdict fetched on this device.',
+      'The app can reach one origin now: its own Supabase project, enforced by the Content-Security-Policy.',
+    ],
+  },
   {
     version: '1.59.3', date: '2026-12-10', schema: 41,
     highlights: [

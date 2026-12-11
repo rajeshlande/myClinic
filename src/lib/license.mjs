@@ -66,6 +66,35 @@ function trialStart(row = {}) {
   return new Date(end - TRIAL_DAYS * 86400000).toISOString();
 }
 
+/**
+ * The platform authority this licence is bound to, or `null`.
+ *
+ * Two callers hand this file two shapes: the RPC's `authority` object and the table's `authority_*` columns. Both are
+ * normalised here so `authority.syncedAt` means one thing everywhere — a missing key would otherwise render as a
+ * blank "last confirmed", which reads on the card as "never confirmed" when in fact it was confirmed an hour ago.
+ */
+function authorityOf(row = {}) {
+  const raw = row.authority ?? (row.authority_subscription_id ? {
+    bound: true,
+    tier: row.authority_tier,
+    subscription_id: row.authority_subscription_id,
+    fingerprint: row.authority_fingerprint,
+    origin: row.authority_origin,
+    token_exp: row.authority_token_exp,
+    synced_at: row.authority_synced_at,
+  } : null);
+  if (!raw) return null;
+  return {
+    bound: raw.bound === true,
+    tier: raw.tier ?? null,
+    subscriptionId: raw.subscriptionId ?? raw.subscription_id ?? null,
+    fingerprint: raw.fingerprint ?? null,
+    origin: raw.origin ?? null,
+    tokenExp: raw.tokenExp ?? raw.token_exp ?? null,
+    syncedAt: raw.syncedAt ?? raw.synced_at ?? null,
+  };
+}
+
 export function licenseState(sub, now = new Date()) {
   // `interval` and `collection_ref` travel with the licence on purpose: dropping
   // them here is what made a yearly clinic read as monthly, quote a monthly price,
@@ -75,6 +104,13 @@ export function licenseState(sub, now = new Date()) {
     plan: planId(row.plan),
     interval: row.interval === 'yearly' ? 'yearly' : 'monthly',
     collectionRef: String(row.collection_ref ?? ''),
+    // The authority block, in one shape whichever way the row arrived: `license_state()` returns it as a nested
+    // object with snake_case keys, while a raw `clinic_subscriptions` row carries it as `authority_*` columns. A
+    // screen must not have to know which it was handed — and this is what makes the card's "last confirmed" the
+    // row's own timestamp rather than a second fetch that could disagree with it.
+    authority: authorityOf(row),
+    // When the owner last pressed "check with the platform", from `license_state().sync_requested_at`.
+    syncRequestedAt: row.sync_requested_at ?? null,
     // When this period began. Central writes it from the contract's own start
     // date; a clinic that licenses itself writes it when it records a plan. Null
     // is shown as "—" rather than guessed at, because a wrong start date on a

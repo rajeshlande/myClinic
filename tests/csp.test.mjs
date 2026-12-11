@@ -38,27 +38,25 @@ test('nothing may be framed, embedded or navigated away from', () => {
   assert.deepEqual(d.get('default-src'), ["'self'"]);
 });
 
-test('connect-src starts same-origin and grows only by the configured projects', () => {
+test('connect-src starts same-origin and grows only by this clinic\'s own project', async () => {
   assert.deepEqual(connectSources({}), []);
   assert.deepEqual(directives(contentSecurityPolicy()).get('connect-src'), ["'self'"]);
 
-  const projects = {
-    supabaseUrl: 'https://abcd1234.supabase.co',
-    centralUrl: 'https://central.myclinic.app',
-  };
+  const projects = { supabaseUrl: 'https://abcd1234.supabase.co' };
   assert.deepEqual(connectSources(projects), [
     'https://abcd1234.supabase.co',
     'wss://abcd1234.supabase.co',
-    'https://central.myclinic.app',
-    'wss://central.myclinic.app',
   ]);
   assert.deepEqual(directives(contentSecurityPolicy(projects)).get('connect-src'), [
     "'self'",
     'https://abcd1234.supabase.co',
     'wss://abcd1234.supabase.co',
-    'https://central.myclinic.app',
-    'wss://central.myclinic.app',
   ]);
+  // A second project cannot be admitted even by a caller that asks for one: the parameter is gone, so `connectSources`
+  // has nowhere to put it. (Read the module the way this file reads the policy: from disk.)
+  const fs = await import('node:fs');
+  const csp = fs.readFileSync(new URL('../src/lib/csp.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(csp, /centralUrl/i);
 });
 
 test('a placeholder or a malformed URL never reaches the policy', () => {
@@ -66,11 +64,10 @@ test('a placeholder or a malformed URL never reaches the policy', () => {
   // carried them would look configured while pointing at nothing.
   const policy = contentSecurityPolicy({
     supabaseUrl: 'https://YOUR-PROJECT.supabase.co',   // the .env.example default
-    centralUrl: 'https://central.example.com',
   });
   assert.equal(/YOUR-PROJECT|your-project/i.test(policy), false);
   assert.equal(policy.includes('example.com'), false);
-  assert.equal(contentSecurityPolicy({ centralUrl: 'not a url' }).includes('not a url'), false);
+  assert.equal(contentSecurityPolicy({ supabaseUrl: 'not a url' }).includes('not a url'), false);
   assert.deepEqual(directives(policy).get('connect-src'), ["'self'"]);
 });
 

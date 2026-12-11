@@ -22,19 +22,19 @@ function commitId() {
  * Set VITE_BASE (e.g. "/myclinic/") only if you deliberately want absolute URLs.
  */
 /**
- * The only two modules that get obfuscated, and the reason is narrow.
+ * The one module that gets obfuscated, and the reason is narrow.
  *
- * `central-sync.mjs` holds the seal pepper and the exact shape of the licence
- * request; `license.mjs` holds the rules that decide whether a clinic may write.
- * Neither is a secret — the browser has to run them — but there is no reason to
- * hand a reader the plaintext of either, so their identifiers are mangled and
- * their strings go through an RC4 string array.
+ * `license.mjs` holds the rules that decide whether a clinic may write. It is not a secret — the browser has to run
+ * it — but there is no reason to hand a reader its plaintext, so its identifiers are mangled and its strings go
+ * through an RC4 string array. (`central-sync.mjs` used to be obfuscated alongside it, which was backwards: that
+ * file held a pepper and a verification path that should never have been in the bundle at all. It is gone as of
+ * 1.60.0 rather than better hidden.)
  *
  * Everything else is left alone on purpose: React components stay debuggable, and
  * the clinical modules (`medicines.mjs`, `drug-search.mjs`) are large, hot, and
  * have nothing to hide. `node_modules` is never touched.
  */
-const OBFUSCATED_MODULES = /\/src\/(?:lib\/(?:central-sync|license))\.[cm]?js$/;
+const OBFUSCATED_MODULES = /\/src\/lib\/license\.[cm]?js$/;
 
 function scopedObfuscation() {
   const options = {
@@ -93,7 +93,6 @@ function scopedObfuscation() {
 function securityHeaders() {
   const projects = {
     supabaseUrl: process.env.VITE_SUPABASE_URL ?? '',
-    centralUrl: process.env.VITE_CENTRAL_SUPABASE_URL ?? '',
   };
   const header = contentSecurityPolicy(projects);
   const meta = metaContentSecurityPolicy(projects);

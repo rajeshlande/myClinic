@@ -103,11 +103,13 @@ test('the retention schedule and the breach runbook are written down', () => {
   // the honest part: consent is recorded, not verified
   assert.match(dpdp, /Records consent; does not prove it/);
   assert.match(dpdp, /There is no self-service request log/);
-  // and the transfer to the second project is named rather than glossed — as a digest since
-  // task 13, with its limits stated rather than sold
-  assert.match(dpdp, /digest of the owner's email address\*\*, the page\s+origin and a device/);
-  assert.match(dpdp, /pseudonymisation, not anonymity/);
-  assert.match(dpdp, /CENTRAL-EMAIL-HASH\.md/);
+  // The transfer section used to describe a digest of the owner's address going to a second project from the
+  // browser. Since 1.60.0 there is no such transfer, and the file has to say *that* rather than keep disclosing a
+  // path that no longer exists — a stale disclosure is the one kind of privacy copy that is worse than none.
+  assert.match(dpdp, /the browser sends nothing about the owner or the device/i);
+  assert.match(dpdp, /no owner address from the browser/);
+  assert.match(dpdp, /CENTRAL-EMAIL-HASH\.md/, 'the retired path stays readable as history');
+  assert.doesNotMatch(dpdp, /posts a \*\*digest of the owner's email address\*\*/);
 });
 
 test('every CI action is pinned to a commit, and the rule is enforced by a gate', () => {

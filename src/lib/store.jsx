@@ -25,14 +25,9 @@ import { useWarmStart } from './use-warm-start.js';
 import { clinicSlug } from './public-booking.mjs';
 import { TRIAL_DAYS, seatUsage } from './license.mjs';
 import {
-  assertCanWrite, assertPlanIsLocal, demoPlanChange, demoRenewal, demoTrial,
+  assertCanWrite, demoPlanChange, demoRenewal, demoTrial,
   resolveLicense, seatUsageCounts, writeGate, licenceDisagreement, reconcileWriteGate, canWriteFromRow,
 } from './licensing-adapter.js';
-import {
-  CENTRAL_SYNC_INTERVAL_MS, centralHostLabel, centralStateFromResult,
-  centralSubscriptionRow, centralSyncConfig, getOrCreateCentralDeviceId, maskEmail, probeCentralReadiness,
-  readCachedCentralSubscription, readCentralDeviceId, resolveCentralIdentity, syncCentralSubscription,
-} from './central-sync.mjs';
 import { medicineFromDirectoryRow } from './medicines.mjs';
 import { MIN_QUERY_LENGTH } from './drug-search.mjs';
 import {
@@ -93,21 +88,6 @@ export function StoreProvider({ children, session }) {
   const [syncState, setSyncState] = useState('idle');  // idle | syncing | offline | error
   const [lastSyncedAt, setLastSyncedAt] = useState(() => readSyncMeta().lastSyncedAt ?? null);
   const [usingCache, setUsingCache] = useState(false);
-  // ---- keyless central auto-sync ---------------------------------------------
-  // `centralSubscription` is the row Central's public RPC returned (or the sealed
-  // cached one). While Central is configured it REPLACES the local subscription
-  // as the source of `license`, because the whole point is that the plan is not
-  // the clinic's to edit. `null` means "not verified yet", which reads as
-  // read-only rather than as a free upgrade.
-  const centralCfg = useMemo(() => centralSyncConfig(import.meta.env), []);
-  const centralEnabled = centralCfg.enabled && mode === 'live';
-  const [centralSubscription, setCentralSubscription] = useState(null);
-  const [centralState, setCentralState] = useState({ state: 'idle', verdict: null, syncedAt: null, error: '' });
-  // The readiness probe's last answer, kept so the card still shows it after a
-  // re-render. Guarded by a clock, not by a boolean: Central rate-limits per IP.
-  const [centralProbe, setCentralProbe] = useState(null);
-  const centralProbeAt = useRef(0);
-
   const stateRef = useRef(state);
   stateRef.current = state;
   const licenseInputRef = useRef(null);
@@ -593,7 +573,7 @@ export function StoreProvider({ children, session }) {
    *
    * `license_state()` is the same function `clinic_can_write()` uses to refuse a write, so its
    * `can_write` is the answer the server will give — not a second opinion. The banner used to show
-   * Central's view alone, which is how a clinic could be told "renews soon" while every write was
+   * a fetched verdict alone, which is how a clinic could be told "renews soon" while every write was
    * being refused. `null` means it has not been read; that is never treated as a refusal.
    */
   const [serverCanWrite, setServerCanWrite] = useState(null);
@@ -760,7 +740,7 @@ export function StoreProvider({ children, session }) {
       await loadLive?.();
       return data;
     }
-    const plan = currentPlan({ license: resolveLicense({ ...licenseInputRef.current, now: new Date() }), centralSync: { enabled: centralEnabled, ...centralState }, clinic: current.clinic });
+    const plan = currentPlan({ license: resolveLicense({ ...licenseInputRef.current, now: new Date() }), clinic: current.clinic });
     const cap = planLimits(plan).branches;
     const activeCount = (current.branches ?? []).filter((b) => b.active !== false).length;
     if (cap !== null && activeCount >= cap) {
@@ -787,7 +767,7 @@ export function StoreProvider({ children, session }) {
       };
     });
     return row;
-  }, [mode, persistLocal, session, centralEnabled, centralState, loadLive]);
+  }, [mode, persistLocal, session, loadLive]);
 
   /** Replace one staff row's assignments in the demo only. */
   const assignStaffBranches = useCallback(async (staffId, branchIds) => {
@@ -954,20 +934,18 @@ export function StoreProvider({ children, session }) {
   const refresh = useCallback(() => loadLive({ quiet: true }), [loadLive]);
 
   /* ------------------------------------------------------------------ licensing */
-  // Defence in depth: every write path funnels through create/update/remove, so a
-  // lapsed subscription is blocked here as well as in Postgres. Pages already
-  // wrap these calls in try/catch and surface the message in a toast.
-  // With Central configured, the licence comes from Central — never from the
-  // clinic's own row, which the clinic could otherwise edit.
+  // Defence in depth: every write path funnels through create/update/remove, so a lapsed subscription is blocked
+  // here as well as in Postgres. Pages already wrap these calls in try/catch and surface the message in a toast.
+  // The licence is this clinic's own row — schema 41 removed the browser's second opinion.
   const [licenseClock, setLicenseClock] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setLicenseClock(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
-  const licenseInput = { subscription: state.subscription, central: { enabled: centralEnabled, subscription: centralSubscription } };
+  const licenseInput = { subscription: state.subscription };
   licenseInputRef.current = licenseInput;
   const license = useMemo(() => resolveLicense({ ...licenseInput, now: new Date(licenseClock) }),
-    [centralEnabled, centralSubscription, state.subscription, licenseClock]);
+    [state.subscription, licenseClock]);
 
   const licenseUsage = useMemo(() => seatUsageCounts(state.staff, state.branches), [state.staff, state.branches]);
 
@@ -1003,173 +981,47 @@ export function StoreProvider({ children, session }) {
 
 
   const changePlan = useCallback(async ({ plan, interval = 'monthly', billing = {} }) => {
-    assertPlanIsLocal(centralEnabled);
     if (mode !== 'demo') throw new Error('Live subscription changes are temporarily disabled pending payment and server-authorization safeguards. No change was saved.');
     assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
     return applyLicense(demoPlanChange({ current: stateRef.current.subscription, plan, interval, billing, usage: seatUsageCounts(stateRef.current.staff, stateRef.current.branches) }));
-  }, [mode, applyLicense, centralEnabled, session]);
+  }, [mode, applyLicense, session]);
 
   const renewSubscription = useCallback(async ({ reference = '', months = null } = {}) => {
-    assertPlanIsLocal(centralEnabled);
     if (mode !== 'demo') throw new Error('Live subscription renewal is temporarily disabled pending payment verification and reconciliation. No renewal was recorded.');
     assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
     return applyLicense(demoRenewal({ current: stateRef.current.subscription, months, reference }));
-  }, [mode, applyLicense, centralEnabled, session]);
+  }, [mode, applyLicense, session]);
 
   /**
-   * Which email Central should match this clinic on.
+   * Ask the server to have the platform re-check this clinic.
    *
-   * A doctor or a receptionist can sign in to the same clinic, and their own
-   * address is not the one the licence was sold against. So the owner's row on
-   * this clinic wins, then the clinic's address, then the billing address, and
-   * only then whoever is signed in. `url`-only licences work with an empty
-   * string here, which is why this never throws when it finds nothing.
+   * One RPC and no fetch: `request_license_refresh()` queues a row that the scheduled `license-sync` function
+   * picks up, and the answer arrives the way every other licence fact does — written into `clinic_subscriptions` by
+   * the server and read back by `license_state()`. Nothing here learns what the platform said, because nothing here
+   * may: that is the promise of §41, and it is why the button can be offered to an owner without the browser
+   * holding a secret.
    */
-  const centralIdentity = useCallback(() => resolveCentralIdentity({
-    staff: stateRef.current.staff ?? [],
-    clinic: stateRef.current.clinic ?? null,
-    subscription: stateRef.current.subscription ?? null,
-    sessionEmail: session?.user?.email ?? '',
-  }), [session]);
-
-  /**
-   * Ask Central — keyless, clientless, and with nothing of ours attached.
-   *
-   * The call is a plain `fetch` to the central project's public RPC; no second
-   * Supabase client exists, so this clinic's session JWT cannot travel to a
-   * project that has no business holding it. The result decides the licence, and
-   * the sealed lease keeps the clinic open if the network disappears.
-   */
-  const syncCentralNow = useCallback(async ({ silent = false } = {}) => {
-    if (mode !== 'live' || !centralCfg.enabled) return null;
+  const requestLicenseRefresh = useCallback(async () => {
+    if (mode !== 'live' || !supabase) throw new Error('A licence check is only available in a live clinic.');
     const clinicId = stateRef.current.clinic?.id;
-    if (!clinicId) return null;
-
-    const storage = typeof localStorage !== 'undefined' ? localStorage : undefined;
-    if (!silent) setCentralState((prev) => ({ ...prev, state: 'syncing', error: '' }));
-
-    let result = null;
-    try {
-      result = await syncCentralSubscription({
-        config: centralCfg,
-        clinicId,
-        email: centralIdentity().email,
-        origin: typeof window !== 'undefined' ? window.location.origin : '',
-        storage,
-        now: new Date(),
-      });
-    } catch (e) {
-      setCentralState(centralStateFromResult({ allowed: false, ok: false, reason: e.message ?? 'Central Auto-Sync failed.' }));
-      return null;
+    if (!clinicId) throw new Error('Open a clinic first.');
+    const { data, error: e } = await supabase.rpc('request_license_refresh', { p_clinic: clinicId });
+    if (e) {
+      const flat = String(e.message ?? '').replace(/\s+/g, ' ');
+      if (/only the clinic owner/i.test(flat)) throw new Error('Only the clinic owner can ask for a licence check.');
+      if (/licenses itself/i.test(flat)) throw new Error('This clinic licenses itself — there is nothing to check with the platform.');
+      if (/errcode|rate|recently|wait/i.test(flat)) throw new Error(`${flat}. Nothing was changed.`);
+      throw new Error(`${flat || 'The server refused that request'}. Nothing was changed.`);
     }
-
-    if (result?.subscriptionRow) setCentralSubscription(result.subscriptionRow);
-    setCentralState(centralStateFromResult(result));
-    return result;
-  }, [mode, centralCfg, centralIdentity]);
-
-  /**
-   * "Is the central project there, and does the RPC exist?" — the zero-side-effect
-   * probe, never a subscription verdict. Guarded to one attempt per ten seconds
-   * because Central rate-limits per IP, and the guard lives here rather than in
-   * the button so a second caller cannot walk around it.
-   */
-  const probeCentral = useCallback(async () => {
-    const now = Date.now();
-    if (now - centralProbeAt.current < 10000) {
-      return {
-        ok: false, syncReady: false, schemaVersion: null, httpStatus: null, throttled: true,
-        error: 'Wait a few seconds — Central rate-limits probes per IP.',
-      };
-    }
-    centralProbeAt.current = now;
-    const result = await probeCentralReadiness(centralCfg);
-    setCentralProbe({ ...result, at: new Date().toISOString() });
-    return result;
-  }, [centralCfg]);
-
-  /**
-   * Boot sequence: the sealed cache first (zero flicker, and the clinic is
-   * writable within a frame), then the real question to Central.
-   */
-  const centralBootedFor = useRef('');
-  useEffect(() => {
-    if (!centralEnabled || !ready) return undefined;
-    const clinicId = state.clinic?.id;
-    if (!clinicId) return undefined;
-    if (centralBootedFor.current === clinicId) return undefined;
-    centralBootedFor.current = clinicId;
-
-    const storage = typeof localStorage !== 'undefined' ? localStorage : undefined;
-    let cancelled = false;
-    (async () => {
-      const deviceId = getOrCreateCentralDeviceId(storage);
-      const cached = await readCachedCentralSubscription({
-        clinicId,
-        origin: typeof window !== 'undefined' ? window.location.origin : '',
-        email: centralIdentity().email,
-        deviceId,
-        storage,
-      }).catch(() => null);
-      if (cancelled) return;
-      if (cached?.lease) setCentralSubscription(centralSubscriptionRow(cached.lease, { clinicId }));
-      await syncCentralNow({ silent: true }).catch((e) => noteFault(e, 'Checking the subscription'));
-    })().catch((e) => noteFault(e, 'Checking the subscription'));
-
-    return () => { cancelled = true; };
-  }, [centralEnabled, ready, state.clinic, centralIdentity, syncCentralNow]);
-
-  /**
-   * Re-sync on the three moments that matter: the network came back, the tab was
-   * brought forward, and every half hour in a tab left open all day. The cleanup
-   * removes exactly what the effect added — the same file adds two listeners and
-   * one interval, so it removes two listeners and clears one interval.
-   */
-  useEffect(() => {
-    if (!centralEnabled) return undefined;
-    const check = () => { syncCentralNow({ silent: true }).catch((e) => noteFault(e, 'Checking the subscription')); };
-    const onVisible = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') check();
-    };
-    const timer = setInterval(check, CENTRAL_SYNC_INTERVAL_MS);
-    if (typeof window !== 'undefined') window.addEventListener('online', check);
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(timer);
-      if (typeof window !== 'undefined') window.removeEventListener('online', check);
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [centralEnabled, syncCentralNow]);
-
-  /**
-   * Everything the diagnostic card prints, resolved once per render: no key, no
-   * pepper, no full seal ever enters this object. The identity is the interesting
-   * part — Central's row is dual-pinned on email *and* origin, so the card names
-   * the field that produced the address it will send.
-   */
-  const centralDiagnostics = useMemo(() => {
-    const identity = centralIdentity();
-    return {
-      configured: centralCfg.enabled,
-      error: centralCfg.error,
-      host: centralHostLabel(centralCfg.url),
-      mode,
-      ready,
-      email: identity.email,
-      emailMasked: maskEmail(identity.email),
-      emailSource: identity.source,
-      origin: typeof window !== 'undefined' ? window.location.origin : '',
-      deviceId: readCentralDeviceId(typeof localStorage !== 'undefined' ? localStorage : undefined),
-      probe: centralProbe,
-    };
-  }, [centralCfg, centralIdentity, centralProbe, mode, ready]);
+    await loadLive({ quiet: true }).catch((err) => noteFault(err, 'Reading the licence back'));
+    return data ?? null;
+  }, [mode, loadLive]);
 
   const startTrial = useCallback(async () => {
-    assertPlanIsLocal(centralEnabled);
     if (mode !== 'demo') throw new Error('Live trials are temporarily disabled pending server-authorization safeguards.');
     assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
     return applyLicense(demoTrial({ current: stateRef.current.subscription }));
-  }, [mode, applyLicense, centralEnabled, session]);
+  }, [mode, applyLicense, session]);
 
   /**
    * The drug directory (schema 14), searched on the server, or nothing at all.
@@ -1274,10 +1126,8 @@ export function StoreProvider({ children, session }) {
     // licensing
     license, licenseSeats, licenseUsage, writable, licenceNotice, serverCanWrite,
     changePlan, renewSubscription, startTrial,
-    // keyless central auto-sync (no licence key, no key pair, no Edge Function)
-    centralSync: { enabled: centralEnabled, ...centralState },
-    centralDiagnostics,
-    syncCentralNow, probeCentral,
+    // one RPC, no fetch: the server asks the platform and writes the answer into the licence row
+    requestLicenseRefresh,
   }), [ready, error, savedAt, mode, needsOnboarding, state, session, online, pending, conflicts,
     syncState, lastSyncedAt, usingCache, flush, resolveConflict, dismissConflict,
     create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
@@ -1287,7 +1137,7 @@ export function StoreProvider({ children, session }) {
     dayCloseData, dayCloseScope, legacyBranchId,
     license, licenseSeats, licenseUsage, writable, licenceNotice, serverCanWrite,
     changePlan, renewSubscription, startTrial,
-    centralEnabled, centralState, centralDiagnostics, syncCentralNow, probeCentral]);
+    requestLicenseRefresh]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

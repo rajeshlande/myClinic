@@ -10,7 +10,6 @@ import {
 } from '../src/lib/plans.mjs';
 import { PLAN_LIMITS as REEXPORTED_LIMITS, PLAN_ORDER, planPrice as reexportedPrice, seatUsage, canAddSeat } from '../src/lib/license.mjs';
 import { PLANS as LOGIC_PLANS } from '../src/lib/logic.mjs';
-import { CENTRAL_TIER_TO_PLAN as SYNC_TIERS } from '../src/lib/central-sync.mjs';
 
 /*
  * Step 1 of docs/ARCHITECTURE.md §3.
@@ -128,7 +127,8 @@ test('the old import paths still resolve to the same objects', () => {
   assert.deepEqual([...PLAN_ORDER], [...PLAN_IDS]);
   assert.equal(reexportedPrice, planPrice);
   assert.equal(LOGIC_PLANS, PLANS, 'logic.mjs re-exports the catalogue');
-  assert.equal(SYNC_TIERS, CENTRAL_TIER_TO_PLAN, 'central-sync re-exports the tier map');
+  // One home for the tier map: `plans.mjs` reads it out of the vendored contract, and nothing re-exports a copy.
+  assert.equal(Object.isFrozen(CENTRAL_TIER_TO_PLAN), true);
 });
 
 test('the licence rules behave exactly as before the move', () => {

@@ -7,16 +7,13 @@ import { useAuth } from '../lib/auth-context.jsx';
 import { Badge, Card, CardHead, Modal, useToast } from '../components/ui.jsx';
 import { useKit } from '../components/uikit/KitContext.jsx';
 import { PLANS, downloadFile, formatMoney, toCSV, today } from '../lib/logic.mjs';
-import { PLAN_BLURB, planLabel } from '../lib/plans.mjs';
-import { centralPlanLabel, currentInterval, currentPlan, isCentralManaged } from '../lib/current-plan.mjs';
+import { PLAN_BLURB, planForTier, planLabel } from '../lib/plans.mjs';
+import { currentInterval, currentPlan, currentPlanLabel, isAuthorityManaged } from '../lib/current-plan.mjs';
 import {
   GRACE_DAYS, billingPeriod, canWrite, formatExpiry, licenseHeadline, licenseTone,
   planPrice, upgradeCost,
 } from '../lib/license.mjs';
 import { APP_VERSION } from '../lib/version.js';
-import {
-  CENTRAL_GRACE_NOTE, centralIdentityLabel, centralMatchLabel, centralStatusPresentation,
-} from '../lib/central-sync.mjs';
 
 function money(paise) { return formatMoney(paise ?? 0); }
 
@@ -39,36 +36,26 @@ export default function Subscription() {
   const [reference, setReference] = useState('');
 
   /**
-   * Central Auto-Sync takes precedence over everything local: when it is
-   * configured, the plan on this screen came from the central project, the local
-   * plan picker has nothing to sell, and "renew" is a button that would be
-   * refused by the store anyway (it throws `CENTRAL_MANAGED_MESSAGE`).
+   * Where this licence comes from, and how fresh that answer is — read from the row.
+   *
+   * `license_state()` publishes an `authority` block (bound, tier, origin, last confirmed) and `sync_requested_at`
+   * for a check the owner has queued. That is everything this card shows. It used to hold a verdict the browser
+   * had fetched and verified itself, along with the pepper that verified it — a second authority in a downloadable
+   * file, which schema 41 removed.
    */
-  const central = store.centralSync ?? { enabled: false };
-  const centrallyManaged = isCentralManaged(store);
-  const centralVerdict = central.verdict ?? null;
-  const centralPresentation = centralStatusPresentation(
-    centralVerdict?.status ?? (license?.status === 'expired' ? 'expired' : 'active'),
-  );
-  const centralStatusText = central.state === 'offline' ? 'Offline grace' : centralPresentation.label;
-  const centralTone = central.state === 'syncing' || central.state === 'idle'
-    ? 'neutral'
-    : central.state === 'offline'
-      ? 'warn'
-      : centralVerdict?.allowed === false
-        ? centralPresentation.tone
-        : 'success';
+  const authority = license?.authority ?? null;
+  const authorityManaged = isAuthorityManaged(store);
+  const checkQueuedAt = license?.syncRequestedAt ?? null;
 
   const isOwner = store.role === 'owner' && store.currentStaff?.active !== false;
-  const canChangeLocally = store.mode === 'demo' && !centrallyManaged && isOwner;
+  const canChangeLocally = store.mode === 'demo' && !authorityManaged && isOwner;
   const writable = canWrite(license);
   const plan = currentPlan(store);
   const seats = store.licenseSeats ?? [];
 
   /**
-   * The contract's own window. `license.startsAt` is the date the central
-   * project issued with the plan; `license.endsAt` is its expiry. Both are
-   * printed verbatim — a blank card is honest, a guessed date is not.
+   * The contract's own window. `license.startsAt` is the date recorded with the plan and `license.endsAt` its
+   * expiry — both from the licence row, printed verbatim. A blank card is honest; a guessed date is not.
    */
   const startsAt = license?.startsAt ?? null;
   const endsAt = license?.endsAt ?? null;
@@ -99,33 +86,32 @@ export default function Subscription() {
     } finally { setBusy(false); }
   };
 
-  const syncCentrally = async () => {
+  /**
+   * "Check with the platform" — one RPC, no payload.
+   *
+   * The server queues the check and the scheduled function performs it; the answer arrives as a change to this
+   * clinic's own licence row, which the card then reads. So this button cannot show a verdict it was told by the
+   * network, and there is nothing for a browser to verify because nothing secret is sent.
+   */
+  const checkWithPlatform = async () => {
     setBusy(true);
     try {
-      const result = await store.syncCentralNow();
-      if (!result) toast.error('Central Auto-Sync is not configured for this build.');
-      else if (result.allowed) {
-        toast.success(result.offline
-          ? `Offline — the sealed licence is still in force until ${formatExpiry(result.expiresAt)}.`
-          : `Licence confirmed: ${planLabel(result.plan)} until ${formatExpiry(result.expiresAt)}.`);
-      } else toast.error(result.reason || 'The central subscription service refused this clinic.');
+      await store.requestLicenseRefresh();
+      toast.success('A licence check is queued — the answer will appear on this card.');
     } catch (e) {
-      toast.error(e.message ?? 'Central Auto-Sync failed.');
+      toast.error(e.message ?? 'Could not queue a licence check.');
     } finally { setBusy(false); }
   };
 
   const exportBilling = () => {
-    // A centrally issued plan has terms this build does not know: it knows the
-    // plan and both dates, not the price or the billing interval. Those cells are
-    // left empty rather than filled with the local catalogue's numbers.
     const row = [{
       clinic: store.clinic?.name ?? '',
-      plan: centrallyManaged ? `Central · ${centralPlanLabel(store)}` : plan,
+      plan: plan,
       status: license?.status ?? '',
-      interval: centrallyManaged ? '' : period,
+      interval: period,
       starts: startsAt ? formatExpiry(startsAt) : '',
       ends: endsAt ? formatExpiry(endsAt) : '',
-      price_paise: centrallyManaged ? '' : (planPrice(plan, { interval: period }) ?? 0) / 100,
+      price_paise: (planPrice(plan, { interval: period }) ?? 0) / 100,
       reference: license?.collectionRef ?? '',
       generated_on: today(),
     }];
@@ -147,8 +133,8 @@ export default function Subscription() {
           sub={store.mode === 'demo' ? 'Demo workspace' : 'Live workspace'}
           icon={BadgeCheck}
           action={(
-            <Badge tone={centrallyManaged ? centralTone : licenseTone(license)} dot>
-              {centrallyManaged ? centralStatusText : licenseHeadline(license)}
+            <Badge tone={licenseTone(license)} dot>
+              {licenseHeadline(license)}
             </Badge>
           )}
         />
@@ -158,9 +144,10 @@ export default function Subscription() {
             <div className="stack" style={{ gap: 5 }}>
               <span className="eyebrow">Plan</span>
               <strong style={{ fontSize: '1.35rem' }}>{planLabel(plan)}</strong>
-              {centrallyManaged ? (
+              {authorityManaged ? (
                 <span className="tiny muted">
-                  {centralVerdict?.plan ? `Central plan: ${centralPlanLabel(store)}` : 'Not verified on this device yet'}
+                  {authority?.tier ? `Platform tier: ${planLabel(planForTier(authority.tier))}` : 'Issued by the platform'}
+                  {' · '}changed in the vendor console, not here
                 </span>
               ) : (
                 <>
@@ -178,9 +165,7 @@ export default function Subscription() {
               <span className="eyebrow">Start date</span>
               <strong className="mono" style={{ fontSize: '1.05rem' }}>{startsAt ? formatExpiry(startsAt) : '—'}</strong>
               <span className="tiny muted">
-                {startsAt
-                  ? (centrallyManaged ? 'Issued with the plan by Central' : 'Recorded subscription start')
-                  : (centrallyManaged ? 'Central did not send a start date' : 'No start date recorded')}
+                {startsAt ? 'Recorded subscription start' : 'No start date recorded'}
               </span>
             </div>
 
@@ -192,9 +177,7 @@ export default function Subscription() {
                   ? (license.daysLeft > 0 ? `${license.daysLeft} days left` : 'This period has ended')
                   : 'No period end set'}
               </span>
-              {centrallyManaged && centralVerdict?.graceUntil ? (
-                <span className="tiny faint">Offline grace until {formatExpiry(centralVerdict.graceUntil)}</span>
-              ) : null}
+
             </div>
           </div>
 
@@ -219,59 +202,47 @@ export default function Subscription() {
             ) : null}
           </div>
 
-          {/* where the plan comes from, and how fresh that answer is */}
-          {centrallyManaged ? (
+          {/* where the plan comes from, and how fresh that answer is — the row's own record */}
+          {authorityManaged ? (
             <div className="stack" style={{ gap: 8, borderTop: '1px solid var(--line)', paddingTop: 10 }}>
               <div className="row wrap" style={{ gap: 10, justifyContent: 'space-between' }}>
                 <span className="tiny muted">
-                  {centralVerdict?.matchMode ? centralMatchLabel(centralVerdict.matchMode) : 'Match mode unknown until the first sync'}
+                  {authority?.subscriptionId ? `Platform subscription ${authority.subscriptionId}` : 'Bound to the platform'}
                 </span>
                 <span className="tiny faint">
-                  {central.syncedAt
-                    ? `Last synced ${formatExpiry(central.syncedAt)} · ${new Date(central.syncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
-                    : 'Not synced on this device yet'}
+                  {authority?.syncedAt
+                    ? `Last confirmed ${formatExpiry(authority.syncedAt)} · ${new Date(authority.syncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
+                    : 'Not confirmed by the platform yet'}
                 </span>
               </div>
-              {/* SEC-16: which fact identified this clinic — the address Central asked for, or
-                  a digest of it. Stated because "we stopped sending your email" is a claim an
-                  owner should be able to check on screen, not only in a changelog. */}
-              {centralVerdict?.identity ? (
-                <span className="tiny faint">{centralIdentityLabel(centralVerdict.identity)}</span>
-              ) : null}
-              <span className="tiny faint">{CENTRAL_GRACE_NOTE}</span>
-
-              {central.error ? (
-                <div className="row" style={{ gap: 8, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '10px 12px', borderRadius: 5 }}>
-                  <TriangleAlert size={14} />
-                  <span className="tiny">{central.error}</span>
-                </div>
-              ) : null}
-
-              {central.state === 'offline' ? (
-                <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5 }}>
-                  <WifiOff size={14} />
-                  <span className="tiny">
-                    The central service could not be reached. The cached licence is subject to both its contract and offline-grace limits. Other live safety stops may still prevent writes; consult the subscription provider.
-                  </span>
-                </div>
+              <span className="tiny faint">
+                Plan, seat limits and both dates are written into this clinic's own subscription row by the server, from
+                the platform's answer. A refusal is obeyed at once and only downward; if the platform cannot be reached,
+                nothing here changes and this clinic keeps its own record until it is told otherwise.
+              </span>
+              {checkQueuedAt ? (
+                <span className="tiny faint">
+                  A check was queued {formatExpiry(checkQueuedAt)} · {new Date(checkQueuedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} — the answer appears here when the server has it.
+                </span>
               ) : null}
             </div>
           ) : null}
 
           {/* actions */}
           <div className="row wrap" style={{ gap: 8, borderTop: '1px solid var(--line)', paddingTop: 10, alignItems: 'center' }}>
-            {centrallyManaged ? (
+            {authorityManaged ? (
               isOwner ? (
                 <>
-                  <Button variant="primary" icon={RefreshCw} loading={busy || central.state === 'syncing'} onClick={syncCentrally}>
-                    Sync now
+                  <Button variant="primary" icon={RefreshCw} loading={busy} onClick={checkWithPlatform}>
+                    Check with the platform
                   </Button>
                   <span className="tiny muted">
-                    Plan, seat limits and both dates are issued by Central — they are changed in the Control Room, not here.
+                    This clinic's plan is issued by the platform and written into its own subscription row. The check
+                    asks the server to re-read it; nothing about the plan is sent from this browser.
                   </span>
                 </>
               ) : (
-                <span className="tiny muted">Only the clinic owner can ask Central to re-check the subscription.</span>
+                <span className="tiny muted">Only the clinic owner can ask for a licence check.</span>
               )
             ) : canChangeLocally ? (
               <>
@@ -334,8 +305,8 @@ export default function Subscription() {
                     disabled={!canChangeLocally}
                     onClick={() => setOpen(p.id)}
                   >
-                    {centrallyManaged
-                      ? 'Managed centrally'
+                    {authorityManaged
+                      ? 'Issued by the platform'
                       : store.mode === 'live' ? 'Live changes paused' : cost?.direction === 'upgrade' ? 'Switch demo plan' : cost?.direction === 'downgrade' ? 'Switch demo plan' : 'Switch'}
                   </Button>
                 )}

@@ -40,10 +40,19 @@ const check = (label, ok, detail = '') => {
   if (!ok) failures.push(label);
 };
 
-const { CENTRAL_EMAIL_HASH_PREFIX, hashEmailInput } = await import(
-  new URL('../../src/lib/central-sync.mjs', import.meta.url).href);
+/**
+ * The digest the **platform's own migration** defines, recomputed here from its published prefix.
+ *
+ * It used to be imported from `src/lib/central-sync.mjs`, because the browser computed this digest and the two had to
+ * agree to the character. Since 1.60.0 the browser has no such code — the address never leaves the device — so this
+ * harness now checks the migration against its own contract, which is what `verify-applied.sql` pins on the project.
+ */
+const CENTRAL_EMAIL_HASH_PREFIX = 'myclinic:central:email:v1' + String.fromCharCode(9247);
+const hashEmailInput = (raw) => String(raw ?? '')
+  .replace(/^[ \t\r\n\f\v]+|[ \t\r\n\f\v]+$/g, '')
+  .toLowerCase();
 
-/** What the browser sends, recomputed from the same constants the client uses. */
+/** The digest the migration's backfill writes. */
 const digestOf = (raw) => createHash('sha256')
   .update(Buffer.from(CENTRAL_EMAIL_HASH_PREFIX + hashEmailInput(raw), 'utf8'))
   .digest('hex');

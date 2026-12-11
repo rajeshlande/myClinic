@@ -1,3 +1,8 @@
+> **Superseded in 1.60.0 — kept for the record.** `src/lib/central-sync.mjs` was deleted: the browser no longer
+> contacts the platform, verifies its answer, or holds a pepper. Read anything below about the client-side path as
+> history. The live design is `docs/LICENSE-AUTHORITY.md`; the only caller of the platform is
+> `supabase/functions/license-sync`.
+
 # Subscriptions: local plans, and Central Auto-Sync
 
 > **As of 1.59.0 (schema 41) the browser holds no licence authority.** The client-side path described below is on

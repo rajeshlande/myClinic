@@ -91,6 +91,6 @@ test('no payload is dropped through a no-op promise handler', () => {
 test('the three the store used to drop are recorded now', () => {
   const store = readFileSync(join(ROOT, 'lib/store.jsx'), 'utf8');
   assert.match(store, /loadLive\(\{ quiet: true \}\)\.catch\(\(e\) => noteFault\(e, 'Refreshing clinic data'\)\)/);
-  assert.match(store, /noteFault\(e, 'Checking the subscription'\)/);
+  assert.match(store, /noteFault\(err, 'Reading the licence back'\)/, 'a failed licence re-read is still recorded');
   assert.match(store, /noteFault\(e, 'Syncing to your clinic'\)/);
 });

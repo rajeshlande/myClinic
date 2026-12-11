@@ -130,7 +130,7 @@ is a finding for this file.
 | Processor | What it holds | What must exist before real patients |
 | --- | --- | --- |
 | Supabase (database, auth, storage) | The whole record, encrypted in transit and at rest at the provider's level | A DPA signed with Supabase; the project region chosen deliberately (Mumbai for Indian clinics, if the plan allows); backups and PITR confirmed |
-| The Central subscription service (`central-sync.mjs`) | Owner email, origin, device identifier, plan — **no patient data** | A DPA with whoever operates it, and a line in the notice. It is in the notice today; the DPA is a business step |
+| The Central subscription service (now only from `supabase/functions/license-sync`) | A clinic identifier and the plan/expiry verdict — **no patient data, and since 1.60.0 no owner address, origin or device id from the browser** | A DPA with whoever operates it. The browser-side disclosure is retired: nothing about the device or the owner's address is sent from the app any more |
 | Custom SMTP provider, if configured | Email addresses and the message bodies (invitations, password resets) | A DPA |
 | WhatsApp, if a clinic messages patients | The clinic's own number, the patient's number, the message body | The clinic's own WhatsApp Business terms; the app only opens the link |
 
@@ -138,19 +138,23 @@ is a finding for this file.
 
 ## 9. The transfer that is easiest to forget
 
-The licence check posts a **digest of the owner's email address**, the page origin and a device
-identifier to a second Supabase project (`central-sync.mjs`). No patient data goes with it, but it
-is still staff personal data leaving the clinic's database, so:
+**Since 1.60.0 the browser sends nothing about the owner or the device.** That section used to describe a licence
+check that posted a digest of the owner's address, the page origin and a device identifier to a second Supabase
+project from the client. The transfer was minimised, disclosed and pseudonymised — and it was still staff personal
+data leaving the clinic on every sync, from a file anybody can download and read.
 
-- it is stated in the privacy notice (who else sees the record → licence check);
-- it is minimised: the probe body carries empty strings, a masked address is used in
-  diagnostics (`maskEmail`), and the payload is not logged;
-- the destination, retention and DPA belong to whoever runs Central — the clinic should ask, and
-  this file says so rather than assuming it is fine because it is only an email address;
-- since task 13 the address itself is not sent at all: the client posts
-  `sha256("myclinic:central:email:v1␟" + trimmed lowercased address)` and Central matches on that.
-  A digest is **pseudonymisation, not anonymity** — Central's half of the change and the exact
-  limits are in [`CENTRAL-EMAIL-HASH.md`](CENTRAL-EMAIL-HASH.md).
+It no longer happens:
+
+- the browser's only origin is this clinic's own Supabase project (enforced in `src/lib/csp.mjs`);
+- a licence check is `request_license_refresh()` — a queued row, no payload;
+- the `license-sync` Edge Function performs the check server-side and applies the answer through
+  `record_authority_answer()`, with the platform's secret in Supabase Secrets rather than in a bundle;
+- what crosses to the platform is a clinic/authority identifier and the plan verdict. No patient data, no patient
+  identifiers, and no owner address from the browser.
+
+The destination, retention and DPA still belong to whoever runs the platform, and the clinic should still ask —
+this file says so rather than assuming the change makes the question disappear. The history of the retired path
+is kept in [`CENTRAL-EMAIL-HASH.md`](CENTRAL-EMAIL-HASH.md) and [`LICENCE-LOOP.md`](LICENCE-LOOP.md).
 
 If a deployment must avoid the transfer entirely, an offline licence file is the alternative;
 it is not implemented here.

@@ -25,7 +25,7 @@ Additional domain invariants:
 - **Install dependencies:** `npm ci`. On Windows, if a running node process holds the rolldown native addon, use `npm install`, which updates in place (see `CONTRIBUTING.md`).
 - **Run locally (Demo Mode):** `npm run dev` — Vite binds `0.0.0.0:5173` and serves six months of fictional data from `src/lib/demo-data.js`. No Supabase keys or account are required.
 - **Run locally (Live Mode):** copy `.env.example` to `.env.local`, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (publishable/anon key only), and apply the whole of `supabase/schema.sql` to a **scratch** Supabase project.
-- **Optional central subscription sync:** `VITE_CENTRAL_SUPABASE_URL` and `VITE_CENTRAL_SUPABASE_ANON_KEY`, both publishable. Leave them blank and the clinic keeps licensing itself locally.
+- **The licence:** there is no `VITE_` licence variable. A clinic reads its plan from its own `clinic_subscriptions` row; the platform's verdict reaches that row through the `license-sync` function, whose secrets (`CENTRAL_LICENSE_URL`, `CENTRAL_HMAC_SECRET`) live in Supabase Secrets and never in a bundle.
 
 ## Codebase Map
 
@@ -34,7 +34,7 @@ Additional domain invariants:
 - `src/lib/daybook.mjs` — day close, cash reconciliation, missed charges and reminder drafts; the clock is passed in as `now`.
 - `src/lib/license.mjs` — the subscription lifecycle: `trial` (14 days) → `active` → `grace` (7 days) → `read_only` → `expired`, plus plans and billing periods. Pure.
 - `src/lib/licensing-adapter.js` — which licence the app acts on (Central's answer outranks the clinic's own row; a demo workspace is exempt) and the write gate.
-- `src/lib/central-sync.mjs` — keyless central subscription sync: one public PostgREST RPC called with raw `fetch`, answer sealed in localStorage. Obfuscated at build time.
+- `src/lib/central-codes.mjs` — the licence protocol's refusal vocabulary and one sentence each. Documentation with a type: no `src/` file may make a decision from it.
 - `src/lib/permissions.js` — single source of truth for the role capability matrix (`owner`, `doctor`, `frontdesk`).
 - `src/lib/store.jsx` — the central application data store, bridging live Supabase and demo mode.
 - `src/lib/offline.js`, `offline-queue.js`, `offline-cache.js` — local cache, mutation outbox, idempotent replay and the documented conflict policy.
@@ -64,8 +64,8 @@ Additional domain invariants:
 - **Browser-bundle guardrails** (enforced by `npm run check:contributing`): no `dangerouslySetInnerHTML`, `.innerHTML` or `insertAdjacentHTML`; no `execSync`, `readFileSync` or `writeFileSync`; no `console.log` left in the app; every `addEventListener` and `setInterval` has its cleanup (`src/lib/pwa.jsx` is the reference); the heavy screens stay behind `lazy()`/`Suspense`.
 - **Database access:** one round trip beats N. If a screen needs data the store does not hold, add a batched fetch or an RPC — never a query inside a `map`.
 - **Dependencies are safe-listed.** A new runtime dependency needs a reason, an entry in `ALLOWED_DEPENDENCIES` in `scripts/check-contributing.mjs`, a licence row in `THIRD_PARTY_NOTICES.md` and no known advisories. There are eight today.
-- **Keep sensitive payloads local.** QR generation (`qrcode-generator`) and print/export logic run on the client; nothing is sent to a third-party service. `central-sync.mjs` calls the central project with raw `fetch` and its anon key — never a second Supabase client, which would attach this project's session JWT to another project.
-- **Scoped obfuscation is deliberate.** The build plugin in `vite.config.js` obfuscates exactly `src/lib/license.mjs` and `src/lib/central-sync.mjs`, keeping their export names, and prints what it transformed. Do not widen it without a reason.
+- **Keep sensitive payloads local.** QR generation (`qrcode-generator`) and print/export logic run on the client; nothing is sent to a third-party service. The browser talks to **one** origin: this clinic's own Supabase project. A licence check is `request_license_refresh()` — a row the scheduled Edge Function reads — so no owner address, origin or device id leaves the device.
+- **Scoped obfuscation is deliberate, and shrinking.** The build plugin in `vite.config.js` obfuscates exactly `src/lib/license.mjs` now (it also covered `central-sync.mjs`, which was the wrong idea — that file held a pepper that should never have shipped; it is deleted, not hidden). Do not widen it without a reason.
 
 ## UI standards
 

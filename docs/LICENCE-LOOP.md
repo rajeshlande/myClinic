@@ -1,3 +1,8 @@
+> **Superseded in 1.60.0 — kept for the record.** `src/lib/central-sync.mjs` was deleted: the browser no longer
+> contacts the platform, verifies its answer, or holds a pepper. Read anything below about the client-side path as
+> history. The live design is `docs/LICENSE-AUTHORITY.md`; the only caller of the platform is
+> `supabase/functions/license-sync`.
+
 # The licence loop does not close — and that is why writes were refused with 2 days left
 
 **Symptom.** Central says the plan is live with days left on it. The banner says so. Every write is

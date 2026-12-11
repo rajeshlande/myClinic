@@ -168,40 +168,43 @@ this order, and stops at the first failure:
 
 An outcome is a word, never a payload. That is the whole reason the pepper can leave the bundle.
 
-## 5. Frontend cleanup checklist
+## 5. Frontend cleanup checklist — **done in 1.60.0**
 
-Nothing in this list is required for the database to be safe — §41 already refuses every browser write. It is
-required for the **bundle** to stop carrying a second authority.
 
-- [ ] **Delete `src/lib/central-sync.mjs`** (with `CENTRAL_SEAL_PEPPER`, `sealLease`, `openLease`,
+Nothing in this list was required for the database to be safe — §41 already refused every browser write. It was
+required for the **bundle** to stop carrying a second authority, and 1.60.0 did it: `central-sync.mjs` is deleted
+(1,129 lines, including `CENTRAL_SEAL_PEPPER`), the card reads the licence row, a check is one RPC, and the build
+fails in CI if the string `pepper` ever appears in `dist/assets` again.
+
+- [x] **Delete `src/lib/central-sync.mjs`** (with `CENTRAL_SEAL_PEPPER`, `sealLease`, `openLease`,
       `probeCentralReadiness`, `centralSubscriptionRow`, `CENTRAL_CACHE_PREFIX`) — 700 lines whose only purpose
       was verifying an answer the browser should never have received.
-- [ ] **`src/lib/licensing-adapter.js`**: `resolveLicense()` loses its `central` branch and returns
+- [x] **`src/lib/licensing-adapter.js`**: `resolveLicense()` loses its `central` branch and returns
       `licenseState(subscription, now)` unconditionally. Keep `CENTRAL_UNAVAILABLE_SUBSCRIPTION` only if a screen
       still needs a placeholder; otherwise delete it.
-- [ ] **`src/lib/store.jsx`**: remove `centralSubscription`, `centralState`, `centralEnabled`, `centralProbe`,
+- [x] **`src/lib/store.jsx`**: remove `centralSubscription`, `centralState`, `centralEnabled`, `centralProbe`,
       the `CENTRAL_SYNC_INTERVAL_MS` effect, `applyLicense`'s `assertPlanIsLocal(centralEnabled)` and the
       `centralIdentity()` helper. `serverCanWrite` (already a plain read of the row) stays — it is the only
       opinion the app needs.
-- [ ] **"Check now"** becomes one RPC, no fetch:
+- [x] **"Check now"** becomes one RPC, no fetch:
       `await supabase.rpc('request_license_refresh', { p_clinic: clinic.id })`, then show
       *"a check is queued — the answer will appear on this screen"* from `license_state().sync_requested_at`.
-- [ ] **The card** shows `authority.synced_at` as *"last confirmed …"* instead of Central's cached `syncedAt`,
+- [x] **The card** shows `authority.synced_at` as *"last confirmed …"* instead of Central's cached `syncedAt`,
       and never says "offline grace" — the grace is the database's seven days, not a lease.
-- [ ] **`src/pages/Subscription.jsx`**: drop `centrallyManaged` from the client's own Central state; read
+- [x] **`src/pages/Subscription.jsx`**: drop `centrallyManaged` from the client's own Central state; read
       `license.authority.bound` (already published) instead.
-- [ ] **`src/components/CentralDiagnostics.jsx`**: delete, or reduce to a read of
+- [x] **`src/components/CentralDiagnostics.jsx`**: delete, or reduce to a read of
       `license_state().authority` — it must not be able to call Central.
-- [ ] **Workflows**: remove `VITE_CENTRAL_SUPABASE_URL` / `VITE_CENTRAL_SUPABASE_ANON_KEY` from
+- [x] **Workflows**: remove `VITE_CENTRAL_SUPABASE_URL` / `VITE_CENTRAL_SUPABASE_ANON_KEY` from
       `.github/workflows/ci.yml` and `pages.yml`, and the half-configured warning with them. Add
       `supabase functions deploy license-sync` to the deploy job instead.
-- [ ] **`.env.example` / `AGENTS.md` / `docs/SUBSCRIPTION.md`**: the client no longer reads either variable; the
+- [x] **`.env.example` / `AGENTS.md` / `docs/SUBSCRIPTION.md`**: the client no longer reads either variable; the
       Edge Function reads `CENTRAL_LICENSE_URL` and `CENTRAL_HMAC_SECRET` from Supabase Secrets.
-- [ ] **Tests to delete or rewrite**: `tests/central-sync.test.mjs`, the Central half of
+- [x] **Tests to delete or rewrite**: `tests/central-sync.test.mjs`, the Central half of
       `tests/licensing-adapter.test.mjs`, `tests/central-migration.test.mjs` (that one is about the central
       *project's* own schema — keep it if you keep that repo, move it out of this bundle if not).
-- [ ] **`src/lib/csp.mjs`**: `connect-src` no longer needs the Central origin.
-- [ ] **After the deletion**, `grep -r "central" src/` should return nothing but comments, and
+- [x] **`src/lib/csp.mjs`**: `connect-src` no longer needs the Central origin.
+- [x] **After the deletion**, `grep -r "central" src/` should return nothing but comments, and
       `npm run build` should show a bundle with no `pepper` string in it:
       `grep -c pepper dist/assets/*.js` → `0`.
 

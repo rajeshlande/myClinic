@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  PLAN_SOURCES, centralPlanLabel, currentInterval, currentPlan, isCentralManaged, planSource,
+  PLAN_SOURCES, currentInterval, currentPlan, currentPlanLabel, isAuthorityManaged, planSource,
 } from '../src/lib/current-plan.mjs';
 import {
   DEFAULT_PLAN, FALLBACK_PLAN, PLAN_IDS, PLAN_SEATS, SALES_PLAN,
@@ -14,71 +14,53 @@ import {
 } from '../src/lib/staff-branch.mjs';
 
 /**
- * Item 15 of docs/PLAN-v1.33.md. One clinic once read "Growth / Main branch" on
- * Doctors & staff and "Multi-clinic / Central tier: chain" on Subscription. These
- * tests pin the precedence and the four screens that must use it.
+ * Item 15 of docs/PLAN-v1.33.md. One clinic once read "Growth / Main branch" on Doctors & staff and
+ * "Multi-clinic / tier: chain" on Subscription. These tests pin the precedence and the screens that must use it.
+ *
+ * 1.60.0 removed the first source in that order — a verdict the browser fetched for itself. The licence row is now
+ * the only place a plan can come from, and a *bound* authority is visible in that row (`license.authority.bound`),
+ * which is what the picker refuses on. Nothing here needs the network to answer.
  */
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const staleClinic = { plan: DEFAULT_PLAN };
 const staleLicense = { plan: DEFAULT_PLAN };
-const centralVerdict = { plan: SALES_PLAN, tier: 'chain', allowed: true, status: 'active' };
 
-test('the source order is Central → licence → clinic → default', () => {
-  assert.deepEqual([...PLAN_SOURCES], ['central', 'license', 'clinic', 'default']);
+test('the source order is licence → clinic → default', () => {
+  // The browser-fetched verdict is gone from the list, not merely demoted: there is no source left that the bundle
+  // can invent for itself.
+  assert.deepEqual([...PLAN_SOURCES], ['license', 'clinic', 'default']);
 });
 
-test('Central is only authoritative when it is enabled', () => {
-  assert.equal(isCentralManaged({ centralSync: { enabled: true } }), true);
-  assert.equal(isCentralManaged({ centralSync: { enabled: false } }), false);
-  assert.equal(isCentralManaged({}), false);
-  assert.equal(isCentralManaged(null), false);
+test('a clinic is authority-managed from its own row, not from a fetch', () => {
+  const bound = { license: { plan: SALES_PLAN, authority: { bound: true, tier: 'chain' } } };
+  assert.equal(isAuthorityManaged(bound), true);
+  assert.equal(isAuthorityManaged({ license: { plan: SALES_PLAN, authority: { bound: false } } }), false);
+  assert.equal(isAuthorityManaged({ license: { plan: SALES_PLAN } }), false);
+  assert.equal(isAuthorityManaged({}), false);
+  assert.equal(isAuthorityManaged(null), false);
 });
 
 test('planSource names the winning source, never a second rule', () => {
-  assert.equal(planSource({
-    clinic: staleClinic, license: staleLicense,
-    centralSync: { enabled: true, verdict: centralVerdict },
-  }), 'central');
-  assert.equal(planSource({
-    clinic: staleClinic, license: staleLicense,
-    centralSync: { enabled: true, verdict: null },
-  }), 'license');
-  assert.equal(planSource({
-    clinic: staleClinic, license: staleLicense,
-    centralSync: { enabled: false, verdict: centralVerdict },
-  }), 'license', 'a stale verdict must not outlive Central being switched off');
+  assert.equal(planSource({ clinic: staleClinic, license: staleLicense }), 'license');
   assert.equal(planSource({ clinic: staleClinic }), 'clinic');
   assert.equal(planSource({}), 'default');
+  // A licence row with no plan of its own is not a source: it cannot outrank a real clinic row by being empty.
+  assert.equal(planSource({ clinic: staleClinic, license: { plan: null } }), 'clinic');
 });
 
-test('a stale Growth clinic row cannot override a Central chain verdict', () => {
-  const store = {
-    clinic: staleClinic,
-    license: staleLicense,
-    centralSync: { enabled: true, verdict: centralVerdict },
-  };
-  assert.equal(planSource(store), 'central');
-  assert.equal(currentPlan(store), SALES_PLAN);
-});
-
-test('the licence beats the legacy clinic row when Central has not answered', () => {
-  const store = {
-    clinic: staleClinic,
-    license: { plan: SALES_PLAN },
-    centralSync: { enabled: true, verdict: null },
-  };
+test('a stale clinic row cannot override the licence row', () => {
+  const store = { clinic: staleClinic, license: { plan: SALES_PLAN } };
   assert.equal(planSource(store), 'license');
   assert.equal(currentPlan(store), SALES_PLAN);
+  assert.equal(currentPlanLabel(store), planLabel(SALES_PLAN));
 });
 
-test('a disabled Central ignores even a stored verdict', () => {
-  const store = {
-    clinic: staleClinic,
-    license: { plan: SALES_PLAN },
-    centralSync: { enabled: false, verdict: centralVerdict },
-  };
+test('a bound licence still displays the plan issued into its own row', () => {
+  // The tier arrives at the server and lands in the row; the screen reads the row. No verdict object required.
+  const store = { clinic: staleClinic, license: { plan: SALES_PLAN, authority: { bound: true, tier: 'chain' } } };
   assert.equal(currentPlan(store), SALES_PLAN);
+  assert.equal(isAuthorityManaged(store), true);
 });
 
 test('the legacy clinic row is only a last-resort display fallback', () => {
@@ -91,7 +73,7 @@ test('missing or unknown values land on the safe default', () => {
   assert.equal(currentPlan(null), DEFAULT_PLAN);
   assert.equal(currentPlan({ license: { plan: 'platinum' } }), DEFAULT_PLAN);
   assert.equal(currentPlan({ clinic: { plan: 'platinum' } }), DEFAULT_PLAN);
-  assert.equal(currentPlan({ centralSync: { enabled: true, verdict: { plan: 'platinum' } } }), DEFAULT_PLAN);
+  assert.equal(currentPlan({ license: { plan: 'platinum' } }), DEFAULT_PLAN);
   assert.equal(FALLBACK_PLAN, PLAN_IDS[0], 'the fallback really is the smallest plan');
 });
 
@@ -112,7 +94,7 @@ test('every plan-bearing screen uses the same helper', () => {
     assert.doesNotMatch(body, /store\.clinic\?\.plan/, `${name} still reads the legacy clinic row`);
   }
   // Subscription no longer re-derives the plan with its own ternary.
-  assert.doesNotMatch(files.Subscription, /centralVerdict\?\.plan \?\?/);
+  assert.doesNotMatch(files.Subscription, /verdict\?\.plan \?\?/);
   // The sidebar used to read license.plan directly.
   assert.doesNotMatch(files.AppLayout, /planSidebarLabel\(store\.license\?\.plan\)/);
 });
@@ -121,39 +103,30 @@ test('Plan & data switches the real subscription, not the legacy clinic column',
   const plan = read('../src/components/settings/PlanDataTab.jsx');
   assert.match(plan, /store\.changePlan\(/, 'the modal must call the subscription RPC');
   assert.doesNotMatch(plan, /store\.update\('clinic'/, 'clinics.plan must not be patched directly');
-  assert.match(plan, /isCentralManaged\(store\)/, 'Central-owned plans are read-only here');
-  assert.match(plan, /Plan is managed by Central Auto-Sync\./);
 });
 
-test('a tier-only Central verdict is translated by the plan vocabulary', () => {
+test('a tier is translated by the plan vocabulary, never printed raw', () => {
   const tier = 'enterprise';
-  const store = {
-    clinic: staleClinic,
-    license: staleLicense,
-    centralSync: { enabled: true, verdict: { tier } },
-  };
-  assert.equal(planSource(store), 'central');
+  // The row carries the tier the platform issued; the screen still shows a plan name.
+  const store = { clinic: staleClinic, license: { plan: planForTier(tier), authority: { bound: true, tier } } };
+  assert.equal(planSource(store), 'license');
   assert.equal(currentPlan(store), planForTier(tier));
   assert.equal(currentPlan(store), SALES_PLAN);
 });
 
-test('the human label never prints a raw Central tier', () => {
-  const store = {
-    clinic: staleClinic,
-    license: staleLicense,
-    centralSync: { enabled: true, verdict: centralVerdict },
-  };
-  assert.equal(centralPlanLabel(store), planLabel(SALES_PLAN));
-  assert.notEqual(centralPlanLabel(store), centralVerdict.tier);
-  assert.equal(centralPlanLabel({ clinic: staleClinic }), planLabel(DEFAULT_PLAN));
+test('the human label never prints a raw tier', () => {
+  const store = { clinic: staleClinic, license: { plan: SALES_PLAN, authority: { bound: true, tier: 'chain' } } };
+  assert.equal(currentPlanLabel(store), planLabel(SALES_PLAN));
+  assert.notEqual(currentPlanLabel(store), 'chain');
+  assert.equal(currentPlanLabel({ clinic: staleClinic }), planLabel(DEFAULT_PLAN));
 });
 
-test('Subscription shows one human plan and no raw tier id', () => {
+test('Subscription shows one human plan, and translates a tier rather than printing it', () => {
   const sub = read('../src/pages/Subscription.jsx');
-  assert.match(sub, /centralPlanLabel\(store\)/);
-  assert.match(sub, /Central plan: /);
-  assert.doesNotMatch(sub, /Central tier:/);
-  assert.doesNotMatch(sub, /centralVerdict\?\.tier/, 'a raw tier is not a plan');
+  assert.match(sub, /planLabel\(plan\)/);
+  // A tier is shown only through the vocabulary that turns it into a plan.
+  assert.match(sub, /planForTier\(authority\.tier\)/);
+  assert.doesNotMatch(sub, /tier\}`/, 'a raw tier is not a plan');
   assert.doesNotMatch(sub, /`Central · \$\{plan\}`/, 'the export must not print a raw plan id');
 });
 
@@ -169,28 +142,28 @@ test('the billing interval comes from the licence, not a hard-coded switch', () 
 });
 
 test('Team branch entitlement and seats follow the effective plan', () => {
-  const centralStore = {
+  const issuedStore = {
     clinic: staleClinic,
-    license: staleLicense,
-    centralSync: { enabled: true, verdict: centralVerdict },
+    license: { plan: SALES_PLAN, authority: { bound: true, tier: 'chain' } },
   };
-  const effective = currentPlan(centralStore);
+  const effective = currentPlan(issuedStore);
   assert.equal(planLabel(effective), planLabel(SALES_PLAN));
-  assert.equal(centralPlanLabel(centralStore), planLabel(effective));
+  assert.equal(currentPlanLabel(issuedStore), planLabel(effective));
   assert.equal(branchForPlan(effective), BRANCHES_ENABLED);
   assert.equal(staffBranchLabel(effective, {}), MULTI_BRANCH_FALLBACK);
   assert.equal(PLAN_SEATS[effective], PLAN_SEATS[SALES_PLAN]);
   assert.equal(planLimits(effective).doctors, null);
   assert.equal(planLimits(effective).frontdesk, null);
-  // A local clinic with no Central answer still gets the single-branch badge.
-  const local = { clinic: staleClinic, license: staleLicense, centralSync: { enabled: false } };
+  // A clinic licensing itself still gets the single-branch badge.
+  const local = { clinic: staleClinic, license: staleLicense };
   assert.equal(branchForPlan(currentPlan(local)), MAIN_BRANCH);
 });
 
-test('Plan & data hides the local price and switch when Central owns the plan', () => {
+test('Plan & data hides the local price and switch when the plan is issued elsewhere', () => {
   const plan = read('../src/components/settings/PlanDataTab.jsx');
-  assert.match(plan, /canChangePlan = store\.mode === 'demo' && !centralManaged/);
+  assert.match(plan, /canChangePlan = store\.mode === 'demo' && !authorityManaged/);
   assert.match(plan, /open=\{planOpen && canChangePlan\}/);
-  assert.match(plan, /Issued by Central/);
-  assert.match(plan, /Plan is managed by Central Auto-Sync\./);
+  assert.match(plan, /Issued by (the platform|Central)/);
+  assert.match(plan, /written into this clinic's own subscription row/);
+  assert.doesNotMatch(plan, /centralSync/, 'no screen reads a browser-fetched verdict any more');
 });

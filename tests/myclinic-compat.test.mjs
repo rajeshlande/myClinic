@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CENTRAL_TIER_TO_PLAN, PLAN_LIMITS, TIER_SEAT_LIMITS } from '../src/lib/plans.mjs';
-import { CENTRAL_CODES, CENTRAL_CODE_NOTES } from '../src/lib/central-sync.mjs';
+import { CENTRAL_CODES, CENTRAL_CODE_NOTES } from '../src/lib/central-codes.mjs';
 
 /*
  * The myClinic side of the cross-repo lockstep. Central reads the same JSON and
@@ -105,6 +105,8 @@ test('no new tier-seat or tier-plan literals live outside the contract and tests
   const scanned = tracked.filter((file) => {
     if (file.startsWith('contract/') || file.startsWith('tests/')) return false;
     if (file.startsWith('dist/') || file.startsWith('node_modules/')) return false;
+    // A tracked file the working tree has just deleted is a mid-change tree, not a missing literal scan.
+    if (!existsSync(join(root, file))) return false;
     return /\.(mjs|js|jsx)$/.test(file);
   });
   const banned = [

@@ -19,10 +19,14 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-import { CENTRAL_EMAIL_HASH_PREFIX, hashEmailInput } from '../src/lib/central-sync.mjs';
+// The digest prefix is a **server** constant since 1.60.0. The browser no longer computes it: the owner's address
+// stopped leaving the device when the client-side platform call was deleted, and this file now pins the platform's
+// own migration rather than a client/server pair.
+const CENTRAL_EMAIL_HASH_PREFIX = 'myclinic:central:email:v1' + String.fromCharCode(9247);
+const hashEmailInput = (raw) => String(raw ?? '').replace(/^[ \t\r\n\f\v]+|[ \t\r\n\f\v]+$/g, '').toLowerCase();
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 const MIGRATION = 'supabase/central/2026-12-02-owner-email-hash.sql';
@@ -91,9 +95,24 @@ test("Central's RPC body is never copied or rewritten", () => {
 
 /* ---------------------------------------------------------------- the digest, character for character */
 
-test('the SQL digest is the one the browser sends, character for character', () => {
-  assert.equal(CENTRAL_EMAIL_HASH_PREFIX, 'myclinic:central:email:v1' + String.fromCharCode(9247),
-    'the client prefix is the v1 label plus U+241F');
+test('the SQL digest is defined once, and no client computes it any more', () => {
+  // The prefix and separator are the platform's contract with its own past rows. Nothing in `src/` may rebuild this
+  // digest: the only paths that touch it are this migration, its verification script, and the function that applies
+  // a verdict — all server-side.
+  const clientSources = ['src/lib', 'src/pages', 'src/components'];
+  const offenders = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) { walk(rel); continue; }
+      if (!/\.(mjs|js|jsx)$/.test(entry.name)) continue;
+      const body = readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+      if (/central:email:v1|owner_email_hash|digest\(/.test(body)) offenders.push(rel);
+    }
+  };
+  for (const dir of clientSources) walk(dir);
+  assert.deepEqual(offenders, [], 'the email digest is computed server-side only');
+  assert.equal(CENTRAL_EMAIL_HASH_PREFIX.endsWith(String.fromCharCode(9247)), true, 'v1 label plus U+241F');
   assert.ok(MIGRATION_CODE.includes(`'myclinic:central:email:v1' || chr(9247)`),
     'the migration concatenates the same prefix with the same separator, in one function');
   assert.equal(/chr\(\s*0\s*\)/.test(MIGRATION_CODE), false,
@@ -117,10 +136,10 @@ test('the normalisation is one explicit character set on both sides', () => {
     assert.equal(set.startsWith(' '), true, 'the set starts with a space, as the browser does');
     assert.equal(escapes(set), escapes('\\t\\r\\n\\f\\v'), `the set is exactly space + \\t\\r\\n\\f\\v: ${JSON.stringify(set)}`);
   }
-  const client = read('src/lib/central-sync.mjs');
-  assert.ok(client.includes('/^[ \\t\\r\\n\\f\\v]+|[ \\t\\r\\n\\f\\v]+$/g'),
-    'the client trims the same six characters explicitly');
+  // The one place that still normalises is the SQL helper; the reference implementation below is what the vector test
+  // checks it against. If a future client ever hashes an address again, this is the set it must trim.
   assert.equal(hashEmailInput('\t A@B.example \r\n'), 'a@b.example');
+  assert.equal(hashEmailInput(' owner@clinic.example '), 'owner@clinic.example');
 });
 
 /* ------------------------------------------------------------- safe to apply, safe to re-run */

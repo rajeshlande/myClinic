@@ -95,7 +95,10 @@ add('line-ending-policy', pinsLf,
 const tracked = git('ls-files');
 const files = (tracked ? tracked.split('\n').filter(Boolean) : walk(root).map((p) => relative(root, p)))
   .filter((p) => !/\.(?:png|jpe?g|gif|ico|webp|woff2?|pdf|zip|bundle)$/i.test(p))
-  .map((p) => join(root, p));
+  .map((p) => join(root, p))
+  // `git ls-files` lists a file the working tree has just deleted. That is a mid-change tree, not a fault — the
+  // doctor is run before a commit as often as after one.
+  .filter((p) => existsSync(p));
 const crlf = files.filter((p) => readFileSync(p).includes('\r\n')).map((p) => relative(root, p).replace(/\\/g, '/'));
 add('line-endings', crlf.length === 0,
   crlf.length === 0 ? `${files.length} tracked files, all LF` : `${crlf.length} file(s) with CRLF, e.g. ${crlf.slice(0, 2).join(', ')}`,

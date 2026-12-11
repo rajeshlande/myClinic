@@ -8,7 +8,7 @@
 
 import { PLANS, downloadFile, formatMoney, toCSV, today } from '../../lib/logic.mjs';
 import { planLimits, planRow, planPrice } from '../../lib/plans.mjs';
-import { currentInterval, currentPlan, isCentralManaged } from '../../lib/current-plan.mjs';
+import { currentInterval, currentPlan, isAuthorityManaged } from '../../lib/current-plan.mjs';
 import { Badge, Card, CardHead, Modal } from '../ui.jsx';
 import { useKit } from '../uikit/KitContext.jsx';
 import { Download, RefreshCw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
@@ -26,8 +26,8 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
   // v1.35.6: the licence / Central verdict is the plan; `clinics.plan` is only
   // a legacy fallback. See docs/PLAN-v1.33.md §15.
   const activePlan = currentPlan(store);
-  const centralManaged = isCentralManaged(store);
-  const canChangePlan = store.mode === 'demo' && !centralManaged;
+  const authorityManaged = isAuthorityManaged(store);
+  const canChangePlan = store.mode === 'demo' && !authorityManaged;
   return (
     <>
         <div className="stack" style={{ gap: 16 }}>
@@ -38,15 +38,15 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
               <div className="row wrap" style={{ gap: 14 }}>
                 <div>
                   <span className="eyebrow">Current</span>
-                  {centralManaged ? (
-                    <div className="kpi-value mono" style={{ fontSize: '1.5rem' }}>Issued by Central</div>
+                  {authorityManaged ? (
+                    <div className="kpi-value mono" style={{ fontSize: '1.5rem' }}>Issued by the platform</div>
                   ) : (
                     <div className="kpi-value mono" style={{ fontSize: '1.5rem' }}>{formatMoney(planPrice(activePlan, { interval: currentInterval(store) }) ?? 0)}<span className="tiny faint"> /{currentInterval(store) === 'yearly' ? 'yr' : 'mo'} catalogue</span></div>
                   )}
                 </div>
                 <span className="spacer" />
-                {centralManaged ? (
-                  <span className="tiny muted">Plan is managed by Central Auto-Sync.</span>
+                {authorityManaged ? (
+                  <span className="tiny muted">Plan is issued by the platform and written into this clinic's own subscription row.</span>
                 ) : !canChangePlan ? (
                   <span className="tiny muted">Live plan changes are temporarily disabled pending server safeguards.</span>
                 ) : (
@@ -104,7 +104,7 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
                 <span className="tiny muted">{plan.limits}</span>
               </div>
               <span className="strong mono small">{formatMoney(plan.price_paise, { compact: true })}/mo</span>
-              <Button size="sm" variant={activePlan === plan.id ? 'subtle' : 'primary'} disabled={activePlan === plan.id || centralManaged}
+              <Button size="sm" variant={activePlan === plan.id ? 'subtle' : 'primary'} disabled={activePlan === plan.id || authorityManaged}
                 onClick={async () => {
                   try {
                     await store.changePlan({ plan: plan.id, interval: currentInterval(store), billing: {} });
@@ -116,7 +116,7 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
               </Button>
             </div>
           ))}
-          {centralManaged ? (
+          {authorityManaged ? (
             <p className="tiny faint">Central Auto-Sync issues this plan. Change it in the Control Room, not here.</p>
           ) : null}
           <p className="tiny faint">Billing is simulated in this build. Wire a payment provider before charging real clinics.</p>

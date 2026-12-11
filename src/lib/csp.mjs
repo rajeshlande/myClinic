@@ -41,10 +41,17 @@
  */
 const PLACEHOLDER = /your-project|your-project-ref|<[^>]*>|\bexample\.(com|org|net)\b/i;
 
-/** Origins the browser may talk to. Supabase REST + Auth, and Realtime if enabled. */
-export function connectSources({ supabaseUrl = '', centralUrl = '' } = {}) {
+/**
+ * Origins the browser may talk to: this clinic's own Supabase project, and nothing else.
+ *
+ * The policy used to admit a second project — the platform's — because the bundle called it directly to fetch a
+ * licence verdict. Since 1.60.0 the browser never contacts it: the check is queued by `request_license_refresh()`
+ * and performed by the `license-sync` function. Removing the origin here is the part of that change a browser can
+ * enforce, so a future direct call fails loudly instead of working quietly.
+ */
+export function connectSources({ supabaseUrl = '' } = {}) {
   const origins = new Set();
-  for (const raw of [supabaseUrl, centralUrl]) {
+  for (const raw of [supabaseUrl]) {
     const value = String(raw ?? '').trim();
     if (!/^https?:\/\//i.test(value)) continue;      // empty, relative, or not a URL at all
     if (PLACEHOLDER.test(value)) continue;            // the example file's value, not a project
@@ -58,7 +65,7 @@ export function connectSources({ supabaseUrl = '', centralUrl = '' } = {}) {
 }
 
 /**
- * @param {{ supabaseUrl?: string, centralUrl?: string }} projects  build-time env
+ * @param {{ supabaseUrl?: string }} projects  build-time env
  * @returns {string} the value of the Content-Security-Policy header / meta tag
  */
 export function contentSecurityPolicy(projects = {}) {

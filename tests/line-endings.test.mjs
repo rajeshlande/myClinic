@@ -18,7 +18,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extname, join, relative } from 'node:path';
 
@@ -55,7 +55,10 @@ function trackedFiles() {
   try {
     const out = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     const names = out.split('\0').filter(Boolean);
-    if (names.length) return names.map((name) => join(ROOT, name)).filter((p) => !BINARY.has(extname(p).toLowerCase()));
+    // `git ls-files` also lists a file the working tree has just deleted — that is a mid-change tree, not a fault,
+    // and this suite is run before a commit as often as after one.
+    if (names.length) return names.map((name) => join(ROOT, name))
+      .filter((p) => !BINARY.has(extname(p).toLowerCase()) && existsSync(p));
   } catch {
     // Not a work tree (a copied folder, a tarball): walk, which is the best answer available.
   }

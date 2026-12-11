@@ -100,16 +100,15 @@ export function explainError(error, { context = 'That did not save' } = {}) {
     });
   }
 
-  // A clinic whose plan is issued centrally cannot renew itself — schema 18 keeps
-  // the refusal, and Central is now the only thing that can raise it. Not a
-  // permissions accident, so it says what to do instead of who to ask.
+  // A clinic whose plan is issued by the platform cannot renew itself — schema 18 keeps the refusal and only the
+  // platform can raise it. Not a permissions accident, so it says what to do instead of who to ask.
   if (/license:managed/i.test(raw)) {
     return finish({
       code: 'license:managed',
-      title: `${context}: this clinic's subscription is managed centrally.`,
+      title: `${context}: this clinic's subscription is issued by the platform.`,
       fix: 'retry',
       raw: 'license:managed',
-      hint: 'Renewals and plan changes are made in the central Control Room. On the Subscription page, \u201cSync now\u201d asks Central for a fresh answer.',
+      hint: 'Renewals and plan changes are made in the vendor console. On the Subscription page, \u201cCheck with the platform\u201d queues a re-read of this clinic\u2019s own licence row.',
     });
   }
 

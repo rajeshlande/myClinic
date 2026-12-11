@@ -3,6 +3,42 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.60.0] — 2026-12-10 · schema 41 (no migration)
+
+**The browser stops having an opinion about the licence.** The database half shipped in 1.59.0: no write to
+`clinic_subscriptions`, a `BEFORE UPDATE` guard that only moves downward, and four doors. This is the other half —
+1,129 lines deleted, and a card that reads the clinic's own row.
+
+- **`src/lib/central-sync.mjs` is gone**, with `CENTRAL_SEAL_PEPPER`, `sealLease`/`openLease`,
+  `probeCentralReadiness`, `centralSubscriptionRow` and the sealed localStorage cache. It fetched a verdict, verified
+  it with a pepper, and outranked the row the database enforces — a second authority inside a file anybody can
+  download and read. Hiding it better was never the fix; deleting it is.
+- **A check is one RPC.** *Check with the platform* calls `request_license_refresh()`, which queues a row the
+  scheduled `license-sync` function picks up. The answer arrives the way every other licence fact does: written into
+  `clinic_subscriptions` by the server, read back by `license_state()`. Nothing secret is sent, so there is nothing
+  for a browser to verify.
+- **The card reads the row**: plan, tier (translated by the plan vocabulary, never printed raw), the platform
+  subscription id, and *last confirmed* from `authority.synced_at`. When the platform cannot be reached the card says
+  so and keeps showing the clinic's own record — the decided wording, now backed by the schema instead of a lease.
+- **`resolveLicense({ subscription, now })`** no longer has a `central` branch, and `assertPlanIsLocal`,
+  `CENTRAL_UNAVAILABLE_SUBSCRIPTION` and the "managed centrally" refusal are deleted with it. Silence is the row, not
+  a read-only plan the browser invented.
+- **CSP admits one origin.** The policy used to name the platform's project because the bundle called it; a future
+  direct call now fails in the browser instead of working quietly.
+- **`license.mjs` publishes what the database already returns**: the `authority` block (normalised from both the RPC's
+  nested object and the table's `authority_*` columns) and `sync_requested_at`.
+- **CI fails the deploy if `pepper` ever reaches `dist/assets`**, alongside the existing privileged-key check, and the
+  two `VITE_CENTRAL_*` repo variables are no longer read by any build.
+
+Kept on purpose: `src/lib/central-codes.mjs` — the refusal vocabulary and one sentence each, which the cross-repo
+contract test checks and a support call can quote. It is documentation with a type; no screen makes a decision from
+it. The changelog in `version.js` also still names the retired path, because history that deletes itself is not
+history.
+
+`tests/no-client-authority.test.mjs` pins the rule: no client file fetches, verifies or seals a platform answer, no
+module holds a pepper or computes an HMAC, the licence comes from the row, and the pipeline refuses a bundle that
+contains either.
+
 ## [1.59.3] — 2026-12-10 · schema 41 (no migration)
 
 **Switching tabs is not a reason to lose the clinic.** Reported as "the app reloads every time I switch tab", and
