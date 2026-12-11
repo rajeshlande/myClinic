@@ -3,6 +3,41 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.62.0] — 2026-12-10 · schema 43
+
+**An invitation that arrives.** Schema 40 made an invitation a row the database owns, and left the sending to the
+owner: copy the link, paste it into WhatsApp or mail, hope. The Team screen could not tell an invitation that was
+emailed from one that was merely copied, because nothing recorded a delivery — so a seat the clinic believed was
+filled and a doctor who never heard from it looked identical.
+
+- **`send-invite` is an Edge Function**, because mail needs a credential and a credential cannot live in a
+  browser. It verifies the caller's own JWT, refuses anyone who is not the owner of that clinic, and posts a
+  Supabase Auth invitation through the project's SMTP. The browser sees a row or a sentence — never a key, the
+  token, or the mail server's raw answer.
+- **`record_invite_delivery()` (schema 43)** writes `sent_at`, `send_count` and `last_send_error`, `service_role`
+  only. So "sent" is a fact about a delivery rather than a claim about a button press. It refuses an accepted or
+  expired invitation, caps an invitation at five attempts, and holds a minute between them — a broken mail
+  configuration ends in a sentence the owner reads, not a loop against the clinic's sender.
+- **The Team screen sends on create**, shows `Sent 4:10 pm` / `Last attempt failed` / `Not sent yet` on every
+  pending invitation, and offers *Send by email again*. A refusal is said at the control that was pressed, and it
+  says the fallback in the same breath.
+- **`/join` is where the emailed link lands.** Supabase's invite creates the account and confirms the address, so
+  the person arrives able to be a member and unable to sign in again — this page gives the account a password and
+  claims the seat with it. A used link says to sign in, not to create a clinic of their own.
+- **The first real refusal is named.** Supabase's built-in sender delivers only to members of your Supabase
+  organisation, at 2 messages an hour, so an invitation to a doctor's own address fails with *email address not
+  authorized*. That refusal is mapped to the sentence that names the fix: Authentication → Emails → SMTP Settings.
+  A Gmail app password is enough; no domain and no new vendor are required.
+- **`npm run deploy:function -- <ref> send-invite`** deploys it, with the same CLI footgun handling that script
+  already had.
+
+What the owner must do once: paste `supabase/schema.sql` (this carries 42 and 43), deploy the function, set
+`MYCLINIC_SITE_URL`, and configure custom SMTP. Until the SMTP is configured the button refuses in words that say
+exactly that, and copy-the-link still works.
+
+The suite is 1,209 tests; `schema-pglite` gains seven assertions for §43 — a seat cannot write the record, a
+delivery stamps it, a refusal records the reason without pretending, and the three limits hold.
+
 ## [1.61.0] — 2026-12-10 · schema 42
 
 **The queue is server-confirmed.** Called in, arrived, completed and no-show were the last buttons in the app that

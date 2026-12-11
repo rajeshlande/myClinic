@@ -1474,6 +1474,50 @@ const anonAttendance = await refuse(setStatus, [todayTokens[2], 'completed', fal
 await db.exec('reset role');
 check('anon cannot call the attendance door at all', /permission denied for function/.test(anonAttendance), anonAttendance || 'ALLOWED');
 
+
+// ---- schema 43 · an invitation that arrives
+// The row existed since schema 40; what did not exist was any record that the mail went. The record is written by
+// a service-role function only, because a browser that could stamp `sent_at` would make the screen's "sent" a
+// claim instead of a fact. Four refusals and one success is what has to hold.
+const inviteRow = async (email) => (await operatorRows(
+  `insert into public.invites (clinic_id, email, role, token, expires_at)
+   values ($1, $2, 'frontdesk', gen_random_uuid(), now() + interval '14 days') returning id`, [clinicA, email]))[0].id;
+const arriveInvite = await inviteRow('arrive@qa.local');
+
+await signIn(seat.ownerA);
+const browserStamp = await refuse('select public.record_invite_delivery($1, true, $2)', [arriveInvite, '']);
+check('a seat cannot write the delivery record at all', /permission denied for function/.test(browserStamp), browserStamp || 'ALLOWED');
+
+await db.exec('reset role');
+const stamped = await rows('select public.record_invite_delivery($1, true, $2) as r', [arriveInvite, '']);
+check('a delivered invitation is stamped with when and how many times',
+  stamped[0].r?.sent === true && stamped[0].r?.invite?.sent_at && stamped[0].r?.invite?.send_count === 1,
+  JSON.stringify({ sent: stamped[0].r?.sent, count: stamped[0].r?.invite?.send_count }));
+const resendTooSoon = await refuse('select public.record_invite_delivery($1, true, $2)', [arriveInvite, '']);
+check('and pressing Send twice inside a minute is refused, in words that say to wait',
+  /less than a minute ago/.test(resendTooSoon), resendTooSoon || 'ALLOWED');
+
+const failedInvite = await inviteRow('failed@qa.local');
+const failed = await rows('select public.record_invite_delivery($1, false, $2) as r', [failedInvite, 'smtp_not_authorised: email address not authorized']);
+check('a refusal is recorded without pretending it was sent',
+  failed[0].r?.sent === false && failed[0].r?.invite?.sent_at === null && /smtp_not_authorised/.test(failed[0].r?.invite?.last_send_error ?? ''),
+  failed[0].r?.invite?.last_send_error ?? 'no reason recorded');
+
+await operatorRows("update public.invites set accepted_at = now() where id = $1", [arriveInvite]);
+const resendAccepted = await refuse('select public.record_invite_delivery($1, true, $2)', [arriveInvite, '']);
+check('an accepted invitation is not sent again', /already accepted/.test(resendAccepted), resendAccepted || 'ALLOWED');
+
+const expiredInvite = await inviteRow('expired@qa.local');
+await operatorRows("update public.invites set expires_at = now() - interval '1 day' where id = $1", [expiredInvite]);
+const expired = await refuse('select public.record_invite_delivery($1, true, $2)', [expiredInvite, '']);
+check('nor is an expired one', /has expired/.test(expired), expired || 'ALLOWED');
+
+const cappedInvite = await inviteRow('capped@qa.local');
+await operatorRows("update public.invites set send_count = 5 where id = $1", [cappedInvite]);
+const capped = await refuse('select public.record_invite_delivery($1, true, $2)', [cappedInvite, '']);
+check('and five attempts is the ceiling — a broken mailer ends in a message, not a loop',
+  /five times|5 times/.test(capped), capped || 'ALLOWED');
+
 await db.exec('reset role');
 await db.close();
 console.log(failures.length ? `\nschema-pglite: ${failures.length} failed` : '\nschema-pglite: all checks passed');

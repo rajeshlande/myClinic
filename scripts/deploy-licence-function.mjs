@@ -25,12 +25,24 @@ import { WINDOWS, shellOptions } from './lib/platform.mjs';
 
 export const FUNCTION = 'sync-clinic-license';
 
+/**
+ * Every function this repo ships, and what each one needs in place before it can work.
+ *
+ * One deploy script, because the CLI footguns above are the same for all of them and a second copy of this file
+ * would drift. `FUNCTION` stays as the default name so an existing invocation keeps deploying the licence
+ * function.
+ */
+export const FUNCTIONS = Object.freeze({
+  'sync-clinic-license': 'licence verdicts (secrets: AUTHORITY_VERIFY_URL, LICENSE_KEY, LICENSE_PUBLIC_KEY)',
+  'send-invite': 'staff invitation emails (secrets: MYCLINIC_SITE_URL, plus a custom SMTP server under Authentication → Emails)',
+});
+
 /** `--remote` is 3.x; 2.x only understands `--project-ref`, and has no `=` form. */
-export function deployArgs(cliVersion, ref) {
+export function deployArgs(cliVersion, ref, name = FUNCTION) {
   const major = Number(String(cliVersion).split('.')[0]) || 3;
   return major >= 3
-    ? ['functions', 'deploy', FUNCTION, `--remote=${ref}`]
-    : ['functions', 'deploy', FUNCTION, '--project-ref', ref];
+    ? ['functions', 'deploy', name, `--remote=${ref}`]
+    : ['functions', 'deploy', name, '--project-ref', ref];
 }
 
 /**
@@ -78,7 +90,16 @@ const die = (message, hint = '') => {
 function main() {
   const args = process.argv.slice(2);
   const skipCheck = args.includes('--skip-check');
-  const REF = (args.find((a) => !a.startsWith('-')) || process.env.SUPABASE_PROJECT_REF || '').trim();
+  const positional = args.filter((a) => !a.startsWith('-'));
+  const REF = (positional[0] || process.env.SUPABASE_PROJECT_REF || '').trim();
+  // Second positional: which function. Defaults to the licence function, so the old invocation still works.
+  const name = (positional[1] || process.env.SUPABASE_FUNCTION || FUNCTION).trim();
+  if (!Object.prototype.hasOwnProperty.call(FUNCTIONS, name)) {
+    die(
+      `No such function: "${name}".`,
+      `Known functions: ${Object.keys(FUNCTIONS).map((key) => `${key} — ${FUNCTIONS[key]}`).join('; ')}`,
+    );
+  }
   const CLI = (process.env.SUPABASE_CLI || '3').trim();
   const major = Number(CLI.split('.')[0]) || 3;
 
@@ -147,18 +168,28 @@ function main() {
   if (skipCheck) {
     console.log('· skipping the type-check (--skip-check); CI runs it on every push to main');
   } else {
-    run('npx', ['--yes', 'deno@2', 'check', `supabase/functions/${FUNCTION}/index.ts`]);
+    run('npx', ['--yes', 'deno@2', 'check', `supabase/functions/${name}/index.ts`]);
   }
 
   // 2. Deploy, with the flag this CLI version understands.
-  run('npx', ['--yes', `supabase@${CLI}`, ...deployArgs(CLI, REF)]);
+  run('npx', ['--yes', `supabase@${CLI}`, ...deployArgs(CLI, REF, name)]);
 
   console.log('');
-  console.log('Deployed. Note what this function is now:');
-  console.log('  · nothing in the app calls it since 1.24.0 — the keyless Central Auto-Sync');
-  console.log('    path replaced it, and the RS256 licence-authority client was removed');
-  console.log('  · it is kept so an older build can still be pointed at a working deployment,');
-  console.log('    and so the schema 18 columns have a writer; see docs/SUBSCRIPTION.md');
+  if (name === 'send-invite') {
+    console.log('Deployed send-invite. Two things must be in place before an invitation can be emailed:');
+    console.log('  1. the MYCLINIC_SITE_URL secret — the app URL the invitation link points at');
+    console.log('     (npx supabase secrets set MYCLINIC_SITE_URL=https://<owner>.github.io/<repo> --project-ref <ref>)');
+    console.log('  2. a custom SMTP server under Authentication → Emails → SMTP Settings.');
+    console.log('     Supabase\'s built-in sender only delivers to members of your Supabase organisation and');
+    console.log('     is capped at 2 an hour, so every staff address is refused until this is set.');
+    console.log('  Then: Team → Invite staff. The invitation row records when the mail went.');
+  } else {
+    console.log('Deployed. Note what this function is now:');
+    console.log('  · nothing in the app calls it since 1.24.0 — the keyless Central Auto-Sync');
+    console.log('    path replaced it, and the RS256 licence-authority client was removed');
+    console.log('  · it is kept so an older build can still be pointed at a working deployment,');
+    console.log('    and so the schema 18 columns have a writer; see docs/SUBSCRIPTION.md');
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('deploy-licence-function.mjs')) main();

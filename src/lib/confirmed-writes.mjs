@@ -38,6 +38,7 @@ import {
 import {
   describeAttendanceWriteError, legalNextStates, readAttendanceResponse, statusPayload,
 } from './attendance-write.mjs';
+import { inviteMailBody, readInviteSendResponse } from './invite-mail.mjs';
 import { today } from './logic.mjs';
 import { withLateNote } from './token-policy.mjs';
 
@@ -716,6 +717,36 @@ export function createConfirmedWrites({
   }
 
   /**
+   * Post the invitation to the address it names (schema 43).
+   *
+   * Not a database write: the mail is sent by the `send-invite` Edge Function, which holds the credential and
+   * records the delivery in `invites.sent_at`. The screen keeps the row the server stamped, so "sent" is a fact
+   * about a delivery rather than a claim about a button. A refusal throws the sentence to show at the control that
+   * was pressed — copy-the-link stays, and it always works.
+   */
+  async function sendInviteEmail(invite) {
+    const id = typeof invite === 'string' ? invite : invite?.id;
+    if (mode !== 'live') {
+      throw new Error('The demo workspace has no mail server, so nothing is emailed. Add the seat instead.');
+    }
+    if (!supabase) throw new Error('This build has no Supabase project configured, so no invitation can be sent.');
+    if (!id) throw new Error('Choose the invitation to send.');
+    if (!isOnline()) {
+      throw new Error('An invitation is emailed by the server, so nothing was sent while you are offline. Nothing was queued.');
+    }
+
+    // `functions.invoke` resolves with an error rather than throwing, and the refusal's JSON body rides on
+    // `error.context`; `readInviteSendResponse` reads both shapes and throws one sentence.
+    const result = await supabase.functions.invoke('send-invite', { body: inviteMailBody(id) });
+    const row = await readInviteSendResponse(result);
+    persistLocal((prev) => ({
+      ...prev,
+      invites: [row, ...(prev.invites ?? []).filter((r) => r.id !== row.id)],
+    }));
+    return row;
+  }
+
+  /**
    * Withdraw an invitation (schema 40). The row is marked, not deleted — the token stops working and the
    * fact that it was sent stays where an audit can see it.
    */
@@ -748,6 +779,6 @@ export function createConfirmedWrites({
   return {
     savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, setAppointmentStatus,
     recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice,
-    saveClinicSettings, saveStaff, inviteStaff, revokeInvite,
+    saveClinicSettings, saveStaff, inviteStaff, revokeInvite, sendInviteEmail,
   };
 }

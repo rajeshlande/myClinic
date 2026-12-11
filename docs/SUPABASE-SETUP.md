@@ -128,6 +128,7 @@ For this branch, the expected installed version is `22`, with a migration ledger
 | 40 | §40 | `invite_staff()` and `revoke_invite()` are the only writers of `public.invites`: owner only, the invitation holds a plan seat while it is pending, one pending invitation per address, the branch is chosen or defaulted by `ensure_default_branch()`, the token and the 14-day expiry are the database's, withdrawing marks `revoked_at` instead of deleting the row, `accept_invite()` ignores a withdrawn invitation, and `insert/update/delete` on `public.invites` is revoked from every seat. The legacy `invite_staff(uuid,text,text,text[,uuid])` overloads are dropped |
 | 41 | §41 | No browser writes a licence: `insert/update/delete` on `clinic_subscriptions` revoked from `anon` and `authenticated`, the owner write policy dropped, the read policy kept. A `BEFORE UPDATE` trigger allows three writers — `authority` (downward only, its own bookkeeping columns, monotonic capability token so a replayed answer cannot outrank a live one), `clinic` (a signed-in owner through an RPC, refused when bound) and `admin` (the SQL editor or a service-role script, recorded in `license_events`). `apply_keyless_grant()` is the only upward door: `service_role` only, one single-use receipt in `authority_grants`. `request_license_refresh()` queues a check for the Edge Function, one a minute. `license_state()` gains `sync_requested_at` and keeps its `authority` block; `apply_authority_license()`, `clinic_can_write()` and `plan_seat_limit()` are unchanged |
 | 42 | §42 | The queue is server-confirmed: `set_appointment_status()` moves one token (arrived, called in, completed, no-show) with the row locked `for update`, the same per-doctor/day advisory lock `book_appointment()` takes, a state machine that decides what may follow what (`completed`/`cancelled` final, a no-show reinstatable), `p_expected` so a stale board is refused rather than overwriting, idempotent when the state is unchanged, and the room limit read from `queue_room_limit()` (2) instead of trusted from the browser. The clinic licence is still enforced, and the `[Arrived late HH:MM]` marker is written where `token-policy.mjs` reads it |
+| 43 | §43 | An invitation arrives: `invites` gains `sent_at`, `send_count`, `last_send_error`, written only by `record_invite_delivery()` — `service_role` only, refused for an accepted or expired invitation, capped at five attempts and one a minute. The `send-invite` Edge Function posts the mail through Supabase Auth, which needs a **custom SMTP server** (Authentication → Emails → SMTP Settings) and the `MYCLINIC_SITE_URL` secret; the browser never sees a mail credential |
 
 Confirm the licensing and branding objects exist:
 
@@ -161,6 +162,7 @@ clinic in **Settings → Clinic → Public booking**.
 - **Redirect URLs** (add all four):
   - `https://rajeshlande.github.io/myClinic/#/login`
   - `https://rajeshlande.github.io/myClinic/#/reset-password`
+  - `https://rajeshlande.github.io/myClinic/#/join`   (where an emailed staff invitation lands)
   - `http://localhost:5173/#/login`
   - `http://localhost:5173/#/reset-password`
 
@@ -170,8 +172,45 @@ cannot be claimed by an unconfirmed address even if that switch is off — but l
 is still what makes the *sign-up* itself verified, and an invitee with no mail cannot
 confirm.
 
-For a real clinic, add **custom SMTP** — the built-in sender is rate-limited to a
-handful of mails per hour and is not suitable for onboarding staff.
+### Custom SMTP — required before an invitation can be emailed (schema 43)
+
+Supabase's built-in sender delivers **only to members of your Supabase organisation**, at **2 messages an hour**,
+with no SLA. Every staff address is therefore refused with `email address not authorized` until a custom SMTP
+server is set. That is the first thing that will go wrong, and it is not a bug in the app.
+
+A Gmail app password is enough — no domain and no new vendor:
+
+1. Google account → Security → 2-Step Verification → **App passwords** → create one for *Mail*.
+2. Supabase → **Authentication → Emails → SMTP Settings** → enable custom SMTP:
+   - Host `smtp.gmail.com`, port `587`, user the full Gmail address, password the 16-character app password.
+   - Sender email: the same Gmail address. Sender name: the clinic's name.
+3. **Authentication → Rate Limits**: raise *Emails sent* above your busiest hour (30/hour is the new default).
+4. Optional: **Authentication → Emails → Invite user** — edit the template. `{{ .Data.clinic_name }}` and
+   `{{ .Data.invite_link }}` are filled in by the function, so the mail can name the clinic and link straight in.
+
+With a domain of your own, use that provider instead (Resend, ZeptoMail, SES, Postmark — anything that speaks
+SMTP) and a sender on the verified domain; deliverability is better and the mail is not sent from a personal Gmail.
+
+### Deploy the `send-invite` function
+
+The invitation email is sent by an Edge Function, because the credential that sends mail cannot live in a browser.
+
+```bash
+npm run deploy:function -- <project-ref> send-invite
+```
+
+Then set the one secret it needs — the app URL the invitation link points at:
+
+```bash
+npx supabase secrets set MYCLINIC_SITE_URL=https://<owner>.github.io/<repo> --project-ref <project-ref>
+```
+
+Update it if the site moves. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected by the platform; nothing
+is pasted into a build, and the app bundle contains no mail credential (`tests/invite-mail.test.mjs` asserts that
+`src/` never references a service key or an admin API).
+
+Check it from the app: **Team → Invite staff**. The invitation row then says `Sent 4:10 pm`, or names the reason
+the last attempt failed. `Copy invite link` remains, and works with no mail server at all.
 
 ### Two-step verification (required for an owner)
 

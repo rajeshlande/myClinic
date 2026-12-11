@@ -93,6 +93,7 @@
 --    40  server-confirmed invitations v1.58.0
 --    41  one licence authority, not the browser v1.59.0
 --    42  the queue is server-confirmed        v1.61.0
+--    43  an invitation that arrives           v1.62.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -11806,5 +11807,101 @@ begin
     notes = 'the queue is server-confirmed: called in, arrived, completed and no-show go through set_appointment_status(), which locks the row, serializes per doctor and day, refuses an illegal move or a stale one, reads the two-patient room limit from the database, and records lateness without letting a server clock relabel a patient. Nothing in the app is refused for want of a server path now'
    where schema_version < 42;
 end $migration42$;
+
+commit;
+
+-- =====================================================================================================
+-- §43 · AN INVITATION THAT ARRIVES (schema 43)
+-- =====================================================================================================
+-- Schema 40 made an invitation a row the database owns. The row said who was invited and what they would be
+-- allowed to do; the *sending* was still the owner's own job — copy the link, paste it into WhatsApp or mail,
+-- hope. That is not a product: an invitation the recipient never receives is a seat the clinic thinks it has
+-- filled, and the screen could not tell the two apart because nothing recorded a delivery.
+--
+-- Sending mail needs a secret, and a secret cannot live in a browser. So the delivery is an Edge Function
+-- (`supabase/functions/send-invite`) holding the platform's service key, and the only thing this schema adds is
+-- the *record*: when an invitation was last sent, how many times, and why the last attempt failed. Written by a
+-- function the browser cannot call, so "sent" means a server tried, not that a button was pressed.
+do $migration43$
+begin
+  if public.app_schema_version() >= 43 then
+    return;
+  end if;
+
+  execute $sql43a$
+  ------------------------------------------------------------------ the record
+  -- Additive, and readable by whoever may read the invitation: the owner sees "sent 12 Dec", and the invitee
+  -- sees why their link was refused, if it ever was.
+  alter table public.invites add column if not exists sent_at timestamptz;
+  alter table public.invites add column if not exists send_count integer not null default 0;
+  alter table public.invites add column if not exists last_send_error text not null default '';
+
+  ------------------------------------------------------------------ the door
+  -- Called by the Edge Function only. `security definer` because it writes a row the browser may not write, and
+  -- service_role only because the caller is the one that knows what the mail server answered — the browser does
+  -- not, and a browser that could stamp `sent_at` would make the record a claim rather than a fact.
+  --
+  -- Three refusals, each a limit rather than a nicety:
+  --   * an accepted or expired invitation is not sent again — the link would be dead on arrival;
+  --   * five attempts per invitation is the ceiling, because a broken mail configuration must end in a message
+  --     the owner reads, not in a loop that hammers the clinic's sender;
+  --   * a minute between attempts, so a double press on a slow screen cannot cost two of them.
+  create or replace function public.record_invite_delivery(
+    p_invite uuid,
+    p_ok boolean,
+    p_error text default ''
+  ) returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_row public.invites;
+    v_note text := left(btrim(coalesce(p_error, '')), 300);
+  begin
+    if p_invite is null then
+      raise exception 'an invitation is required' using errcode = '22023';
+    end if;
+
+    select * into v_row from public.invites i where i.id = p_invite for update;
+    if v_row.id is null then
+      raise exception 'no such invitation' using errcode = 'P0002';
+    end if;
+    if v_row.accepted_at is not null then
+      raise exception 'this invitation was already accepted — there is nothing left to send'
+        using errcode = '22023';
+    end if;
+    if v_row.expires_at <= now() then
+      raise exception 'this invitation has expired — withdraw it and invite the address again'
+        using errcode = '22023';
+    end if;
+    if v_row.send_count >= 5 then
+      raise exception 'this invitation has been sent % times already — withdraw it and invite the address again',
+        v_row.send_count using errcode = '22023';
+    end if;
+    if v_row.sent_at is not null and now() - v_row.sent_at < interval '60 seconds' then
+      raise exception 'this invitation was sent less than a minute ago — wait a minute before sending it again'
+        using errcode = '22023';
+    end if;
+
+    update public.invites
+       set sent_at = case when p_ok then now() else v_row.sent_at end,
+           send_count = v_row.send_count + 1,
+           last_send_error = case when p_ok then '' else v_note end
+     where id = v_row.id
+     returning * into v_row;
+
+    return jsonb_build_object('invite', to_jsonb(v_row), 'sent', p_ok, 'error', v_row.last_send_error);
+  end $fn$;
+
+  revoke all on function public.record_invite_delivery(uuid, boolean, text) from public, anon, authenticated;
+  grant execute on function public.record_invite_delivery(uuid, boolean, text) to service_role;
+  $sql43a$;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (43, 'invitation-delivery', '1.62.0',
+          'invites gains sent_at, send_count and last_send_error, written only by record_invite_delivery() — service_role only, refused for an accepted or expired invitation, capped at five attempts and one a minute. The mail itself is sent by the send-invite Edge Function, which holds the service key and calls Supabase Auth''s invite with the clinic''s own SMTP; the browser never sees a mail credential. "Sent" is now a fact the screen can show instead of a hope')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 43, applied_at = now(),
+    notes = 'an invitation arrives: the owner presses Send, the send-invite function posts the mail through Supabase Auth, and the invitation records when it went, how many times and why the last attempt failed. The record is written by a service-role function, so the screen shows a delivery, not a button press. Copy-the-link stays as the fallback that always works'
+   where schema_version < 43;
+end $migration43$;
 
 commit;

@@ -29,6 +29,7 @@ import { rememberError } from '../lib/errors.mjs';
 import {
   daysLeft, inviteDefaults, inviteEmailError, inviteLink as buildInviteLink, pendingInvites, inviteState,
 } from '../lib/invites.mjs';
+import { inviteDeliveryNote, inviteSentSentence } from '../lib/invite-mail.mjs';
 import { guardWrite } from '../components/LicenseBanner.jsx';
 import { buildStaffPayload, canManageStaff } from '../lib/staff-write.mjs';
 
@@ -172,13 +173,15 @@ export default function Team() {
       if (store.mode === 'live') {
         // One call: the database decides the seat limit, the token, the branch and the expiry, and answers with
         // the invitation. The link is copied from what it returned — the screen never invents a token.
-        const { invite: sent } = await store.inviteStaff({
+        const { invite: created } = await store.inviteStaff({
           email: invite.email, role: invite.role, full_name: invite.name,
           specialty: invite.specialty, qualification: invite.qualification, branch_id: invite.branchId,
         });
-        toast.success(`Invitation sent to ${sent.email}. Copy the link and send it on WhatsApp or email.`);
         setInvite(blankInvite());
         setInviteOpen(false);
+        // The row exists now; the email is a second, separate act (schema 43) because a mail server can refuse
+        // and the invitation must survive that. A refusal is said here, with the link still to hand.
+        await sendEmail(created);
         return;
       }
       // The demo creates a local seat; it never sends an invitation.
@@ -204,6 +207,23 @@ export default function Team() {
       await store.revokeInvite(row.id);
       toast.info(`Invitation for ${row.email} withdrawn.`);
     } catch (e) { toast.error(e.message ?? 'Could not withdraw the invitation.'); }
+  }
+
+  /**
+   * Email one invitation, and show the delivery the server recorded (schema 43).
+   *
+   * Copy-the-link is not replaced by this: it is the fallback that works with no mail server at all, so a refusal
+   * says so in the same breath rather than leaving the owner with a dead button.
+   */
+  async function sendEmail(inviteRow) {
+    if (!inviteRow?.id) return;
+    try {
+      const sent = await store.sendInviteEmail(inviteRow);
+      toast.success(inviteSentSentence(sent));
+    } catch (e) {
+      // One sentence, under the control that was pressed: no banner, and no claim that it went.
+      toast.error(e.message ?? 'The invitation was not sent. Copy the link and send it yourself.');
+    }
   }
 
   function copyInvite(inviteRow, role, email) {
@@ -234,6 +254,12 @@ export default function Team() {
     {
       key: 'expires', header: 'Expires', priority: 1, width: 96, numeric: true,
       render: (row) => (daysLeft(row) === 0 ? 'today' : `${daysLeft(row)}d`),
+    },
+    {
+      // The fact this column exists for: an invitation the clinic thinks it sent and one it only copied are
+      // different things, and until schema 43 the screen could not tell them apart.
+      key: 'sent', header: 'Email', priority: 2, width: 132,
+      render: (row) => <span className={row.last_send_error ? 'small' : 'small muted'}>{inviteDeliveryNote(row)}</span>,
     },
   ];
   const expiredInvites = (store.invites ?? []).filter((row) => inviteState(row) === 'expired');
@@ -340,7 +366,7 @@ export default function Team() {
             title="Pending invitations" icon={Mail}
             sub={store.mode === 'demo'
               ? 'Demo seats are created immediately — nothing waits here'
-              : 'A seat is granted the first time they sign in with that email'}
+              : 'Emailed by the server, and granted the first time they sign in with that email'}
             action={<Badge tone={pending.length ? 'info' : 'neutral'}>{pending.length} open</Badge>}
           />
           <div className="card-body stack" style={{ gap: 8 }}>
@@ -363,6 +389,7 @@ export default function Team() {
                     key="more"
                     label={`More actions for the invitation to ${row.email}`}
                     items={[
+                      { key: 'email', label: row.sent_at ? 'Send by email again' : 'Send by email', icon: Mail, disabled: !canManage, hint: 'Only an owner or admin can send it', onSelect: () => sendEmail(row) },
                       { key: 'copy', label: 'Copy invite link', icon: Copy, disabled: !canManage, hint: 'Only an owner or admin can copy it', onSelect: () => copyInvite(row) },
                       { key: 'withdraw', label: 'Withdraw invitation', icon: Trash2, danger: true, disabled: !canManage, hint: 'Only an owner or admin can withdraw it', onSelect: () => revokeInvite(row) },
                     ]}

@@ -10,6 +10,7 @@ import Login from './pages/Login.jsx';
 import Signup from './pages/Signup.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
 import ResetPassword from './pages/ResetPassword.jsx';
+import Join from './pages/Join.jsx';
 import Onboarding from './pages/Onboarding.jsx';
 import Setup from './pages/Setup.jsx';
 import Privacy from './pages/Privacy.jsx';
@@ -120,6 +121,9 @@ function ClinicApp() {
         <Route path="/signup" element={<Signup />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
+        {/* Where an emailed staff invitation lands (schema 43): the code is exchanged for a session before this
+            renders, so the person sets a password they have never had and the claim happens with it. */}
+        <Route path="/join" element={<Join />} />
         <Route path="/setup" element={<Setup />} />
         {/* The notice at collection (SEC-12): public, store-free, no session needed. */}
         <Route path="/privacy" element={<Privacy />} />

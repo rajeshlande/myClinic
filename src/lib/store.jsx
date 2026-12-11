@@ -609,7 +609,7 @@ export function StoreProvider({ children, session }) {
    */
   const serverCanWriteRef = useRef(serverCanWrite);
   serverCanWriteRef.current = serverCanWrite;
-  const { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, setAppointmentStatus, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, inviteStaff, revokeInvite } = useMemo(() => createConfirmedWrites({
+  const { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, setAppointmentStatus, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, inviteStaff, revokeInvite, sendInviteEmail } = useMemo(() => createConfirmedWrites({
     mode,
     supabase,
     getState: () => stateRef.current,
@@ -1118,7 +1118,7 @@ export function StoreProvider({ children, session }) {
     // sync surface
     online, pending, conflicts, syncState, lastSyncedAt, usingCache,
     flushNow: flush, resolveConflict, dismissConflict,
-    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, setAppointmentStatus, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, setAppointmentStatus, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite, sendInviteEmail,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     refresh, resetDemo, enterDemo: bootDemo,
     // drug directory (schema 14) — searched on the server, always optional
@@ -1130,7 +1130,7 @@ export function StoreProvider({ children, session }) {
     requestLicenseRefresh,
   }), [ready, error, savedAt, mode, needsOnboarding, state, session, online, pending, conflicts,
     syncState, lastSyncedAt, usingCache, flush, resolveConflict, dismissConflict,
-    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, setAppointmentStatus, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite,
+    create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, setAppointmentStatus, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite, sendInviteEmail,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     resetDemo, bootDemo, refresh, searchDrugDirectory,
     currentStaff, role, allowedBranchIds, scopedRows, branchScope, branchOptions, switchable,
