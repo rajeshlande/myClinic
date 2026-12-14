@@ -86,6 +86,34 @@ export function visitInvoicePayload({ clinicId, id } = {}) {
 }
 
 /**
+ * What is said when the *bill* for a visit is refused (schema 32, `create_invoice`).
+ *
+ * A refusal here is not the same thing as a refusal to save a chart entry, and saying the
+ * wrong one is what kept this path switched off: `save_consultation` is the doctor's and the
+ * owner's function, and the front desk bills through `save_invoice` instead. A desk seat
+ * that pressed "Bill" on a consultation was being told it could not "write clinical notes",
+ * which is true and useless.
+ */
+export function describeVisitInvoiceError(error) {
+  const code = error?.code ?? '';
+  const message = typeof error === 'string' ? error : String(error?.message ?? '');
+
+  if (code === 'PGRST202' || /could not find the function|function .* does not exist/i.test(message)) {
+    return 'This clinic’s database has not been upgraded to schema 32 yet, so a bill cannot be raised from a visit. Paste supabase/schema.sql in Supabase → SQL Editor, then try again — no bill was raised.';
+  }
+  if (/only a doctor or the clinic owner/i.test(message)) {
+    return 'Only the treating doctor or a clinic owner can raise the bill from the visit. The front desk can raise it from Billing → New invoice — no bill was raised.';
+  }
+  if (/read-only|read only/i.test(message)) {
+    return 'No bill was raised: this clinic’s licence is read-only. Renew the subscription first — nothing was saved.';
+  }
+  if (/not in this clinic|does not belong/i.test(message)) {
+    return 'That visit no longer belongs to this clinic, so no bill was raised. Reload the chart and try again.';
+  }
+  return `${message.replace(/\s+/g, ' ').trim() || 'The server refused that request'} — no bill was raised.`;
+}
+
+/**
  * What the doctor is told when the database refuses the visit.
  *
  * Every message ends by saying the visit was **not** saved, because the worst outcome here is a doctor

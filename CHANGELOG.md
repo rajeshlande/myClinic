@@ -3,6 +3,31 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.66.1] — 2026-12-14 · schema 45 (no migration)
+
+**A visit can be billed from the consultations list again.** The button refused in a live clinic — *"Live billing is
+temporarily disabled until safe server-confirmed billing is available"* — while the sentence that mattered had been
+true since 1.50.0: `save_consultation()` raises the draft invoice in the visit's own transaction. The live branch was
+already written under the refusal (`store.raiseVisitInvoice`), so it had never run.
+
+- **The bill is the visit's own transaction, asked later.** The screen sends the visit id and `create_invoice: true`
+  and nothing else; the database prices it from the appointment's kind and the **treating doctor's own fee**, numbers
+  it from `clinic_counters` (`LATE/26-27/0001`), and links it to the appointment.
+- **The chart cannot be damaged by billing it.** A payload that mentions only the visit leaves every clinical field
+  as the doctor wrote it, and does not bump `rx_version` — asserted on a real PostgreSQL, because that is the failure
+  that would have been silent.
+- **Pressing it twice does not bill twice.** One invoice per appointment is the server's rule and now a check: the
+  second press returns the first bill.
+- **The refusal a front desk seat sees finally makes sense.** `save_consultation()` is the doctor's and the owner's
+  function, so the desk was being told it could not "write clinical notes" at a bill. `describeVisitInvoiceError()`
+  now says *"Only the treating doctor or a clinic owner can raise the bill from the visit. The front desk can raise it
+  from Billing → New invoice"* — which is the door that actually exists for a desk seat (`save_invoice()`).
+- The demo path keeps its own pricing checks, unchanged; the stale "Live billing remains disabled" tooltip on the
+  queue and the paragraph in `docs/DURABILITY-REMEDIATION-STATUS.md` are corrected rather than left to mislead.
+- Four new pgLite checks and three new unit tests.
+
+1,253 tests, 35/35 contributing, schema-pglite, paste rehearsal, build and pages green.
+
 ## [1.66.0] — 2026-12-14 · schema 45 (no migration)
 
 **A clinic that licenses itself can change its plan and record a renewal from the app again.** The three

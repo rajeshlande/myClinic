@@ -79,8 +79,25 @@ export default function Consultations() {
     const matches = linkedConsultationInvoices(visit, store.invoices);
     if (matches.length === 1) { navigate(`/invoice/${matches[0].id}`); return; }
     if (matches.length > 1) { toast.error('Multiple invoices are associated with this visit. Review billing before creating another.'); return; }
-    // The live path stays disabled until an atomic, idempotent server operation exists.
-    if (store.mode === 'live') { toast.error('Live billing is temporarily disabled until safe server-confirmed billing is available.'); return; }
+
+    // Live, the database raises the bill inside the visit's own transaction (schema 32):
+    // one invoice per appointment, the fee from the appointment's kind and the treating
+    // doctor's own fee, the number from the clinic's counter. Nothing about the price is
+    // calculated here, and pressing twice returns the bill that already exists.
+    if (store.mode === 'live') {
+      billingRef.current = true;
+      setBillingId(visit.id);
+      try {
+        const invoice = await store.raiseVisitInvoice(visit.id);
+        if (invoice?.id) navigate(`/invoice/${invoice.id}`);
+        else toast.error('No bill was raised: this visit has no appointment to price. Raise it from Billing → New invoice.');
+      } catch (e) {
+        toast.error(e.message ?? 'Could not raise the bill.');
+      } finally { billingRef.current = false; setBillingId(null); }
+      return;
+    }
+
+    // The demo prices the bill here, so the same checks it needs still apply.
     const patient = patientOf(visit.patient_id);
     const doctor = doctorOf(visit.doctor_id);
     const appointment = store.appointments.find((a) => a.id === visit.appointment_id && a.patient_id === visit.patient_id);
@@ -94,16 +111,14 @@ export default function Consultations() {
     try {
       // The visit's own transaction raises the bill, even though the notes were saved first: one function,
       // one place that numbers an invoice, one place that decides whether this visit already has one.
-      const raised = store.mode === 'live'
-        ? await store.raiseVisitInvoice(visit.id)
-        : await store.create('invoices', {
-          number: invoiceNumber(store.invoices.length + 1, today()),
-          patient_id: patient.id, doctor_id: doctor.id, appointment_id: appointment.id,
-          consultation_id: visit.id, issued_on: today(),
-          lines: [{ service_id: 'svc-consult', name: 'Consultation', category: 'Consultation', qty: 1, rate_paise: fee, discount: 0, tax_rate: 0, total: fee }],
-          subtotal_paise: fee, discount_paise: 0, tax_paise: 0, total_paise: fee, paid_paise: 0,
-          method: 'cash', status: 'unpaid', notes: `Raised from consultation ${formatDate(visit.visited_on)}`,
-        });
+      const raised = await store.create('invoices', {
+        number: invoiceNumber(store.invoices.length + 1, today()),
+        patient_id: patient.id, doctor_id: doctor.id, appointment_id: appointment.id,
+        consultation_id: visit.id, issued_on: today(),
+        lines: [{ service_id: 'svc-consult', name: 'Consultation', category: 'Consultation', qty: 1, rate_paise: fee, discount: 0, tax_rate: 0, total: fee }],
+        subtotal_paise: fee, discount_paise: 0, tax_paise: 0, total_paise: fee, paid_paise: 0,
+        method: 'cash', status: 'unpaid', notes: `Raised from consultation ${formatDate(visit.visited_on)}`,
+      });
       if (raised?.id) navigate(`/invoice/${raised.id}`);
       else toast.error('Invoice saved, but it could not be opened.');
     } catch (e) {

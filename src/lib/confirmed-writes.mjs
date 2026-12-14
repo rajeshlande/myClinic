@@ -20,7 +20,7 @@ import { describeTokenWriteError, readTokenResponse, tokenPayload } from './toke
 import { appointmentPayload, describeAppointmentWriteError, readAppointmentResponse } from './appointment-write.mjs';
 import {
   consultationPayload, describeConsultationWriteError, followUpPayload, readConsultationResponse,
-  visitInvoicePayload,
+  visitInvoicePayload, describeVisitInvoiceError,
 } from './consultation-write.mjs';
 import {
   describePaymentWriteError, paymentPayload, readPaymentResponse, reversalPayload,
@@ -427,7 +427,9 @@ export function createConfirmedWrites({
       p_request_id: newClientId(),
       p_consultation: visitInvoicePayload({ clinicId: clinicId(), id: consultationId }),
     });
-    if (error) throw new Error(describeConsultationWriteError(error));
+    // Not the clinical-notes wording: a front desk seat reaching this button was being told it
+    // could not "write clinical notes", which is true and useless at a bill.
+    if (error) throw new Error(describeVisitInvoiceError(error));
 
     const { row, invoice } = readConsultationResponse(data);
     persistLocal((prev) => ({

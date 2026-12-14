@@ -484,7 +484,7 @@ export default function Queue() {
           <Button variant="primary" icon={CreditCard} onClick={() => { const appt = feeFor; setFeeFor(null); navigate(`/app/billing/new?patient=${encodeURIComponent(appt.patient_id)}&appointment=${encodeURIComponent(appt.id)}`, { state: { returnTo: '/app/queue' } }); }}>Create invoice</Button>
         </>}>
         <p className="small muted">
-          Opens an invoice linked to this appointment. Review the patient, doctor, visit type and charges before proceeding. Live billing remains disabled.
+          Opens a draft invoice linked to this appointment — the number is allocated when you issue it, not when the draft is saved. Review the patient, doctor, visit type and charges before issuing.
         </p>
       </Modal>
 

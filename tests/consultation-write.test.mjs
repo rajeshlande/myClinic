@@ -2,10 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  consultationPayload, describeConsultationWriteError, followUpPayload, readConsultationResponse,
+  consultationPayload, describeConsultationWriteError, describeVisitInvoiceError, followUpPayload,
+  readConsultationResponse,
 } from '../src/lib/consultation-write.mjs';
 
+
 const source = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+/** File contents, for the wiring gates below. */
+const read = source;
 
 test('a visit payload carries the chart and no number the server owns', () => {
   const payload = consultationPayload({
@@ -130,4 +134,49 @@ test('schema 32 refuses a payload field it does not know instead of dropping it'
   assert.match(fn, /rx_version = case when p_consultation \?\| array\[/, 'an edit bumps the version the printout and audit share, and a recall tick does not');
   assert.match(fn, /where c\.clinic_id = v_clinic and c\.kind = 'rx'/, 'the series is per clinic');
   assert.match(fn, /create_invoice/, 'the bill is raised in the same transaction, at the desk’s request');
+});
+
+/* ------------------------------------------- billing a visit that was charted first */
+
+test('the bill for a visit is refused in billing words, not clinical ones', () => {
+  // The path was switched off for two years with "Live billing is temporarily disabled".
+  // One reason it stayed off: `save_consultation` is the doctor's function, so a front desk
+  // seat pressing Bill was being told it could not "write clinical notes". True, useless.
+  assert.match(describeVisitInvoiceError({ message: 'only a doctor or the clinic owner can write a consultation' }),
+    /Only the treating doctor or a clinic owner can raise the bill/);
+  assert.match(describeVisitInvoiceError({ message: 'only a doctor or the clinic owner can write a consultation' }),
+    /Billing → New invoice/);
+  assert.match(describeVisitInvoiceError({ message: 'this clinic licence is read-only - renew it' }),
+    /licence is read-only/);
+  assert.match(describeVisitInvoiceError({ code: 'PGRST202', message: 'Could not find the function' }),
+    /schema 32/);
+  assert.match(describeVisitInvoiceError({ message: 'that consultation is not in this clinic' }),
+    /no longer belongs to this clinic/);
+  // Anything else keeps the server's words and still says no bill exists.
+  const other = describeVisitInvoiceError({ message: 'permission denied for function save_consultation' });
+  assert.match(other, /permission denied for function save_consultation/);
+  assert.match(other, /no bill was raised/);
+  assert.match(describeVisitInvoiceError(null), /no bill was raised/);
+});
+
+test('the consultations list no longer refuses to bill in a live clinic', () => {
+  const raw = read('src/pages/Consultations.jsx');
+  const strip = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const page = strip(raw);
+  // The refusal is gone, and the live branch is the server's own operation.
+  assert.doesNotMatch(page, /Live billing is temporarily disabled/);
+  assert.match(page, /if \(store\.mode === 'live'\) \{/);
+  assert.match(page, /const invoice = await store\.raiseVisitInvoice\(visit\.id\)/);
+  // Live must not price anything locally: the fee comes from the appointment kind and the
+  // treating doctor's own fee, decided by the database. Boundaries are found in the raw
+  // file because the comment between the two branches is what marks them.
+  const from = raw.indexOf('const invoice = await store.raiseVisitInvoice(visit.id)');
+  const to = raw.indexOf('// The demo prices');
+  assert.ok(from > 0 && to > from, 'the live branch could not be located');
+  const live = strip(raw.slice(from, to));
+  assert.doesNotMatch(live, /feeForVisit|invoiceNumber|canAutoPriceConsultation/);
+  // And pressing it twice cannot take the money twice: the button is held while it runs, and
+  // the database returns the one invoice an appointment is allowed.
+  assert.match(page, /if \(billingRef\.current\) return;/);
+  assert.match(read('src/lib/confirmed-writes.mjs'), /One invoice per appointment/);
 });

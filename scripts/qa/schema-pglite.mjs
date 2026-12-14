@@ -1714,6 +1714,65 @@ check('an owner still cannot write the licence row directly', /permission denied
 await db.exec('reset role');
 }
 
+// ---- 1.66.1 · the bill for a visit that was charted first
+{
+// `raiseVisitInvoice()` re-sends the visit with `create_invoice: true` and nothing else.
+// Two things have to be true for that to be safe, and neither had been asserted: the chart
+// the doctor wrote is untouched by a payload that mentions only the visit and the bill, and
+// the bill is one per appointment however many times the button is pressed.
+const clinicV = (await operatorRows(`insert into public.clinics (name, slug, phone, address, invoice_prefix)
+  values ('QA Late Bill', 'qa-late-bill', '7', 'v', 'LATE') returning id`))[0].id;
+const ownerV = crypto.randomUUID();
+const doctorV = crypto.randomUUID();
+const deskV = crypto.randomUUID();
+for (const [id, email] of [[ownerV, 'owner.v@qa.local'], [doctorV, 'doctor.v@qa.local'], [deskV, 'desk.v@qa.local']]) {
+  await operatorRows(`insert into auth.users (id, email) values ($1,$2) on conflict do nothing`, [id, email]);
+}
+const doctorSeatV = (await operatorRows(`insert into public.staff (clinic_id, user_id, full_name, role, fee_paise)
+  values ($1,$2,'Dr V','doctor', 65000) returning id`, [clinicV, doctorV]))[0].id;
+await operatorRows(`insert into public.staff (clinic_id, user_id, full_name, role)
+  values ($1,$2,'Owner V','owner'), ($1,$3,'Desk V','frontdesk')`, [clinicV, ownerV, deskV]);
+const patientV = (await operatorRows(`insert into public.patients (clinic_id, code, full_name, phone)
+  values ($1, 'QB-1', 'Late Bill Patient', '9811100011') returning id`, [clinicV]))[0].id;
+const apptV = (await operatorRows(`insert into public.appointments
+  (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes, kind, reason, source, status)
+  values ($1,$2,$3,current_date, current_date::date + time '11:00', 15, 'New consultation', '', 'walk-in', 'in-consult')
+  returning id`, [clinicV, patientV, doctorSeatV]))[0].id;
+
+await signIn(doctorV);
+const chartOnly = (await rows('select public.save_consultation($1::uuid, $2::jsonb) as r', [newRequest(), {
+  clinic_id: clinicV, patient_id: patientV, doctor_id: doctorSeatV, appointment_id: apptV,
+  complaint: 'sore throat', advice: 'warm water', diagnoses: ['Pharyngitis'], create_invoice: false,
+}]))[0].r;
+check('a visit can be charted without a bill', chartOnly?.invoice === null && Boolean(chartOnly?.consultation?.id),
+  `invoice ${chartOnly?.invoice === null ? 'none' : 'raised'}`);
+
+const billed = (await rows('select public.save_consultation($1::uuid, $2::jsonb) as r',
+  [newRequest(), { clinic_id: clinicV, id: chartOnly.consultation.id, create_invoice: true }]))[0].r;
+check('billing it later raises the bill at the treating doctor’s own fee',
+  billed?.invoice?.total_paise === 65000 && /^LATE\//.test(billed?.invoice?.number ?? ''),
+  `${billed?.invoice?.number} ${billed?.invoice?.total_paise}`);
+check('and a payload that names only the visit leaves the chart exactly as the doctor wrote it',
+  billed?.consultation?.complaint === 'sore throat' && billed?.consultation?.advice === 'warm water'
+    && billed?.consultation?.rx_version === chartOnly.consultation.rx_version,
+  `v${billed?.consultation?.rx_version} · ${billed?.consultation?.complaint}`);
+
+const again = (await rows('select public.save_consultation($1::uuid, $2::jsonb) as r',
+  [newRequest(), { clinic_id: clinicV, id: chartOnly.consultation.id, create_invoice: true }]))[0].r;
+const billsForAppt = (await operatorRows('select count(*)::int as n from public.invoices where appointment_id = $1', [apptV]))[0].n;
+check('pressing the button twice does not bill the patient twice',
+  again?.invoice?.id === billed?.invoice?.id && billsForAppt === 1, `${billsForAppt} invoice(s)`);
+
+// The front desk bills through `save_invoice()`, not through the doctor's chart function —
+// which is the sentence the screen has to say, instead of "you cannot write clinical notes".
+await signIn(deskV);
+const deskBill = await refuse('select public.save_consultation($1::uuid, $2::jsonb) as r',
+  [newRequest(), { clinic_id: clinicV, id: chartOnly.consultation.id, create_invoice: true }]);
+check('a front desk seat cannot raise the bill through the visit',
+  /only a doctor or the clinic owner/i.test(deskBill), deskBill || 'ALLOWED');
+await db.exec('reset role');
+}
+
 await db.exec('reset role');
 await db.close();
 console.log(failures.length ? `\nschema-pglite: ${failures.length} failed` : '\nschema-pglite: all checks passed');
