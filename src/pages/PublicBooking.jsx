@@ -5,6 +5,7 @@ import {
   MapPin, MessageSquare, Phone, Ticket,
 } from 'lucide-react';
 import { useToast, Button, Field, Input, Spinner, Textarea } from '../components/ui.jsx';
+import QueueToken from '../components/QueueToken.jsx';
 import { formatMoney } from '../lib/logic.mjs';
 import {
   availabilityByDay, BOOKING_HORIZON_DAYS, BOOKING_SLUG_FALLBACK, bookingApi, bookingDays, cleanRef, dayLabel, groupedSlots, isBookingRef, rememberBookingPhone, slotLabel, slotsForDay, validateBooking, whatsappShare,
@@ -245,6 +246,10 @@ export default function PublicBooking() {
             last four digits of {phone || 'your mobile number'} — the reference by itself
             cannot change anything.
           </p>
+
+          {/* Schema 45: on the day itself the patient can take their place in the queue
+              without queueing to ask for it. Tomorrow the button is simply not there. */}
+          <QueueToken reference={confirmed.ref} phone={phone} iso={confirmed.iso ?? dayIso} />
 
           <div className="row wrap" style={{ gap: 8 }}>
             <a

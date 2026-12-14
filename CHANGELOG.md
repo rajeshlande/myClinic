@@ -3,6 +3,38 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.65.0] — 2026-12-14 · schema 45
+
+**The queue number, handed to the patient instead of waited for.** Online booking has always ended at a reference
+and a time: a patient with a 10:00 appointment still had to arrive and ask the desk for a place in the queue. Schema
+45 adds the one narrow door that closes that gap — `public_booking_token(ref, last4, client)`, granted to `anon`,
+gated exactly as lookup is.
+
+- **The number, and nothing around it.** Not how many people are ahead, not the wait, not who else is booked. Those
+  are other patients' business. The answer is `T-04`, or the reason there is none.
+- **The same series as the desk.** `max(token_no) + 1` for that doctor and day, taken under the same
+  `pg_advisory_xact_lock(hashtext(doctor||day))` the desk path takes, so an online patient and a walk-in cannot be
+  issued the same number. `next_token_no()` itself is not called: it authorises its caller as clinic staff, and this
+  caller is a patient by design. The lock is what makes the number safe, not the function.
+- **Today only.** The queue is today-shaped; a number handed out on Monday for Thursday would be a number the clinic
+  has to keep in order across days it never planned for. Any other day answers `not_today` and issues nothing.
+- **Idempotent.** Pressing twice returns the number the first press took, with `already: true`. A number is not
+  something to hand out twice.
+- **Refused where it should be**: `cancelled` for a cancelled booking, `read_only` when `clinic_can_write()` is false.
+  A wrong reference and a wrong last-four get the identical `{"found": false}` — the same silence lookup gives, so
+  the token door is not a second way to test whether a reference exists.
+- Rate limits in the same shape as lookup: 10 an hour per reference, 20 per caller, 5 per pair.
+- **Where it shows up**: the confirmation card right after booking, and the manage page when the patient opens the
+  booking that morning. The button simply is not drawn on any other day.
+- **Not in `public_book()`**, deliberately: the booking RPC would then have to hand out a number for a day that has
+  not started, and the number's whole value is that it is today's.
+- Nine pgLite checks cover the door: the wrong pair, the first claim, the second, the sixth press from one device
+  (refused as a busy counter), another day, a cancelled booking, a read-only clinic, and that the function exists
+  exactly once. Ten client tests, two of which grep the two screens for the wiring a silent break would be.
+- **Rehearsed as a paste**, not just as a file: applied to a database holding only levels 0–44, §45 lands on 45,
+  writes the ledger row `45 public-token 1.65.0`, grants `anon`, issues a number to a real booking, and skips itself
+  on a second paste.
+
 ## [1.64.2] — 2026-12-14 · schema 44 (no migration)
 
 **A refusal that was not the owner's fault, named as what it is.** This project signs user tokens **ES256**

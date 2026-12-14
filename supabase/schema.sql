@@ -95,6 +95,7 @@
 --    42  the queue is server-confirmed        v1.61.0
 --    43  an invitation that arrives           v1.62.0
 --    44  an attempt is not a send            v1.64.0
+--    45  a token the patient can ask for      v1.65.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -12017,5 +12018,136 @@ begin
     notes = 'an attempt is not a send: a refused mail attempt is recorded, rate-limited and leaves the invitation usable, while the five-send ceiling counts deliveries the clinic actually made'
    where schema_version < 44;
 end $migration44$;
+
+commit;
+
+-- =====================================================================================================
+-- §45 · A TOKEN THE PATIENT CAN ASK FOR (schema 45)
+-- =====================================================================================================
+-- The queue number has been a desk action since schema 30: `issue_token_confirmed()` allocates from a
+-- per-doctor, per-day counter under a lock, and one patient holds one number a day. A patient who books
+-- online therefore knows their reference and their time, and nothing about their place in the queue until
+-- they walk in and a person at the desk prints them a slip.
+--
+-- This adds the one narrow door the public page needs, and nothing wider:
+--
+--   public_booking_token(ref, last4, client) -> jsonb
+--
+-- * **It is the same series.** The number is `max(token_no) + 1` for that doctor and day, under the same
+--   `pg_advisory_xact_lock(hashtext(doctor || day))` that the desk path takes, so a patient and a front desk
+--   asking at the same moment cannot both be told T-07.
+-- * **Today only.** A booking for next Tuesday has no place in today's queue and gets none: `not_today`.
+--   This is the whole reason it is not folded into `public_book()` — a token handed out days early is a
+--   number the clinic has to keep in order for days, and the queue is a today-shaped thing.
+-- * **Idempotent.** Pressing the button twice returns the number the first press took (`already: true`).
+--   A number is never re-issued, because a re-issued number is two people called for one consultation.
+-- * **Gated the same way lookup is.** Reference plus the last four digits of the phone on the booking, or
+--   `found: false` — the same answer a wrong guess gets, with the same hourly attempt budgets.
+-- * **The licence still governs it.** A clinic that cannot write (lapsed, read-only) issues no numbers, so
+--   the answer is `read_only` rather than a token the queue would then have to honour.
+--
+-- The refusals are values, not exceptions, because this is a public screen: `{found, token, status}` is
+-- read by a page that has to say something useful in a language it controls.
+do $migration45$
+begin
+  if public.app_schema_version() >= 45 then
+    return;
+  end if;
+
+  execute $sql45a$
+  create or replace function public.public_booking_token(
+    p_ref text,
+    p_last4 text,
+    p_client text default null
+  ) returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    a public.appointments;
+    c public.clinics;
+    d public.staff;
+    v_ref text := upper(btrim(coalesce(p_ref, '')));
+    v_digits text := regexp_replace(coalesce(p_last4, ''), '[^0-9]', '', 'g');
+    v_caller text := coalesce(nullif(btrim(coalesce(p_client, '')), ''), public.anon_caller_ip());
+    v_no integer;
+  begin
+    -- Spent before the work, like lookup and cancel: a flood of malformed attempts costs its sender the same
+    -- as real ones. Tighter than lookup, because this one writes.
+    if public.anon_rate_hit('token:ref', v_ref, 10, 3600)
+       or (v_caller <> '' and public.anon_rate_hit('token:caller', v_caller, 20, 3600))
+       or (v_caller <> '' and public.anon_rate_hit('token:pair', v_ref || '|' || v_caller, 5, 3600)) then
+      raise exception 'booking:slow' using errcode = 'P0001';
+    end if;
+
+    if char_length(v_digits) <> 4 or v_ref = '' then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select a2.* into a
+      from public.appointments a2
+      join public.patients p2 on p2.id = a2.patient_id
+     where a2.booking_ref = v_ref
+       and right(regexp_replace(coalesce(p2.phone, ''), '[^0-9]', '', 'g'), 4) = v_digits
+     limit 1
+       for update of a2;
+    if not found then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select * into c from public.clinics where id = a.clinic_id;
+    select * into d from public.staff where id = a.doctor_id;
+
+    -- Everything the page needs to say who this number belongs to, whether or not one is issued.
+    declare
+      v_base jsonb := jsonb_build_object(
+        'found', true,
+        'ref', a.booking_ref,
+        'iso', a.scheduled_on,
+        'at', to_char(a.scheduled_at, 'HH24:MI'),
+        'doctor', coalesce(d.full_name, 'the doctor'),
+        'clinic', coalesce(c.name, 'the clinic'));
+    begin
+      if a.status = 'cancelled' then
+        return v_base || jsonb_build_object('token', false, 'status', 'cancelled');
+      end if;
+      if a.scheduled_on <> current_date then
+        return v_base || jsonb_build_object('token', false, 'status', 'not_today');
+      end if;
+      if not public.clinic_can_write(a.clinic_id) then
+        return v_base || jsonb_build_object('token', false, 'status', 'read_only');
+      end if;
+
+      if a.token_no is not null then
+        return v_base || jsonb_build_object('token', true, 'token_no', a.token_no, 'already', true);
+      end if;
+
+      -- The same lock the desk path takes, on the same key: two callers at one instant cannot both read
+      -- max()+1 and both be told T-07. The arithmetic is `next_token_no()`'s own — that function is not called
+      -- here because it authorises its caller as clinic staff, and the caller is a patient by design. The lock,
+      -- not the function, is what makes the number safe.
+      perform pg_advisory_xact_lock(hashtext(a.doctor_id::text || '|' || a.scheduled_on::text));
+      select coalesce(max(token_no), 0) + 1 into v_no
+        from public.appointments
+       where doctor_id = a.doctor_id and scheduled_on = a.scheduled_on;
+
+      update public.appointments
+         set token_no = v_no, updated_at = now()
+       where id = a.id;
+
+      return v_base || jsonb_build_object('token', true, 'token_no', v_no, 'already', false);
+    end;
+  end $fn$;
+
+  revoke all on function public.public_booking_token(text, text, text) from public;
+  grant execute on function public.public_booking_token(text, text, text) to anon, authenticated;
+  $sql45a$;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (45, 'public-token', '1.65.0',
+          'public_booking_token(ref, last4) hands the patient their place in today''s queue from the public booking page: the same per-doctor, per-day series the desk uses, taken under the same advisory lock, idempotent (a second press returns the number the first press took), today only, gated by reference plus the last four digits of the phone, rate-limited per reference, caller and pair, and refused for a clinic that cannot write. Nothing else is disclosed: no names of other patients, no queue contents')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 45, applied_at = now(),
+    notes = 'a token the patient can ask for: today''s queue number, from the same series the desk hands out, claimed by the patient on the public page with their reference and the last four digits of their phone'
+   where schema_version < 45;
+end $migration45$;
 
 commit;

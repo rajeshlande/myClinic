@@ -1,8 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  anonDeviceId, availabilityByDay, BOOKING_ERRORS, BOOKING_HORIZON_DAYS, bookingApi, bookingDays, bookingErrorMessage, bookingRefPrefix, bookingUrl, cleanRef, dayLabel, firstOpenDay, groupedSlots, isBookingRef, isLast4, last4Digits, leadSourceMix, makeBookingRef, manageUrl, normalizePhone, slotLabel, slotsForDay, validateBooking,
+  anonDeviceId, availabilityByDay, BOOKING_ERRORS, BOOKING_HORIZON_DAYS, bookingApi, bookingDays, bookingErrorMessage, bookingRefPrefix, bookingUrl, cleanRef, dayLabel, firstOpenDay, groupedSlots, isBookingRef, isLast4, last4Digits, leadSourceMix, makeBookingRef, manageUrl, normalizePhone, slotLabel, slotsForDay, tokenSentence, validateBooking,
 } from '../src/lib/public-booking.mjs';
+import { today as todayOf } from '../src/lib/dates.mjs';
+import { tokenLabel } from '../src/lib/queue.mjs';
+
+const today = todayOf();
 
 /**
  * The public booking page is the only surface a stranger touches, so these tests
@@ -543,4 +548,149 @@ test('the device that booked can collect its reference again; another device lea
       return true;
     },
   );
+});
+
+/* ------------------------------------------------------------------- token */
+
+/**
+ * Schema 45: the number, and nothing but the number.
+ *
+ * These tests exist because the number is the first thing the public page has ever
+ * been allowed to *write* on the patient's behalf. Everything that could go wrong
+ * with that is pinned here: the wrong phone gets nothing, the second press is not a
+ * second number, a booking for tomorrow is not given one, and a cancelled booking
+ * never gets one back.
+ */
+function tokenWorkspace({ iso = today, status = 'booked', tokenNo = null } = {}) {
+  return async () => {
+    const profile = await demoClinic();
+    const doctor = profile.doctors[0];
+    const ws = JSON.parse(globalThis.localStorage.getItem('myclinic.demo.v1'));
+    ws.patients = [{
+      id: 'pat-token', clinic_id: ws.clinic.id, code: 'PT-90001', full_name: 'Rekha Iyer',
+      phone: '98200 47061', email: '', gender: 'Female', dob: null, age_years: 34,
+      blood_group: '', address: '', city: '', emergency_contact: '', tags: [], allergies: '',
+      notes: '', archived: false, created_at: new Date().toISOString(),
+    }, ...(ws.patients ?? [])];
+    ws.appointments = [{
+      id: 'apt-token', patient_id: 'pat-token', doctor_id: doctor.id, scheduled_on: iso,
+      scheduled_at: '09:00', duration_minutes: 15, status, booking_ref: 'SUNR-TKN4ME99',
+      source: 'online', created_at: new Date().toISOString(), ...(tokenNo ? { token_no: tokenNo } : {}),
+    }, ...(ws.appointments ?? [])];
+    globalThis.localStorage.setItem('myclinic.demo.v1', JSON.stringify(ws));
+    return { profile, doctor, ws };
+  };
+}
+
+const highestToken = (doctorId, iso) => {
+  const ws = JSON.parse(globalThis.localStorage.getItem('myclinic.demo.v1'));
+  return (ws.appointments ?? []).reduce((max, a) => (a.doctor_id === doctorId
+    && a.scheduled_on === iso && a.token_no ? Math.max(max, Number(a.token_no)) : max), 0);
+};
+
+test('the token label is the desk’s label, padded the same way', () => {
+  assert.equal(tokenLabel(4), 'T-04');
+  assert.equal(tokenLabel(12), 'T-12');
+  assert.equal(tokenLabel(0), 'T-—');
+  assert.equal(tokenLabel(null), 'T-—');
+});
+
+test('a booking made today takes the next number in the doctor’s own series', async () => {
+  await tokenWorkspace()();
+  const ws = JSON.parse(globalThis.localStorage.getItem('myclinic.demo.v1'));
+  const before = highestToken(ws.appointments.find((a) => a.id === 'apt-token').doctor_id, today);
+  const result = await bookingApi.token('SUNR-TKN4ME99', '47061');
+  assert.equal(result.found, true);
+  assert.equal(result.token, true);
+  assert.equal(result.already, false);
+  assert.equal(result.token_no, before + 1);
+  assert.equal(result.iso, today);
+});
+
+test('the second press returns the number the first one took, and says so', async () => {
+  await tokenWorkspace()();
+  const first = await bookingApi.token('SUNR-TKN4ME99', '47061');
+  const second = await bookingApi.token('SUNR-TKN4ME99', '47061');
+  assert.equal(second.token_no, first.token_no);
+  assert.equal(second.already, true);
+});
+
+test('a number already on the appointment is reported, not replaced', async () => {
+  await tokenWorkspace({ tokenNo: 7 })();
+  const result = await bookingApi.token('SUNR-TKN4ME99', '47061');
+  assert.equal(result.token_no, 7);
+  assert.equal(result.already, true);
+});
+
+test('the wrong last four is told nothing — not even that the booking exists', async () => {
+  await tokenWorkspace()();
+  assert.deepEqual(await bookingApi.token('SUNR-TKN4ME99', '9999'), { found: false });
+  assert.deepEqual(await bookingApi.token('SUNR-XXXXXXXX', '47061'), { found: false });
+  // fewer than four digits is not a thinner answer, it is the same empty answer
+  assert.deepEqual(await bookingApi.token('SUNR-TKN4ME99', '47'), { found: false });
+});
+
+test('a booking for a later day is told so, and takes no number', async () => {
+  const later = bookingDays({ count: 3 })[2].iso;
+  await tokenWorkspace({ iso: later })();
+  const result = await bookingApi.token('SUNR-TKN4ME99', '47061');
+  assert.equal(result.found, true);
+  assert.equal(result.token, false);
+  assert.equal(result.status, 'not_today');
+  assert.equal(result.token_no, undefined);
+  const ws = JSON.parse(globalThis.localStorage.getItem('myclinic.demo.v1'));
+  assert.equal(highestToken(ws.appointments.find((a) => a.id === 'apt-token').doctor_id, later), 0);
+});
+
+test('a cancelled booking never gets a number back', async () => {
+  await tokenWorkspace({ status: 'cancelled', tokenNo: 3 })();
+  const result = await bookingApi.token('SUNR-TKN4ME99', '47061');
+  assert.equal(result.token, false);
+  assert.equal(result.status, 'cancelled');
+});
+
+test('every answer has words a patient can act on, and none of them mention anybody else', () => {
+  assert.match(tokenSentence({ found: true, token: true, token_no: 4 }), /T-04/);
+  assert.match(tokenSentence({ found: true, token: true, token_no: 4, already: true }), /one you were given/);
+  assert.match(tokenSentence({ found: true, token: false, status: 'not_today' }), /day of the visit/);
+  assert.match(tokenSentence({ found: true, token: false, status: 'cancelled' }), /cancelled/);
+  assert.match(tokenSentence({ found: true, token: false, status: 'read_only' }), /counter/);
+  assert.equal(tokenSentence({ found: false }), '');
+  for (const status of ['not_today', 'cancelled', 'read_only']) {
+    assert.doesNotMatch(tokenSentence({ found: true, token: false, status }), /ahead|wait|queue position|minutes/i);
+  }
+});
+
+/* ------------------------------------------------------- the token on the page */
+
+/**
+ * Wiring, greped rather than rendered — the same way the rest of this suite pins a
+ * screen. The failure these catch is silent: a card handed `undefined` for the phone
+ * still compiles, still renders, and simply never offers the number.
+ */
+test('both screens that can offer the number pass the booking, the phone and the day', () => {
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const booking = read('../src/pages/PublicBooking.jsx');
+  const manage = read('../src/pages/BookingManage.jsx');
+  assert.match(booking, /<QueueToken reference=\{confirmed\.ref\} phone=\{phone\} iso=\{confirmed\.iso \?\? dayIso\} \/>/);
+  assert.match(manage, /<QueueToken reference=\{ref\} phone=\{last4\} iso=\{booking\.iso\} \/>/);
+  assert.match(booking, /import QueueToken from '\.\.\/components\/QueueToken\.jsx';/);
+  assert.match(manage, /import QueueToken from '\.\.\/components\/QueueToken\.jsx';/);
+});
+
+test('the card is not drawn on a day that cannot have a number', () => {
+  // Comments first: this file explains at length that it shows nothing but the number,
+  // and the words it explains that with are not the words it renders.
+  const card = readFileSync(new URL('../src/components/QueueToken.jsx', import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
+  // The whole offer is behind this: a booking for Thursday shows nothing at all, so
+  // nobody is invited to press a button whose answer the database already knows.
+  assert.match(card, /if \(!reference \|\| !iso \|\| iso !== today\(\)\) return null;/);
+  // It asks the library rather than inventing a number or a place in the queue.
+  assert.match(card, /await bookingApi\.token\(reference, last4\)/);
+  assert.match(card, /tokenLabel\(result\.token_no\)/);
+  // And it never renders a position, a wait, or a count of anybody else.
+  assert.doesNotMatch(card, /ahead|waiting|wait time|minutes away/i);
 });

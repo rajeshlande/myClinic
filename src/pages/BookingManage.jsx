@@ -5,6 +5,7 @@ import {
   Stethoscope, XCircle,
 } from 'lucide-react';
 import { useToast, Badge, Button, ConfirmDialog, Input, Spinner } from '../components/ui.jsx';
+import QueueToken from '../components/QueueToken.jsx';
 import {
   bookingApi, cleanRef, dayLabel, forgetBookingPhone, isBookingRef, isLast4, publicStatus,
   rememberedBookingPhone, rememberBookingPhone, slotLabel,
@@ -181,6 +182,10 @@ export default function BookingManage() {
                 <div><span className="small muted">Bring any previous prescriptions or reports.</span></div>
               </div>
             </div>
+
+            {/* The same number the confirmation screen offers, from the screen the
+                patient opened later with the reference and their own last four. */}
+            <QueueToken reference={ref} phone={last4} iso={booking.iso} />
 
             {canCancel ? (
               <>

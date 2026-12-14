@@ -77,14 +77,15 @@ test('every security definer function pins search_path', () => {
   assert.deepEqual(unpinned, [], `definer functions without a pinned search_path: ${unpinned.join(', ')}`);
 });
 
-test('the five booking RPCs are executable by anon and nothing else is granted to it', () => {
+test('the six booking RPCs are executable by anon and nothing else is granted to it', () => {
   // A set, not a list: schema 17 drops public_book to change its signature and
   // re-grants it afterwards, so the same function is granted twice by design.
   const granted = [...new Set(
     [...sql.matchAll(/grant execute on function public\.(\w+)\([^)]*\) to anon/gi)].map((m) => m[1]),
   )];
   assert.deepEqual(granted.sort(), [
-    'public_book', 'public_booking_busy', 'public_booking_lookup', 'public_cancel_booking', 'public_clinic_profile',
+    'public_book', 'public_booking_busy', 'public_booking_lookup', 'public_booking_token',
+    'public_cancel_booking', 'public_clinic_profile',
   ]);
 });
 
@@ -280,16 +281,19 @@ test('schema 23 makes the booking reference a credential, not a guessable code',
   assert.match(block, /set schema_version = 23/);
 });
 
-test('the client sends the second factor on every booking lookup and cancel', () => {
+test('the client sends the second factor on every booking lookup, cancel and token claim', () => {
   const src = readFileSync(new URL('../src/lib/public-booking.mjs', import.meta.url), 'utf8');
   // Both RPCs carry p_last4. A call that forgets it would still type-check and would
   // simply return found:false for every patient — silent breakage, not an error.
   assert.match(src, /rpc\('public_booking_lookup', \{\s*p_ref: cleanRef\(ref\),\s*p_last4: last4Digits\(last4\),/);
   assert.match(src, /rpc\('public_cancel_booking', \{\s*p_ref: cleanRef\(ref\),\s*p_last4: last4Digits\(last4\),/);
-  // Schema 24: both calls carry the device key, so the counter has a caller dimension.
-  // A call that drops it still works — it just spends the shared, unmetered budget.
-  assert.equal((src.match(/p_client: anonDeviceId\(\) \|\| null,/g) ?? []).length, 2,
-    'lookup and cancel both send p_client');
+  // Schema 45: claiming the queue number is a public write, so it asks for the same pair.
+  assert.match(src, /rpc\('public_booking_token', \{\s*p_ref: cleanRef\(ref\),\s*p_last4: last4Digits\(last4\),/);
+  // Schema 24: all three calls carry the device key, so the counter has a caller
+  // dimension. A call that drops it still works — it just spends the shared,
+  // unmetered budget.
+  assert.equal((src.match(/p_client: anonDeviceId\(\) \|\| null,/g) ?? []).length, 3,
+    'lookup, cancel and token all send p_client');
 
   // The demo path enforces the same rule, so the two do not disagree about who can
   // open a booking while somebody is clicking through the demo.

@@ -7,7 +7,7 @@
  *          without a backend, and the booking appears in the app immediately
  *   live   security-definer RPCs on Supabase (`public_clinic_profile`,
  *          `public_booking_busy`, `public_book`, `public_booking_lookup`,
- *          `public_cancel_booking`) granted to `anon`
+ *          `public_cancel_booking`, `public_booking_token`) granted to `anon`
  *
  * What crosses the wire from the database is deliberately small: the clinic's
  * public profile, *busy intervals* (a time and a length — never who), and the
@@ -23,6 +23,9 @@ import { addDays, slugify, timeToMinutes, today } from './logic.mjs';
 import { availableSlots, groupSlots, isoDate } from './schedule.mjs';
 import { makeDemoWorkspace } from './demo-data.js';
 import { whatsappLink } from './daybook.mjs';
+// The queue's own two rules, so the number a patient sees online is the number the desk
+// prints: one past the highest on that doctor's day, and `T-04` not `T-4`.
+import { nextTokenNo, tokenLabel } from './queue.mjs';
 
 export const BOOKING_HORIZON_DAYS = 14;
 /** A patient cannot book a slot that starts sooner than this. */
@@ -532,6 +535,42 @@ function demoCancel(ref, last4) {
   return { cancelled: true, status: 'cancelled' };
 }
 
+/**
+ * The queue number, in the sample clinic.
+ *
+ * The same shape the RPC returns, so the screens need no knowing about which one
+ * answered: `{found:false}` for a wrong pair, `{token:false,status}` when the
+ * booking cannot have a number yet, `{token:true,token_no,already}` when it can.
+ */
+function demoToken(ref, last4) {
+  const ws = readDemoWorkspace();
+  const wanted = last4Digits(last4);
+  if (!isLast4(wanted)) return { found: false };
+  const index = (ws.appointments ?? []).findIndex((a) => a.booking_ref === cleanRef(ref)
+    && last4Digits((ws.patients ?? []).find((p) => p.id === a.patient_id)?.phone) === wanted);
+  if (index < 0) return { found: false };
+  const appointment = ws.appointments[index];
+  const doctor = (ws.staff ?? []).find((s) => s.id === appointment.doctor_id);
+  const base = {
+    found: true,
+    ref: appointment.booking_ref,
+    iso: appointment.scheduled_on,
+    at: String(appointment.scheduled_at).slice(0, 5),
+    doctor: doctor?.full_name ?? 'the doctor',
+    clinic: ws.clinic?.name ?? 'the clinic',
+  };
+  if (appointment.status === 'cancelled') return { ...base, token: false, status: 'cancelled' };
+  // The queue is today-shaped: a number handed out for Thursday would have to be kept
+  // in order for days, so it is not given at all.
+  if (appointment.scheduled_on !== today()) return { ...base, token: false, status: 'not_today' };
+  if (appointment.token_no) return { ...base, token: true, token_no: appointment.token_no, already: true };
+  // Same series as the front desk: one past the highest number the doctor has that day.
+  const next = nextTokenNo(ws.appointments ?? [], appointment.doctor_id, appointment.scheduled_on);
+  ws.appointments = ws.appointments.map((a, i) => (i === index ? { ...a, token_no: next } : a));
+  writeDemoWorkspace(ws);
+  return { ...base, token: true, token_no: next, already: false };
+}
+
 /* ------------------------------------------------------------------- live */
 
 const missingSchema = (error) => error && (error.code === 'PGRST202' || error.code === '42883'
@@ -632,6 +671,29 @@ export const bookingApi = {
     return data && data.found ? data : null;
   },
 
+  /**
+   * The patient's place in today's queue (schema 45).
+   *
+   * Called only from a screen the patient already opened with the reference *and* the
+   * last four digits — the RPC asks for both again and discloses nothing without them.
+   * Idempotent: pressing twice returns the number the first press took, with
+   * `already: true`, because a number is not something to hand out twice.
+   */
+  async token(ref, last4) {
+    const live = await client();
+    if (!live) return demoToken(ref, last4);
+    const { data, error } = await live.rpc('public_booking_token', {
+      p_ref: cleanRef(ref),
+      p_last4: last4Digits(last4),
+      p_client: anonDeviceId() || null,
+    });
+    if (error) {
+      if (missingSchema(error)) return { found: false, unmigrated: true };
+      throw bookingError(error);
+    }
+    return data ?? { found: false };
+  },
+
   async cancel(ref, last4) {
     const live = await client();
     if (!live) return demoCancel(ref, last4);
@@ -719,6 +781,25 @@ export function publicStatus(status) {
 }
 
 /** 12-hour label for a slot, e.g. '9:30 am'. */
+/**
+ * What to say about a `token()` answer, in the patient's words.
+ *
+ * Kept in the library rather than in the screens so the booking page and the manage
+ * page cannot drift apart in what they promise.
+ */
+export function tokenSentence(result) {
+  if (!result || result.found === false) return '';
+  if (result.token) {
+    return result.already
+      ? `Your number is ${tokenLabel(result.token_no)} — the one you were given.`
+      : `Your number is ${tokenLabel(result.token_no)}. Show it at the counter.`;
+  }
+  if (result.status === 'not_today') return 'A number is given on the day of the visit — open this page again that morning.';
+  if (result.status === 'cancelled') return 'This appointment is cancelled, so it has no number.';
+  if (result.status === 'read_only') return 'The clinic is not taking changes right now. Ask at the counter for a number.';
+  return '';
+}
+
 export function slotLabel(hhmm) {
   const minutes = timeToMinutes(hhmm);
   const h24 = Math.floor(minutes / 60);

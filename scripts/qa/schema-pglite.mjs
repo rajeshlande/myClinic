@@ -1465,6 +1465,7 @@ await signIn(seat.deskA);
 const readOnlyQueue = await refuse(setStatus, [todayTokens[2], 'completed', false, null]);
 check('a read-only clinic cannot write the queue through the new door either',
   /licence is read-only/.test(readOnlyQueue), readOnlyQueue || 'ALLOWED');
+await db.exec('reset role');
 await operatorRows("update public.clinic_subscriptions set status = 'active' where clinic_id = $1", [clinicA]);
 
 await db.exec('reset role');
@@ -1562,7 +1563,87 @@ check('five deliveries is the ceiling, and the words say delivered rather than a
   /delivered 5 times/.test(capped44), capped44 || 'ALLOWED');
 
 const level44 = (await rows('select public.app_schema_version() as v'))[0].v;
-check('the schema says 44', level44 === 44, `version ${level44}${level44 === 44 ? '' : ' — paste §44 into the project'}`);
+check('schema 44 is applied', level44 >= 44, `version ${level44}${level44 >= 44 ? '' : ' — paste §44 into the project'}`);
+
+// ---- schema 45 · a token the patient can ask for
+{
+// The queue number has been a desk action. A patient booking online had a reference, a time, and no place in
+// the queue until somebody at the desk printed a slip. This is the one narrow door: today, same series, same
+// lock, idempotent, and gated exactly as lookup is.
+const todayBook = async () => (await operatorRows(
+  `insert into public.patients (clinic_id, code, full_name, phone)
+   values ($1, 'TK-1', 'Token Patient', '9876504706') returning id`, [clinicA]))[0].id;
+const doctorRow = (await operatorRows("select id from public.staff where clinic_id = $1 and role = 'doctor' and active limit 1", [clinicA]))[0].id;
+const makeAppt = async (patientId, doctorId, on, ref, at = '10:00') => (await operatorRows(
+  `insert into public.appointments (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes, kind, reason, source, status, booking_ref)
+   values ($1, $2, $3, $4, $4::date + $6::time, 15, 'New consultation', '', 'online', 'booked', $5) returning id`,
+  [clinicA, patientId, doctorId, on, ref, at]))[0].id;
+
+await db.exec('reset role');
+const queuePatient = await todayBook();
+const tokenAppt = await makeAppt(queuePatient, doctorRow, (await rows("select current_date::text as d"))[0].d, 'TK-ABC23456');
+const phoneLast4 = (await operatorRows('select right(phone, 4) as d from public.patients where id = $1', [queuePatient]))[0].d;
+
+await db.exec('set role anon');
+await db.exec("select set_config('request.jwt.claims', '', false)");
+const wrongDigits = await rows('select public.public_booking_token($1, $2, $3) as r', ['TK-ABC23456', '0000', 'qa-device-1']);
+check('a wrong last-four gets the same nothing a wrong reference gets',
+  wrongDigits[0].r?.found === false, JSON.stringify(wrongDigits[0].r));
+const firstToken = await rows('select public.public_booking_token($1, $2, $3) as r', ['TK-ABC23456', phoneLast4, 'qa-device-1']);
+check('the patient claims today\u2019s number from the public page',
+  firstToken[0].r?.token === true && firstToken[0].r?.token_no >= 1 && firstToken[0].r?.already === false,
+  JSON.stringify(firstToken[0].r));
+const tokenAgain = await rows('select public.public_booking_token($1, $2, $3) as r', ['TK-ABC23456', phoneLast4, 'qa-device-2']);
+check('a second press returns the number the first one took, and says so',
+  tokenAgain[0].r?.token === true && tokenAgain[0].r?.token_no === firstToken[0].r?.token_no && tokenAgain[0].r?.already === true,
+  JSON.stringify(tokenAgain[0].r));
+
+// The counter has a ceiling: six presses from one device on one booking, and the sixth is
+// refused as a busy counter. Without this, the door is a way to burn the doctor's series.
+await db.exec('reset role');
+await makeAppt(queuePatient, doctorRow, (await rows("select current_date::text as d"))[0].d, 'TK-RL234567', '10:15');
+await db.exec('set role anon');
+let sixthPress = '';
+let fifthAnswer = null;
+for (let press = 0; press < 6; press += 1) {
+  try {
+    fifthAnswer = (await rows('select public.public_booking_token($1, $2, $3) as r', ['TK-RL234567', phoneLast4, 'qa-device-5']))[0].r;
+  } catch (e) { sixthPress = String(e.message).split('\n')[0]; }
+}
+check('six presses from one device on one booking is refused as a busy counter',
+  /booking:slow/.test(sixthPress) && fifthAnswer?.token === true && fifthAnswer?.already === true,
+  sixthPress || JSON.stringify(fifthAnswer));
+
+// Tomorrow's booking is not today's queue.
+const futureAppt = await makeAppt(queuePatient, doctorRow, (await rows("select (current_date + 3)::text as d"))[0].d, 'TK-FUT23456');
+const future = await rows('select public.public_booking_token($1, $2, $3) as r', ['TK-FUT23456', phoneLast4, 'qa-device-1']);
+check('a booking for another day is told so, and takes no number',
+  future[0].r?.found === true && future[0].r?.token === false && future[0].r?.status === 'not_today',
+  JSON.stringify(future[0].r));
+
+// A cancelled booking never joins a queue.
+await operatorRows("update public.appointments set status = 'cancelled' where booking_ref = 'TK-ABC23456'");
+const cancelled = await rows('select public.public_booking_token($1, $2, $3) as r', ['TK-ABC23456', phoneLast4, 'qa-device-3']);
+check('a cancelled booking gets no number either',
+  cancelled[0].r?.token === false && cancelled[0].r?.status === 'cancelled', JSON.stringify(cancelled[0].r));
+
+// The licence governs the queue: a read-only clinic issues nothing. A *today* booking is
+// used on purpose — asking with tomorrow's would be answered `not_today` first and prove
+// nothing about the licence.
+await db.exec('reset role');
+await makeAppt(queuePatient, doctorRow, (await rows("select current_date::text as d"))[0].d, 'TK-RO234567');
+await operatorRows("update public.clinic_subscriptions set status = 'read_only' where clinic_id = $1", [clinicA]);
+await db.exec('set role anon');
+const readOnlyToken = await rows('select public.public_booking_token($1, $2, $3) as r', ['TK-RO234567', phoneLast4, 'qa-device-4']);
+await operatorRows("update public.clinic_subscriptions set status = 'active' where clinic_id = $1", [clinicA]);
+check('a read-only clinic hands out no place in the queue',
+  readOnlyToken[0].r?.token === false && readOnlyToken[0].r?.status === 'read_only',
+  JSON.stringify(readOnlyToken[0].r));
+
+await db.exec('reset role');
+const tokener = await rows('select proname from pg_proc where proname = $1 and pronamespace = \'public\'::regnamespace', ['public_booking_token']);
+check('the door exists exactly once', tokener.length === 1, `${tokener.length} definitions`);
+}
 
 await db.exec('reset role');
 await db.close();
