@@ -1882,6 +1882,103 @@ check('but a signed-in browser cannot grant itself the same exception, even with
   /one-visit-per-day/.test(browserRepeat), browserRepeat || 'ALLOWED');
 }
 
+// ---- schema 47 · the boundary asks for the factor
+// Everything above this line signs in with `sub` and `role` only, which is an `aal1` token. That is the
+// point: the money doors below must refuse it for an account that holds a factor, and allow it for an
+// account that does not, because a clinic that never enrolled must not be locked out of its own till.
+const signInAt = async (userId, aal = '') => {
+  await db.exec('reset role');
+  const claims = JSON.stringify({ sub: userId, role: 'authenticated', ...(aal ? { aal } : {}) });
+  await db.exec(`select set_config('request.jwt.claims', '${claims}', false)`);
+  await db.exec('set role authenticated');
+};
+// `aal_ok()` is revoked from every browser role, so its behaviour is exercised the way an operator would:
+// the claims are set, the role is left at the operator's, and only the claims decide the answer. The grant
+// itself is checked separately below.
+const aalOk = async () => {
+  await db.exec('reset role');
+  try { return (await rows('select public.aal_ok() as ok'))[0].ok; } catch (e) { return `error: ${e.message}`; }
+};
+
+await db.exec('reset role');
+await db.exec("select set_config('request.jwt.claims', '', false)");
+await db.exec('set role anon');
+const anonAal = await db.query('select public.aal_ok()').then(() => 'callable').catch((e) => e.message);
+await db.exec('reset role');
+check('anon cannot call the guard itself, so it cannot answer it for somebody else', /permission denied/.test(anonAal), anonAal);
+
+await db.exec('reset role');
+await db.exec("select set_config('request.jwt.claims', '', false)");
+check('with no signed-in caller the guard says yes: the SQL editor is not a browser', (await aalOk()) === true);
+
+await signInAt(seat.ownerA);                       // aal1, and no factor enrolled
+const noFactorYet = await aalOk();
+check('an account with no second factor is not locked out of its own clinic', noFactorYet === true, String(noFactorYet));
+
+await db.exec('reset role');   // the stub table is operator-only, like the real one
+await rows(`insert into auth.mfa_factors (user_id, status, factor_type, friendly_name)
+  values ($1, 'verified', 'totp', 'QA phone')`, [seat.ownerA]);
+const withFactor = await aalOk();
+check('once a factor exists, a password-only session is refused', withFactor === false, String(withFactor));
+await signInAt(seat.ownerA, 'aal2');
+const presented = await aalOk();
+check('and presenting the factor is accepted', presented === true, String(presented));
+
+// The wiring, executed rather than grepped: the shipped doors refuse the aal1 session themselves.
+const stepUp = async (fn, args) => {
+  await signInAt(seat.ownerA);
+  return refuse(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(', ')})`, args);
+};
+const minimal = { clinic_id: clinicA };
+const doors = [
+  ['record_payment', [newRequest(), JSON.stringify(minimal)]],
+  ['issue_invoice', [newRequest(), JSON.stringify(minimal)]],
+  ['void_invoice', [newRequest(), JSON.stringify(minimal)]],
+  ['save_clinic_settings', [newRequest(), JSON.stringify({ ...minimal, expected_updated_at: new Date().toISOString() })]],
+];
+for (const [fn, args] of doors) {
+  const refused = await stepUp(fn, args);
+  check(`${fn} refuses an aal1 session that holds a factor`, /mfa:stepup/.test(refused), refused || 'ALLOWED');
+}
+
+// …and the same call at aal2 gets past the guard. What it fails on afterwards is the payload, and that
+// is the proof this is the guard answering rather than the payload being wrong both times.
+await signInAt(seat.ownerA, 'aal2');
+const atAal2 = await refuse('select public.record_payment($1, $2)', [newRequest(), JSON.stringify(minimal)]);
+check('the same call at aal2 is past the guard', !/mfa:stepup/.test(atAal2), atAal2 || 'allowed');
+
+// The moved bodies are not a second door.
+await signInAt(seat.ownerA, 'aal2');
+const impl = await refuse('select public.record_payment_impl($1, $2)', [newRequest(), JSON.stringify(minimal)]);
+check('the body behind the door is not callable by a browser', /permission denied/.test(impl), impl || 'ALLOWED');
+
+// The session that is signed in but holds no factor still writes: doctorB, aal1, nobody enrolled.
+await signInAt(seat.doctorB);
+const noFactor = await refuse('select public.record_payment($1, $2)', [newRequest(), JSON.stringify({ clinic_id: clinicB })]);
+check('a doctor with no factor gets the payload answer, not the step-up one', !/mfa:stepup/.test(noFactor), noFactor || 'allowed');
+
+// ---- schema 47 · the public budget is keyed on something the caller does not choose
+// The address budget is the one §24 did not have. To reach it, both budgets inside the body have to stay
+// quiet: a fresh reference each time (so `lookup:ref` never fills) and a fresh device key each time (so
+// `lookup:pair` never fills). What is left is one address trying sixty-two different references an hour,
+// which is the enumeration pattern the device-keyed budget could not see.
+await db.exec('reset role');
+await db.exec(`select set_config('request.headers', '{"x-forwarded-for": "198.51.100.7"}', false)`);
+const sweeping = [];
+for (let i = 0; i < 62; i += 1) {
+  sweeping.push(await attempt('public_booking_lookup', [`SUNR-NOSUCH${String(i).padStart(2, '0')}`, '0000', `qa-rotating-client-${i}`]));
+}
+const tripped = sweeping.findIndex((r) => /booking:slow/.test(r?.refused ?? ''));
+check('a reference sweep from one address is stopped by the address budget, however the device key rotates',
+  tripped === 60, `first refusal at attempt ${tripped + 1} of 62 (address limit 60)`);
+check('and the first sixty answered like a wrong reference, not like a refusal',
+  sweeping.slice(0, 60).every((r) => r && r.found === false));
+
+await db.exec(`select set_config('request.headers', '{"x-forwarded-for": "198.51.100.8"}', false)`);
+const otherAddress = await attempt('public_booking_lookup', ['SUNR-NOSUCH01', '0000', 'qa-rotating-client-0']);
+check('another address is unaffected — the budget is per address', otherAddress?.found === false, JSON.stringify(otherAddress));
+await db.exec('reset "request.headers"');
+
 await db.exec('reset role');
 await db.close();
 console.log(failures.length ? `\nschema-pglite: ${failures.length} failed` : '\nschema-pglite: all checks passed');

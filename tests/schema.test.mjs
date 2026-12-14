@@ -78,6 +78,53 @@ test('every security definer function pins search_path', () => {
   assert.deepEqual(unpinned, [], `definer functions without a pinned search_path: ${unpinned.join(', ')}`);
 });
 
+test('schema 47 puts the second factor in front of the money doors, and only there', () => {
+  // S-1 of the audit: the step-up was enforced in React and nowhere else, so a stolen password was
+  // an `aal1` token that could POST straight to the four functions that move money or rewrite the
+  // clinic. The guard is the last thing in the file, so the last definition of each door is the one
+  // with the guard in it — that is what this reads.
+  const block = sql.slice(sql.indexOf('§47 · THE BOUNDARY ASKS FOR THE FACTOR'));
+  assert.ok(block.length > 1000, 'the block exists');
+
+  for (const door of ['record_payment', 'issue_invoice', 'void_invoice', 'save_clinic_settings']) {
+    assert.match(block, new RegExp(`alter function public\\.${door}\\(uuid, jsonb\\) rename to ${door}_impl`),
+      `${door} moves its body behind a door`);
+    const wrapper = block.slice(block.indexOf(`create or replace function public.${door}(`));
+    const body = wrapper.slice(0, wrapper.indexOf('end $fn$'));
+    assert.match(body, /if not public\.aal_ok\(\) then/, `${door} asks the guard`);
+    assert.match(body, /raise exception 'mfa:stepup' using errcode = '42501'/, `${door} names the refusal`);
+    assert.match(body, new RegExp(`return public\\.${door}_impl\\(`), `${door} then does the work`);
+    assert.match(block, new RegExp(`revoke all on function public\\.${door}_impl\\(uuid, jsonb\\) from public, anon, authenticated`),
+      `the body is not a second door`);
+  }
+
+  // The guard itself: an aal2 session passes, a signed-out operator passes, and the floor only
+  // applies to an account that actually holds a factor. Enrolment is a nag, not a wall.
+  const guard = block.slice(block.indexOf('create or replace function public.aal_ok()'));
+  const guardBody = guard.slice(0, guard.indexOf('end $fn$'));
+  assert.match(guardBody, /if v_uid is null then\s+return true/, 'no browser, no step-up');
+  assert.match(guardBody, /if v_aal = 'aal2' then\s+return true/, 'the presented factor passes');
+  assert.match(guardBody, /from auth\.mfa_factors f[\s\S]*?f\.status = 'verified'/, 'enrolment is read, not assumed');
+  assert.match(guardBody, /exception when insufficient_privilege or undefined_table then[\s\S]*?return true/,
+    'an unreadable auth schema fails open rather than locking a clinic out');
+  assert.match(block, /revoke all on function public\.aal_ok\(\) from public, anon, authenticated/,
+    'the guard is internal');
+
+  // What is deliberately not here, so nobody "completes" the list later without the decision.
+  assert.doesNotMatch(block, /alter function public\.save_staff/, 'save_staff is team:write, not a step-up capability');
+});
+
+test('schema 47 puts the public caller budget on an address the caller does not choose', () => {
+  const block = sql.slice(sql.indexOf('§47 · THE BOUNDARY ASKS FOR THE FACTOR'));
+  for (const [fn, limit] of [['public_book', 30], ['public_booking_lookup', 60], ['public_cancel_booking', 40], ['public_booking_token', 60]]) {
+    const wrapper = block.slice(block.indexOf(`create or replace function public.${fn}(`));
+    const body = wrapper.slice(0, wrapper.indexOf('end $fn$'));
+    assert.match(body, new RegExp(`public\\.anon_rate_hit\\('[a-z]+:ip', v_ip, ${limit}, 3600\\)`), `${fn} spends an address budget`);
+    assert.match(body, /v_ip text := public\.anon_caller_ip\(\)/, `${fn} takes the address from the platform header`);
+    assert.match(body, /if v_ip <> '' and/, `${fn} does not put every caller without a header in one budget`);
+  }
+});
+
 test('the seven public RPCs are executable by anon and nothing else is granted to it', () => {
   // A set, not a list: schema 17 drops public_book to change its signature and
   // re-grants it afterwards, so the same function is granted twice by design.

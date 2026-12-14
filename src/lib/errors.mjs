@@ -46,6 +46,10 @@ const FIX = {
     label: 'Fix the value',
     hint: () => 'One of the values was refused. Check the field the message names and save again.',
   },
+  stepup: {
+    label: 'Enter your code',
+    hint: () => 'This change needs the six-digit code from your authenticator app. Present it in the two-step prompt, then save again — nothing you typed is lost.',
+  },
   retry: {
     label: 'Try again',
     // Was: "open Settings → About & version and copy the diagnostics" — that panel was
@@ -144,6 +148,19 @@ export function explainError(error, { context = 'That did not save' } = {}) {
       fix: 'account',
       raw,
       hint: 'The invitation is for an address that has not been proved yet. Open the confirmation link sent to that inbox — then accept the invitation. Nothing has been lost; the invitation stays open until it expires.',
+    });
+  }
+
+  // Schema 47: the boundary now asks for the second factor the screens have asked for since 1.72.0.
+  // A stolen password is an `aal1` session, so this is the sentence an attacker sees and an honest
+  // desk sees only if their session outlived the code they presented.
+  if (/mfa:stepup/i.test(raw)) {
+    return finish({
+      code: 'mfa:stepup',
+      title: `${context}: confirm your two-step code first.`,
+      fix: 'stepup',
+      raw: 'mfa:stepup',
+      hint: 'Money and clinic settings need the second factor, not just the password. Enter the six-digit code from your authenticator app, then save again. Nothing you typed is lost.',
     });
   }
 

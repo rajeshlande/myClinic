@@ -97,6 +97,7 @@
 --    44  an attempt is not a send            v1.64.0
 --    45  a token the patient can ask for      v1.65.0
 --    46  the waiting room, without the names  v1.67.0
+--    47  the boundary asks for the factor      v1.80.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -12355,5 +12356,256 @@ begin
     notes = 'the waiting room, without the names: a public board of today''s tokens from a link, and one live appointment per patient per day'
    where schema_version < 46;
 end $migration46$;
+
+-- =====================================================================================================
+-- §47 · THE BOUNDARY ASKS FOR THE FACTOR (schema 47)
+-- =====================================================================================================
+-- The app has required a second factor for clinic-wide money and identity since 1.72.0: presenting a code
+-- moves the session from `aal1` to `aal2`, and `MfaGate` will not open the workspace for a seat that holds a
+-- factor and has not presented it. All of that is React. The database asked for a password and a role, and
+-- nothing else, so a password lifted from a phone — the one attack a second factor exists to stop — was
+-- enough to POST to the four functions that take money or rewrite the clinic's identity:
+--
+--   record_payment · issue_invoice · void_invoice · save_clinic_settings
+--
+-- A token minted from a password is `aal1`. That is the whole of the check: the JWT carries the level the
+-- session actually reached, so the boundary can ask the same question the screen asks, with the same answer.
+--
+-- Two decisions worth more than the code:
+--
+--   1. **The floor applies to accounts that have something to present.** A clinic that never enrolled must
+--      not be locked out of its own till by an upgrade — `MFA_REQUIRED_ROLES` makes enrolment a nag for an
+--      owner, not a wall. So `aal_ok()` answers true when the caller has no verified factor, and false only
+--      when a factor exists and this session has not presented it. That is exactly the state the step-up
+--      prompt is for, and the state a stolen password produces.
+--   2. **A guard that cannot see is not a guard that refuses.** Reading `auth.mfa_factors` needs the auth
+--      schema, which is not readable from every context this file runs in (the PGlite gate has a stub for
+--      it; a locked-down project may not grant it). If that read fails, `aal_ok()` returns true and this
+--      comment is the record of it: a clinic locked out of its own billing at 9 a.m. is a worse outcome than
+--      a defence that does not fire, and it would fire on everybody rather than on an attacker.
+--
+-- **How the guard is added without copying four functions.** Each body moves behind a door: the existing
+-- function is renamed `*_impl`, execute on it is revoked from every browser role, and a three-line wrapper
+-- takes its place and its grants. The rename and the wrapper land in one transaction, so there is never a
+-- moment where both names exist. The rule for whoever redefines one of these in a later block: **redefine
+-- the impl, or keep calling `public.aal_ok()` in the wrapper** — a fresh body created under the public name
+-- would quietly replace the door.
+--
+-- -----------------------------------------------------------------------------------------------------
+-- The second half is a correction, and it is recorded as one. The calls in §24 keyed every per-caller budget
+-- on `coalesce(p_client, caller_ip)` — and `p_client` is a value the caller types. One header the caller
+-- chooses, rotated per request, reset the booking budget, the lookup budget and the cancel budget, so the
+-- limits were advisory rather than enforced. `public_waiting_board` (§46) got it right by keying on the
+-- platform header alone.
+--
+-- So each public door now spends a second budget keyed on `anon_caller_ip()`, which the caller does not
+-- choose, and the device budget inside keeps counting as before. The IP budgets are deliberately generous —
+-- a family on one connection, a clinic kiosk, a hospital's NAT egress — because they are the backstop, not
+-- the primary limitership:
+--
+--   public_book            30 an hour per address   (device budget stays 6)
+--   public_booking_lookup  60                          (30)
+--   public_cancel_booking  40                          (20)
+--   public_booking_token   60                          (20)
+--
+-- Honest about what this does not fix: `anon_caller_ip()` takes the first hop of `x-forwarded-for`, and
+-- whether the platform replaces that header or appends to it is a fact about the proxy that cannot be read
+-- from this repository. `docs/SECURITY-TESTS.md` §1 is the two-burst test that settles it. If the proxy
+-- appends, the address dimension is spoofable and the device budget plus the per-clinic 40-an-hour cap are
+-- what remain — which is why the clinic-wide cap is the ceiling that actually protects a diary.
+--
+-- **Not in this block, on purpose.** `data:export` has no server RPC to guard: an export is row-level reads
+-- the policies already scope. `save_staff` is `team:write`, which the client's step-up policy does not name,
+-- so guarding it here would put the boundary ahead of the product decision rather than behind it.
+do $migration47$
+begin
+  if public.app_schema_version() >= 47 then
+    return;
+  end if;
+
+  -- ------------------------------------------------------- 1. does this session have the second factor?
+  create or replace function public.aal_ok()
+  returns boolean language plpgsql stable security definer set search_path = public as $fn$
+  declare
+    v_claims jsonb;
+    v_uid uuid := auth.uid();
+    v_aal text;
+  begin
+    -- No signed-in caller: the SQL editor, a scheduled job, a service-role script, a trigger. There is no
+    -- browser to step up, and the operator already holds the database credentials.
+    if v_uid is null then
+      return true;
+    end if;
+
+    begin
+      v_claims := nullif(current_setting('request.jwt.claims', true), '')::jsonb;
+    exception when others then
+      v_claims := null;
+    end;
+    v_aal := lower(coalesce(v_claims ->> 'aal', 'aal1'));
+    if v_aal = 'aal2' then
+      return true;
+    end if;
+
+    -- aal1 from here. The question is whether this account has a factor it failed to present.
+    begin
+      return not exists (
+        select 1 from auth.mfa_factors f
+         where f.user_id = v_uid and f.status = 'verified'
+      );
+    exception when insufficient_privilege or undefined_table then
+      -- Unreadable rather than absent. Fail open, loudly, in this comment — see decision 2 above.
+      return true;
+    end;
+  end $fn$;
+
+  -- Internal. Only the wrappers below call it, as the owner.
+  revoke all on function public.aal_ok() from public, anon, authenticated;
+
+  -- --------------------------------------------------------- 2. the four doors, each behind a guard
+  -- record_payment · the ledger
+  alter function public.record_payment(uuid, jsonb) rename to record_payment_impl;
+  create or replace function public.record_payment(p_request_id uuid, p_payment jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  begin
+    if not public.aal_ok() then
+      raise exception 'mfa:stepup' using errcode = '42501';
+    end if;
+    return public.record_payment_impl(p_request_id, p_payment);
+  end $fn$;
+  revoke all on function public.record_payment(uuid, jsonb) from public, anon;
+  grant execute on function public.record_payment(uuid, jsonb) to authenticated;
+  revoke all on function public.record_payment_impl(uuid, jsonb) from public, anon, authenticated;
+
+  -- issue_invoice · the bill that leaves the building
+  alter function public.issue_invoice(uuid, jsonb) rename to issue_invoice_impl;
+  create or replace function public.issue_invoice(p_request_id uuid, p_issue jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  begin
+    if not public.aal_ok() then
+      raise exception 'mfa:stepup' using errcode = '42501';
+    end if;
+    return public.issue_invoice_impl(p_request_id, p_issue);
+  end $fn$;
+  revoke all on function public.issue_invoice(uuid, jsonb) from public, anon;
+  grant execute on function public.issue_invoice(uuid, jsonb) to authenticated;
+  revoke all on function public.issue_invoice_impl(uuid, jsonb) from public, anon, authenticated;
+
+  -- void_invoice · the one write that can never be undone by writing again
+  alter function public.void_invoice(uuid, jsonb) rename to void_invoice_impl;
+  create or replace function public.void_invoice(p_request_id uuid, p_void jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  begin
+    if not public.aal_ok() then
+      raise exception 'mfa:stepup' using errcode = '42501';
+    end if;
+    return public.void_invoice_impl(p_request_id, p_void);
+  end $fn$;
+  revoke all on function public.void_invoice(uuid, jsonb) from public, anon;
+  grant execute on function public.void_invoice(uuid, jsonb) to authenticated;
+  revoke all on function public.void_invoice_impl(uuid, jsonb) from public, anon, authenticated;
+
+  -- save_clinic_settings · the clinic's identity, its fees and its booking page
+  alter function public.save_clinic_settings(uuid, jsonb) rename to save_clinic_settings_impl;
+  create or replace function public.save_clinic_settings(p_request_id uuid, p_settings jsonb)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  begin
+    if not public.aal_ok() then
+      raise exception 'mfa:stepup' using errcode = '42501';
+    end if;
+    return public.save_clinic_settings_impl(p_request_id, p_settings);
+  end $fn$;
+  revoke all on function public.save_clinic_settings(uuid, jsonb) from public, anon;
+  grant execute on function public.save_clinic_settings(uuid, jsonb) to authenticated;
+  revoke all on function public.save_clinic_settings_impl(uuid, jsonb) from public, anon, authenticated;
+
+  -- ------------------------------------------------- 3. the public doors, keyed on the address as well
+  -- public_book · a booking is a row in somebody's day
+  alter function public.public_book(text, uuid, date, time, text, text, text, uuid) rename to public_book_impl;
+  create or replace function public.public_book(
+    p_slug text,
+    p_doctor uuid,
+    p_date date,
+    p_time time,
+    p_name text,
+    p_phone text,
+    p_reason text default '',
+    p_client uuid default null)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_ip text := public.anon_caller_ip();
+  begin
+    -- No header, no address dimension: an empty key would put every caller in one budget.
+    if v_ip <> '' and public.anon_rate_hit('book:ip', v_ip, 30, 3600) then
+      raise exception 'booking:slow' using errcode = 'P0001';
+    end if;
+    return public.public_book_impl(p_slug, p_doctor, p_date, p_time, p_name, p_phone, p_reason, p_client);
+  end $fn$;
+  revoke all on function public.public_book(text, uuid, date, time, text, text, text, uuid) from public, anon;
+  grant execute on function public.public_book(text, uuid, date, time, text, text, text, uuid) to anon, authenticated;
+  revoke all on function public.public_book_impl(text, uuid, date, time, text, text, text, uuid) from public, anon, authenticated;
+  -- (the body keeps its own `book:caller` budget keyed on the device; that one is unchanged)
+
+  -- public_booking_lookup · the read that answers "where is my appointment?"
+  alter function public.public_booking_lookup(text, text, text) rename to public_booking_lookup_impl;
+  create or replace function public.public_booking_lookup(p_ref text, p_last4 text, p_client text default null)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_ip text := public.anon_caller_ip();
+  begin
+    -- No header, no address dimension: an empty key would put every caller in one budget.
+    if v_ip <> '' and public.anon_rate_hit('lookup:ip', v_ip, 60, 3600) then
+      raise exception 'booking:slow' using errcode = 'P0001';
+    end if;
+    return public.public_booking_lookup_impl(p_ref, p_last4, p_client);
+  end $fn$;
+  revoke all on function public.public_booking_lookup(text, text, text) from public;
+  grant execute on function public.public_booking_lookup(text, text, text) to anon, authenticated;
+  revoke all on function public.public_booking_lookup_impl(text, text, text) from public, anon, authenticated;
+
+  -- public_cancel_booking · destructive, once per patient
+  alter function public.public_cancel_booking(text, text, text) rename to public_cancel_booking_impl;
+  create or replace function public.public_cancel_booking(p_ref text, p_last4 text, p_client text default null)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_ip text := public.anon_caller_ip();
+  begin
+    -- No header, no address dimension: an empty key would put every caller in one budget.
+    if v_ip <> '' and public.anon_rate_hit('cancel:ip', v_ip, 40, 3600) then
+      raise exception 'booking:slow' using errcode = 'P0001';
+    end if;
+    return public.public_cancel_booking_impl(p_ref, p_last4, p_client);
+  end $fn$;
+  revoke all on function public.public_cancel_booking(text, text, text) from public;
+  grant execute on function public.public_cancel_booking(text, text, text) to anon, authenticated;
+  revoke all on function public.public_cancel_booking_impl(text, text, text) from public, anon, authenticated;
+
+  -- public_booking_token · the number a patient asks for
+  alter function public.public_booking_token(text, text, text) rename to public_booking_token_impl;
+  create or replace function public.public_booking_token(p_ref text, p_last4 text, p_client text default null)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_ip text := public.anon_caller_ip();
+  begin
+    -- No header, no address dimension: an empty key would put every caller in one budget.
+    if v_ip <> '' and public.anon_rate_hit('token:ip', v_ip, 60, 3600) then
+      raise exception 'booking:slow' using errcode = 'P0001';
+    end if;
+    return public.public_booking_token_impl(p_ref, p_last4, p_client);
+  end $fn$;
+  revoke all on function public.public_booking_token(text, text, text) from public;
+  grant execute on function public.public_booking_token(text, text, text) to anon, authenticated;
+  revoke all on function public.public_booking_token_impl(text, text, text) from public, anon, authenticated;
+
+  -- ------------------------------------------------------------ 4. the ledger and the version
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (47, 'mfa-at-the-boundary', '1.80.0',
+          'aal_ok() reads the aal claim and refuses only when a verified factor exists and the session has not presented it; record_payment, issue_invoice, void_invoice and save_clinic_settings move behind *_impl doors that call it and answer mfa:stepup with 42501; the four public booking doors gain a second, address-keyed hourly budget in front of the device budget they already had, because p_client was a key the caller chose')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 47, applied_at = now(),
+    notes = 'the boundary asks for the factor: the four money doors enforce the step-up the screens have asked for since 1.72.0, and the public booking doors count per address as well as per device'
+   where schema_version < 47;
+end $migration47$;
 
 commit;

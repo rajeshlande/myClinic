@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.79.1';
-export const SCHEMA_VERSION = 46;
+export const APP_VERSION = '1.80.0';
+export const SCHEMA_VERSION = 47;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {

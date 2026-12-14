@@ -107,7 +107,7 @@ Run these before finishing any task or opening a PR:
    npm test
    ```
 
-   Runs 1,361 unit tests across 132 files via `node --test` (at v1.79.1). Add or update unit tests for every behavioral change or bug fix. To focus, pass a pattern through: `npm test -- --test-name-pattern <name>`.
+   Runs 1,364 unit tests across 132 files via `node --test` (at v1.80.0). Add or update unit tests for every behavioral change or bug fix. To focus, pass a pattern through: `npm test -- --test-name-pattern <name>`.
 
 2. **The release gate:**
 

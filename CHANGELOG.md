@@ -3,6 +3,53 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.80.0] — 2026-12-14 · schema 47
+
+**The database now asks for the second factor the screens have been asking for since 1.72.0.** Presenting a
+six-digit code moves a session from `aal1` to `aal2`, and `MfaGate` will not open the workspace for a seat that holds
+a factor and has not presented it — all of it in React. The four functions that move money or rewrite the clinic's
+identity asked for a password and a role and nothing else, so the one attack a second factor exists to stop, a
+password lifted from a phone, was enough to POST to them. It is not enough now.
+
+| | before | after |
+|---|---|---|
+| `record_payment`, `issue_invoice`, `void_invoice`, `save_clinic_settings` from an `aal1` session that holds a factor | performed | `mfa:stepup`, errcode `42501` |
+| the same account that has presented its code | performed | performed |
+| a clinic that never enrolled a factor | performed | performed — enrolment is a nag, not a wall |
+| a public caller rotating its own device key | every per-caller budget reset | an address-keyed budget in front, then the device budget as before |
+
+- **`aal_ok()` reads the level the session reached.** The JWT carries `aal`, so the boundary asks the same question
+  the screen asks and gets the same answer. It answers true for a caller with no session (SQL editor, service role,
+  a trigger), true for `aal2`, and then reads `auth.mfa_factors`: the floor applies only to an account that has
+  something to present. If that read is not permitted it **fails open**, deliberately and in writing, because locking
+  every clinic out of its own till at 9 a.m. is the worse failure and it would hit everybody rather than an attacker.
+- **The guard was added without copying four functions.** Each body moved behind a door: the function is renamed
+  `*_impl`, execute on it is revoked from `public`, `anon` and `authenticated`, and a three-line wrapper takes its
+  place and its grants. `tests/schema.test.mjs` fails if a wrapper stops asking the guard, if the body stays
+  callable, or if `save_staff` is quietly added to the list — `team:write` is not one of the capabilities the
+  client's step-up policy names.
+- **The audit that produced this release was wrong about the rate limits, and the correction is the second half of
+  the block.** It reported `public_book`, `public_booking_lookup` and `public_cancel_booking` as having no caller
+  limit. They have had one since schema 24. What they did not have is a key the caller cannot choose: every budget
+  was keyed on `coalesce(p_client, caller_ip)`, and `p_client` is a header the caller types, so rotating it reset
+  every per-caller counter on the public surface. The four public doors now spend a second budget keyed on
+  `anon_caller_ip()` before they reach the device budget, which is unchanged. The address budgets are generous by
+  design (30 an hour for booking, 60 for lookup and the token, 40 for cancel) because they are a backstop, and the
+  per-clinic 40-an-hour cap remains the ceiling that actually protects a diary.
+- **Executed, not grepped.** `scripts/qa/schema-pglite.mjs` grew 14 checks that run against real PostgreSQL: the
+  guard's four answers, all four doors refusing an `aal1` session with `mfa:stepup`, the same call getting past the
+  guard at `aal2`, the impl functions refused to a browser, a doctor with no factor still writing, and a
+  sixty-two-call reference sweep from one address stopped at the sixty-first while a second address is unaffected.
+  The PGlite bootstrap grew the one `auth` table this needs, with the columns the schema reads and no others.
+- **What it does not fix.** `data:export` has no server RPC to guard — an export is row-level reads the policies
+  already scope. And whether the platform's proxy replaces `x-forwarded-for` or appends to it is still a fact about
+  the deployment that cannot be read from this repository; `docs/SECURITY-TESTS.md` §1 is the two-burst test that
+  settles it, and until it is run the address dimension is a strong assumption rather than a proof.
+
+**Paste `supabase/schema.sql` once.** The block is additive and idempotent, like every level before it, and the
+project moves from 46 to 47. The app answers "Online booking needs schema 47" rather than failing quietly if the
+paste is missed.
+
 ## [1.79.1] — 2026-12-14 · schema 46 (no migration)
 
 **A visitor to the public page is no longer told the app failed, and nothing on screen is set in capital letters to

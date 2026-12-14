@@ -147,3 +147,19 @@ test('the last few failures are remembered for the diagnostics panel', () => {
   clearRecentErrors();
   assert.equal(recentErrors().length, 0);
 });
+
+test('schema 47: the boundary’s step-up refusal says what to do, not who to ask', () => {
+  // The database now refuses money and settings from an `aal1` session that holds a factor. The
+  // sentence has to send the person to their authenticator, because there is nobody to ask and no
+  // permission to grant — and it must not be answered by the generic "this seat cannot do that".
+  const explained = explainError({ code: '42501', message: 'mfa:stepup' }, { context: 'Recording the payment' });
+  assert.equal(explained.code, 'mfa:stepup');
+  assert.equal(explained.fix, 'stepup');
+  assert.equal(explained.fixLabel, 'Enter your code');
+  assert.match(explained.title, /confirm your two-step code first/);
+  assert.match(explained.hint, /six-digit code/);
+  assert.match(explained.hint, /Nothing you typed is lost/);
+  assert.doesNotMatch(explained.hint, /ask the clinic owner/, 'this is not a permission the owner can grant');
+  // The detail keeps the truth for support.
+  assert.equal(explained.detail, 'mfa:stepup');
+});
