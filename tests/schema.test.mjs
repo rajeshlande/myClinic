@@ -607,3 +607,19 @@ test('the exclusion constraint is documented, not pasted', () => {
   // The reason `branch_id` is absent has to travel with the statement, or someone will add it back.
   assert.match(doc, /branch_id[\s\S]{0,200}nullable/i);
 });
+
+test('the paste rehearsal is a gate CI actually runs, not a script in a drawer', () => {
+  // A rehearsal nobody runs is a script, and the failure it exists to catch — a level that
+  // only applies to a blank database — would reach the owner exactly as before. So the
+  // wiring is pinned: CI runs it, `npm run verify` runs it, and it takes the level from
+  // the schema rather than naming 45 and going stale on §46.
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const script = readFileSync(new URL('../scripts/qa/paste-rehearsal.mjs', import.meta.url), 'utf8');
+  assert.match(ci, /node scripts\/qa\/paste-rehearsal\.mjs/);
+  assert.equal(pkg.scripts['qa:paste'], 'node scripts/qa/paste-rehearsal.mjs');
+  assert.match(pkg.scripts.verify, /qa:paste/);
+  // Generic: the newest marker is read, and no level number is written into the script.
+  assert.match(script, /\/\^-- §\(\\d\+\) · \/gm/);
+  assert.doesNotMatch(script, /§45|level 45|=== 45/);
+});

@@ -3,6 +3,25 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.65.1] — 2026-12-14 · schema 45 (no migration)
+
+**The migration is now tested the way it is applied.** `schema-pglite.mjs` proves the schema applies *from blank* —
+which is not how a release reaches a project. A live database is already at some level and the owner pastes only the
+new block into the SQL editor. §45's paste was rehearsed by hand once; a block that only worked on a blank database,
+or that quietly needed a line added to an earlier block, would have been discovered by the owner.
+
+- `scripts/qa/paste-rehearsal.mjs` splits `supabase/schema.sql` at its level markers, applies everything up to the
+  second-to-last block (a project at level N-1), then applies **only** the last block, and asks whether the prefix
+  landed where it should, the block lands on the level this client expects, the ledger records that level under a
+  release no newer than this build, the block ends in `commit;` (a paste that does not commit has done nothing), and
+  a second paste is a no-op.
+- It caught itself being useless: with §45's ledger row removed it fails with *"the ledger records level 45… no row"*,
+  which is the check doing its job rather than a regex passing.
+- Generic by construction — it reads the newest level out of `schema.sql`, so it needs no editing per release.
+- Wired into CI beside the blank-database gate, and into `npm run verify` as `qa:paste`. It skips cleanly where PGlite
+  is not installed, like its sibling.
+- No schema change, nothing new on screen: the database stays at 45 and nothing needs pasting.
+
 ## [1.65.0] — 2026-12-14 · schema 45
 
 **The queue number, handed to the patient instead of waited for.** Online booking has always ended at a reference
