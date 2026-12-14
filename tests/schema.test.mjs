@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { ROLES, can } from '../src/lib/permissions.js';
 import { APP_VERSION, SCHEMA_VERSION } from '../src/lib/version.js';
 import { registryProblems, rowFor, releasedVersions } from './helpers/schema-registry.mjs';
+import { GATES } from '../scripts/release-gate.mjs';
 
 /**
  * Guards on `supabase/schema.sql`.
@@ -614,14 +615,18 @@ test('the exclusion constraint is documented, not pasted', () => {
 test('the paste rehearsal is a gate CI actually runs, not a script in a drawer', () => {
   // A rehearsal nobody runs is a script, and the failure it exists to catch — a level that
   // only applies to a blank database — would reach the owner exactly as before. So the
-  // wiring is pinned: CI runs it, `npm run verify` runs it, and it takes the level from
-  // the schema rather than naming 45 and going stale on §46.
+  // wiring is pinned: CI runs it, `npm run verify` reaches it, and it takes the level from
+  // the schema rather than naming 45 and going stale on §46. Since 1.76.0 `verify` is an alias of
+  // the release gate, so the chain to prove is verify → release:gate → the gate list → qa:paste;
+  // asserting the old command string would have been asserting a coincidence.
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const script = readFileSync(new URL('../scripts/qa/paste-rehearsal.mjs', import.meta.url), 'utf8');
   assert.match(ci, /node scripts\/qa\/paste-rehearsal\.mjs/);
   assert.equal(pkg.scripts['qa:paste'], 'node scripts/qa/paste-rehearsal.mjs');
-  assert.match(pkg.scripts.verify, /qa:paste/);
+  assert.equal(pkg.scripts.verify, 'npm run release:gate');
+  assert.equal(pkg.scripts['release:gate'], 'node scripts/release-gate.mjs');
+  assert.ok(GATES.some(([name, , argv]) => name === 'paste' && argv.join(' ') === 'run qa:paste'), 'the release gate runs qa:paste');
   // Generic: the newest marker is read, and no level number is written into the script.
   assert.match(script, /\/\^-- §\(\\d\+\) · \/gm/);
   assert.doesNotMatch(script, /§45|level 45|=== 45/);

@@ -82,10 +82,11 @@ Requirements: **Node 26 LTS** (pinned in `.nvmrc`; anything ≥ 22.22 works) and
 |---|---|
 | `npm run dev` | Dev server on `0.0.0.0:5173` |
 | `npm run build` | Production bundle in `dist/` |
-| `npm test` | 743 unit tests across 46 suites |
+| `npm test` | 1,338 unit tests across 129 suites (at v1.76.0) |
 | `npm run check:pages` | Proves the bundle is deployable as-is |
 | `npm run deploy:function` | Redeploys the legacy licence Edge Function (schema 18). Nothing in the app calls it since 1.24.0 — see [`docs/SUBSCRIPTION.md`](docs/SUBSCRIPTION.md) |
-| `npm run verify` | `test` + `build` + `check:pages` — the gate CI runs |
+| `npm run release:gate` | Every check, in order: doctor, tests, security, build, pages, contributing, design, notices, schema, central, paste — eleven gates, about 30 s |
+| `npm run verify` | The same list under its older name |
 
 ## Screenshots
 
@@ -245,7 +246,7 @@ server-side; money is `bigint` paise; timestamps are `timestamptz`.
 ## Testing
 
 ```bash
-npm run verify                 # unit tests, build, deployability
+npm run verify                 # every gate: doctor, tests, security, build, pages, database
 node scripts/security-check.mjs
 ```
 

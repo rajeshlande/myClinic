@@ -107,20 +107,30 @@ Run these before finishing any task or opening a PR:
    npm test
    ```
 
-   Runs 743 unit tests across 46 files via `node --test` (at v1.43.0). Add or update unit tests for every behavioral change or bug fix. To focus, pass a pattern through: `npm test -- --test-name-pattern <name>`.
+   Runs 1,338 unit tests across 129 files via `node --test` (at v1.76.0). Add or update unit tests for every behavioral change or bug fix. To focus, pass a pattern through: `npm test -- --test-name-pattern <name>`.
 
-2. **Full local gate:**
+2. **The release gate:**
 
    ```bash
-   npm run verify
+   npm run release:gate     # `npm run verify` runs the same list
    ```
 
-   `test` + production build + `check:pages` (GitHub Pages readiness) + `check:contributing`.
+   Eleven gates in the order that makes a failure readable — `doctor`, `test`, `test:security`,
+   `build`, `check:pages` (GitHub Pages readiness), `check:contributing`, `design:waivers`,
+   `notices:check`, `schema-pglite`, `qa:central --strict`, `qa:paste` — stopping at the first
+   failure and summarising at the end (about 30 s). The list lives in `scripts/release-gate.mjs`;
+   `tests/release-gate.test.mjs` fails if a check in `package.json` looks like a gate and is neither
+   in that list nor a named exception. `--list` prints the gates, `--only test,build` runs part of them.
+
+   Run it on the runtime `package.json` asks for: **Node ≥22.22.0, npm ≥10.9.0**. `doctor` is the
+   first gate because of 1.76.0: the whole 1.64.2 → 1.75.0 series had been verified on Node 20, the
+   runtime `engines` forbids, and `doctor` — the one script written to say so — was never run. Every
+   gate passed on Node 22 too; that was luck, not process.
 
 3. **Contributing and security rules:**
 
    ```bash
-   npm run check:contributing   # 28 automated rules
+   npm run check:contributing   # 35 automated rules (at v1.76.0)
    npm run test:security        # prints the RLS verification procedure
    npm run audit:deps           # dependency audit (needs network)
    npm run audit:security       # strict, online run of the contributing checks

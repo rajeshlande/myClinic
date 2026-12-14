@@ -1,7 +1,7 @@
 {
   "name": "myclinic",
   "private": true,
-  "version": "1.75.0",
+  "version": "1.76.0",
   "type": "module",
   "description": "myClinic — OPD clinic management SaaS: appointments, public booking, token queue, patient records, consultations with a typo-tolerant Indian drug directory, offline-first sync, multi-language prescriptions, billing and follow-ups.",
   "engines": {
@@ -18,7 +18,7 @@
     "design:waivers": "node scripts/design-check.mjs --unused-ignores",
     "check:pages": "node scripts/check-pages.mjs",
     "deploy:function": "node scripts/deploy-licence-function.mjs",
-    "verify": "npm test && npm run build && npm run check:pages && npm run check:contributing && npm run qa:central -- --strict && npm run qa:paste",
+    "verify": "npm run release:gate",
     "test:security": "node scripts/security-check.mjs",
     "build:pages": "vite build",
     "check:contributing": "node scripts/check-contributing.mjs",
@@ -32,7 +32,8 @@
     "notices:check": "node scripts/qa/notices.mjs --check",
     "qa:central": "node scripts/qa/central-migration.mjs",
     "qa:paste": "node scripts/qa/paste-rehearsal.mjs",
-    "qa:live": "node scripts/qa/live-probe.mjs"
+    "qa:live": "node scripts/qa/live-probe.mjs",
+    "release:gate": "node scripts/release-gate.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

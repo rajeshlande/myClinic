@@ -130,8 +130,8 @@ variable families in the dependency list, not a webfont per heading.
 runs:
 
 ```bash
-npm test                     # node scripts/run-tests.mjs — 439 tests
-npm run verify               # tests + production build + Pages readiness
+npm test                     # node scripts/run-tests.mjs — 1,338 tests (at v1.76.0)
+npm run verify               # alias of release:gate — every check below, in order
 npm run check:contributing   # this document, checked
 npm run test:security        # prints the RLS verification procedure
 ```
