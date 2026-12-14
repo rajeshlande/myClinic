@@ -1981,5 +1981,53 @@ await db.exec('reset "request.headers"');
 
 await db.exec('reset role');
 await db.close();
+
+// ---------------------------------------------------------------- the extension layout a real project has
+// Every check above runs in a database where `create extension if not exists pgcrypto` put pgcrypto in
+// `public`. Supabase does not do that: it installs pgcrypto into `extensions`, so `create extension if not
+// exists` is a no-op and an unqualified `digest()` inside a function whose `search_path` is only `public`
+// raises 42883. That is not hypothetical — it was measured on the deployed project on 2026-12-14, where
+// `public_booking_lookup` answered `function digest(text, unknown) does not exist`, and a gate that only
+// ever sees the `public` layout could not have caught it. So the last check applies the whole file again,
+// into a second throwaway database with Supabase's layout, and calls the two functions that touch pgcrypto.
+const supa = new PGlite({ extensions: { pgcrypto } });
+try {
+  await supa.exec('create schema if not exists extensions');
+  await supa.exec('create extension if not exists pgcrypto with schema extensions');
+  await supa.exec(bootstrap);
+  await supa.exec(schema);
+  const hit = (await supa.query("select public.anon_rate_hit('layout:probe', 'pgcrypto', 1000000, 3600) as refused")).rows[0];
+  const ref = (await supa.query("select public.new_booking_ref('PROBE', 8) as r")).rows[0].r;
+  check('the limiter and the reference generator work with pgcrypto in `extensions`, as Supabase installs it',
+    hit?.refused === false && /^PROBE-[A-Z0-9]{8}$/.test(ref), `anon_rate_hit=${hit?.refused}, ref=${ref}`);
+
+  // The whole point of this second database: the two functions the first fix missed. `public_book` draws
+  // its reference inline, so it failed separately from `new_booking_ref`, and the drug search calls
+  // similarity() from pg_trgm, which the same layout hides.
+  // What can be measured here: PGlite has no pg_trgm, so the drug search is installed in its
+  // prefix-matching form and cannot exercise `similarity()`. What *is* measurable, and is the property
+  // that matters, is the search path each of the four functions carries at run time — read from the
+  // catalogue rather than from the file, and correct in both extension layouts.
+  const proconfig = Object.fromEntries((await supa.query(
+    `select proname, proconfig from pg_proc
+      where pronamespace = 'public'::regnamespace
+        and proname in ('anon_rate_hit','new_booking_ref','public_book','search_medicine_brands')`
+  )).rows.map((r) => [r.proname, (r.proconfig ?? []).join(',')]));
+  const missing = Object.entries(proconfig).filter(([, cfg]) => !/search_path=public, extensions/.test(cfg)).map(([n]) => n);
+  check('all four extension-touching functions carry `search_path=public, extensions`, read from pg_proc',
+    Object.keys(proconfig).length === 4 && missing.length === 0,
+    `${Object.keys(proconfig).length} found, missing: ${missing.join(', ') || 'none'}`);
+  const bookReturns = await supa.query(
+    "select public.public_book('no-such-clinic', null::uuid, current_date, '09:00'::time, 'QA Probe', '9000000000', 'probe', null::uuid) as r")
+    .then((x) => x.rows[0].r).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  check('public_book() reaches its own logic instead of dying on gen_random_bytes',
+    !/gen_random_bytes|digest/.test(JSON.stringify(bookReturns)), JSON.stringify(bookReturns).slice(0, 80));
+} catch (e) {
+  check('the limiter and the reference generator work with pgcrypto in `extensions`, as Supabase installs it',
+    false, String(e.message).split('\n')[0]);
+} finally {
+  await supa.close();
+}
+
 console.log(failures.length ? `\nschema-pglite: ${failures.length} failed` : '\nschema-pglite: all checks passed');
 process.exit(failures.length ? 1 : 0);

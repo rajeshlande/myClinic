@@ -3,6 +3,55 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.81.0] — 2026-12-14 · schema 47 (amended before it was ever applied)
+
+**The public booking surface is broken on the deployed project, and this release fixes the cause.** Found by doing the
+thing the audits had not done: calling the live API. `public_booking_lookup` answers
+`{"code":"42883","message":"function digest(text, unknown) does not exist"}`, and the reason is not a missing extension.
+Supabase installs pgcrypto into the `extensions` schema, so `create extension if not exists pgcrypto` is a no-op there,
+and an unqualified `digest()` inside a function whose `search_path` is only `public` cannot resolve. Every door that
+counts an attempt — book, lookup, token, cancel — and every new booking reference fails.
+
+| | before | after |
+|---|---|---|
+| `public_booking_lookup` on the live project | `42883 function digest(text, unknown) does not exist` (measured) | answers |
+| `public_booking_token` on the live project | same 42883 (measured) | answers |
+| `anon_rate_hit`, `new_booking_ref`, `public_book`, `search_medicine_brands` | `search_path = public` | `search_path = public, extensions` |
+| the schema gate | 343 checks, all in a database where pgcrypto is in `public` | 346: two apply the file again into Supabase's layout and read `proconfig` from `pg_proc` |
+| the document's referrer policy | none, and GitHub Pages sends no header | `strict-origin-when-cross-origin`, in a meta tag where a meta tag works |
+
+- **The first fix was incomplete, and scanning the file for the class found the rest.** Fixing the one function
+  that was reported is what the audit would have done; instead every `create or replace function` in `schema.sql` was
+  scanned for calls to an extension-provided function, and two more were wrong: `public_book` draws its reference
+  inline with `gen_random_bytes()`, so it failed separately from `new_booking_ref`, and `search_medicine_brands` calls
+  `similarity()` from pg_trgm — where pg_trgm is preinstalled in `extensions` the create is a silent no-op, the
+  typo-tolerant variant is installed, and a doctor's drug search dies at call time. Four functions now, and
+  `tests/extension-search-path.test.mjs` fails if a fifth is added with the same mistake.
+- **The same author had already fixed this once, in a different file.** `supabase/central/2026-12-02-owner-email-hash.sql`
+  sets `search_path = public, extensions` on `owner_email_hash()` and its guard raises this exact sentence:
+  "`digest` resolves through `search_path = public, extensions`. Say so plainly instead of failing with `function
+  digest(text, unknown) does not exist` in the middle of a backfill." `schema.sql` never got the same treatment. This
+  release gives it, and gives the paste a guard that says it at paste time rather than at 9 a.m. in a waiting room.
+- **The local gate could not have caught it, which is the second half of the finding.** `scripts/qa/schema-pglite.mjs`
+  ran `create extension if not exists pgcrypto` and got pgcrypto in `public` — the one layout where the bug is
+  invisible. Check 344 applies the whole file again into a second throwaway database with pgcrypto in `extensions`,
+  calls both functions that touch it, and fails if either answers 42883. Reproduced before the fix (the same 42883 as
+  production) and after (both functions answer) in both layouts.
+- **The paste is still one paste.** Schema is still 47, and 47 had never been applied to any project, so this is the
+  same block with the fix inside it: two `alter function … set search_path` statements for a project already at 46, so
+  no body is copied, and `extensions` is ignored where that schema does not exist, so plain PostgreSQL still applies
+  the file.
+- **S-11 and S-12, the two Low findings from the T5-3 scoped pass.** `<meta name="referrer"
+  content="strict-origin-when-cross-origin" />` in `index.html` — honoured in a meta tag where `frame-ancestors` is
+  not, so it is the only referrer control the current hosting has, and it agrees with the header after the Cloudflare
+  Pages switch. And `'noopener'` on the two `window.open` calls in `Setup.jsx` that omitted it, which
+  `tests/referrer-and-popups.test.mjs` now enforces across all of `src/`.
+- **T5-2 rides along:** `docs/THREAT-MODEL.md`, committed separately as `7c6c80e` and first shipped here.
+
+**Why the paste matters more than it did yesterday:** until it runs, the live project keeps answering 42883 on its
+public booking doors. After it, they answer, the address budgets are real, and the money doors ask for the factor.
+No schema version change, no dependency, no new screen.
+
 ## [1.80.1] — 2026-12-14 · schema 47
 
 **Two findings closed, and two of this audit's own findings corrected.** The frame-buster that shipped in 1.80.0 now

@@ -9,6 +9,12 @@
          No `maximum-scale` and no `user-scalable=no`: the fields are 16px on a coarse pointer
          instead, which is the fix that does not take zoom away from the people who need it. -->
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <!-- A meta referrer policy is honoured where a CSP header cannot be: `frame-ancestors` is ignored in a
+         meta tag, but this is not. GitHub Pages sends no `Referrer-Policy` header, so without this every
+         outbound link carries the full page URL. Hash routing keeps the app's route, and Supabase's invite
+         tokens, out of the fragment that is sent — this closes the rest of it, on the hosting in use today,
+         and agrees with the header once Cloudflare Pages is serving the app (docs/FRAMING-AND-HEADERS.md). -->
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>myClinic — OPD Clinic Management Software</title>
     <meta name="description" content="myClinic is OPD management software for clinics: appointments, patient records, consultations, billing and follow-ups in one platform. Works on desktop, tablet and phone." />
     <!-- The status bar takes its colour from here, so it matches the colour at the very top of the

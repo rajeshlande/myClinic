@@ -2954,7 +2954,7 @@ begin
     language sql
     stable
     security invoker
-    set search_path = public
+    set search_path = public, extensions
     as $fn$
       with q as (
         select btrim(lower(coalesce(p_term, ''))) as term
@@ -3216,7 +3216,7 @@ begin
         id uuid, brand_name text, composition text, form text, strength text,
         manufacturer text, schedule text, classes text[], score real
       )
-      language sql stable security invoker set search_path = public
+      language sql stable security invoker set search_path = public, extensions
       set pg_trgm.similarity_threshold = '0.4'
       as $fn$
         with q as (select btrim(lower(coalesce(p_term, ''))) as term),
@@ -5303,7 +5303,7 @@ begin
   -- from the alphabet itself, so editing the alphabet cannot quietly reintroduce a
   -- bias — or strand a character that can never be drawn.
   create or replace function public.new_booking_ref(p_prefix text, p_len integer default 8)
-  returns text language plpgsql volatile as $fn$
+  returns text language plpgsql volatile set search_path = public, extensions as $fn$
   declare
     alphabet constant text := 'ACDEFGHJKLMNPQRTUVWXY2346789';
     n integer := char_length(alphabet);
@@ -5368,7 +5368,7 @@ begin
     p_phone text,
     p_reason text default '',
     p_client uuid default null)
-  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  returns jsonb language plpgsql security definer set search_path = public, extensions as $fn$
   declare
     c public.clinics;
     d public.staff;
@@ -5722,7 +5722,7 @@ begin
     p_limit integer,
     p_window_seconds integer,
     p_slots integer default 4096)
-  returns boolean language plpgsql security definer set search_path = public as $fn$
+  returns boolean language plpgsql security definer set search_path = public, extensions as $fn$
   declare
     v_slot integer;
     v_hits integer;
@@ -5765,7 +5765,7 @@ begin
     p_phone text,
     p_reason text default '',
     p_client uuid default null)
-  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  returns jsonb language plpgsql security definer set search_path = public, extensions as $fn$
   declare
     c public.clinics;
     d public.staff;
@@ -12596,6 +12596,57 @@ begin
   revoke all on function public.public_booking_token(text, text, text) from public;
   grant execute on function public.public_booking_token(text, text, text) to anon, authenticated;
   revoke all on function public.public_booking_token_impl(text, text, text) from public, anon, authenticated;
+
+  -- ------------------------------------------------- 5. pgcrypto lives in `extensions`, not `public`
+  -- Found on the deployed project, not in a review: `select public_booking_lookup(...)` answered
+  --   {"code":"42883", "message":"function digest(text, unknown) does not exist"}
+  -- and that is not a missing extension. Supabase installs pgcrypto into the `extensions` schema, so
+  -- `create extension if not exists pgcrypto` is a no-op there and an unqualified `digest()` inside a
+  -- function whose `search_path` is only `public` cannot resolve. The same author already knew: the
+  -- central migration `owner_email_hash()` sets `search_path = public, extensions` and its guard raises
+  -- exactly this sentence. schema.sql never got the same treatment, so on a real project every public
+  -- booking door that counts an attempt — book, lookup, token, cancel — and every new booking reference
+  -- raised 42883 instead of answering. The local gate could not see it: it installs pgcrypto into
+  -- `public`, which is the one layout where the bug is invisible.
+  --
+  -- Two functions, and `alter function` changes only the attribute, so a project already at 46 is fixed
+  -- by this block without a body being copied. `extensions` is ignored where the schema does not exist,
+  -- so the same file still applies to plain PostgreSQL.
+  alter function public.anon_rate_hit(text, text, integer, integer, integer) set search_path = public, extensions;
+  alter function public.new_booking_ref(text, integer) set search_path = public, extensions;
+  -- The two the first pass missed, found by scanning the file for extension functions instead of fixing
+  -- the one that was reported. `public_book` draws its reference inline, so it failed separately from
+  -- `new_booking_ref`; `search_medicine_brands` calls `similarity()`, which is pg_trgm's, and a project
+  -- where pg_trgm is already installed in `extensions` gets the typo-tolerant variant (the create is a
+  -- silent no-op) and then cannot resolve it at call time. A doctor's drug search is not a place to
+  -- discover that.
+  alter function public.public_book(text, uuid, date, time, text, text, text, uuid) set search_path = public, extensions;
+  alter function public.search_medicine_brands(text, integer) set search_path = public, extensions;
+
+  do $layout$
+  declare
+    v_ref text;
+  begin
+    -- Say it here, at paste time, rather than at 9 a.m. in a waiting room. Both calls are cheap and
+    -- neither writes anything a clinic can see: one counter row in the probe bucket, one unused ref.
+    begin
+      perform public.anon_rate_hit('layout:probe', 'pgcrypto', 1000000, 3600);
+    exception when undefined_function then
+      raise exception '§47: pgcrypto is not reachable from public/extensions — anon_rate_hit() cannot hash, and the public booking doors will fail. Install pgcrypto (Dashboard → Database → Extensions) and re-run this file.';
+    end;
+    select public.new_booking_ref('PROBE', 4) into v_ref;
+    if v_ref is null or v_ref = '' then
+      raise exception '§47: new_booking_ref() returned nothing — gen_random_bytes() is unreachable; booking references cannot be drawn.';
+    end if;
+    -- Drug search: only `undefined_function` means the typo-tolerant variant was installed and cannot see
+    -- pg_trgm. A project without pg_trgm has the prefix-matching variant and never reaches this line.
+    begin
+      perform count(*) from public.search_medicine_brands('para', 1);
+    exception when undefined_function then
+      raise exception '§47: search_medicine_brands() cannot resolve similarity() — pg_trgm is installed somewhere the function cannot see. Install it (Dashboard → Database → Extensions) or drop it so the prefix variant is used, then re-run this file.';
+    end;
+  end
+  $layout$;
 
   -- ------------------------------------------------------------ 4. the ledger and the version
   insert into public.schema_migrations (version, name, app_version, summary)

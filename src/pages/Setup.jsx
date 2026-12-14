@@ -205,7 +205,7 @@ export default function Setup() {
                 ))}
               </div>
               <div className="row small" style={{ gap: 8, marginTop: 12 }}>
-                <Button size="sm" variant="subtle" icon={ExternalLink} onClick={() => window.open('https://supabase.com/dashboard', '_blank')}>Open Supabase dashboard</Button>
+                <Button size="sm" variant="subtle" icon={ExternalLink} onClick={() => window.open('https://supabase.com/dashboard', '_blank', 'noopener,noreferrer')}>Open Supabase dashboard</Button>
                 <Button size="sm" variant="ghost" onClick={() => copy('supabase/schema.sql', 'Schema path')} icon={Copy}>Copy schema path</Button>
               </div>
             </Card>
@@ -304,7 +304,7 @@ export default function Setup() {
               </p>
               <div className="row wrap" style={{ gap: 8 }}>
                 <Button size="sm" variant="subtle" icon={Copy} onClick={() => copy('VITE_SUPABASE_URL\nVITE_SUPABASE_ANON_KEY', 'Secret names copied')}>Copy secret names</Button>
-                <Button size="sm" variant="ghost" icon={ExternalLink} onClick={() => window.open('https://docs.github.com/pages', '_blank')}>GitHub Pages docs</Button>
+                <Button size="sm" variant="ghost" icon={ExternalLink} onClick={() => window.open('https://docs.github.com/pages', '_blank', 'noopener,noreferrer')}>GitHub Pages docs</Button>
               </div>
             </Card>
           </div>
