@@ -185,10 +185,18 @@ test('the provider delegates the licence instead of composing it', () => {
   assert.match(store, /resolveLicense\(\{/);
   assert.match(store, /seatUsageCounts\(state\.staff, state\.branches\)/);
   assert.match(store, /writeGate\(\{ mode, license \}\)/);
-  // The three plan actions no longer consult a platform flag; a live clinic refuses all of them for one reason, and
-  // that reason is stated once per action.
-  assert.equal((store.match(/mode !== 'demo'\) throw new Error\('Live (?:subscription|trial)/g) ?? []).length, 3,
-    'three plan actions, and each still refuses in a live clinic for its own stated reason');
+  // Since 1.66.0 a live clinic performs all three plan actions for real — through the
+  // server's own functions, never a table write. The provider stays a delegator: it names
+  // the three calls and hands the answer to `applyLicense`, which is the same row the
+  // write gate reads.
+  for (const call of ['changePlanLive(supabase', 'renewLive(supabase', 'startTrialLive(supabase']) {
+    assert.ok(store.includes(call), `store.jsx does not call ${call}`);
+  }
+  // A licence is never written from the browser: no insert/update/upsert on the table,
+  // and no client-side authoring of a status or a period end.
+  assert.doesNotMatch(store, /clinic_subscriptions[\s\S]{0,120}?\.(insert|update|upsert)\(/,
+    'store.jsx writes clinic_subscriptions directly');
+  assert.doesNotMatch(store, /status:\s*'active'/, 'store.jsx invents a licence status');
   // the adapter is a leaf in the direction that matters: no React, no store, no client
   const adapter = read('../src/lib/licensing-adapter.js');
   const code = adapter.replace(/\/\*[\s\S]*?\*\//g, '');   // the doc comment may name store.jsx

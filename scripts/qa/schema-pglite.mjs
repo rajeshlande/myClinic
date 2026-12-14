@@ -1645,6 +1645,75 @@ const tokener = await rows('select proname from pg_proc where proname = $1 and p
 check('the door exists exactly once', tokener.length === 1, `${tokener.length} definitions`);
 }
 
+// ---- 1.66.0 · a clinic that licenses itself can renew and change plan from the app
+{
+// Until 1.66.0 the app refused all three client-side, so nothing had ever exercised the
+// *permitted* path: an unbound clinic, an owner signed in, the guard trigger's `clinic`
+// writer letting the RPC through. A refusal is easy to test; this is the half that a
+// release shipping a live "Record renewal" button depends on.
+const clinicR = (await operatorRows(`insert into public.clinics (name, slug, phone, address)
+  values ('QA Renew', 'qa-renew', '9', 'z') returning id`))[0].id;
+const ownerR = crypto.randomUUID();
+const deskR = crypto.randomUUID();
+await operatorRows(`insert into auth.users (id, email) values ($1,'owner.r@qa.local'), ($1,'desk.r@qa.local')
+  on conflict do nothing`, [ownerR]);
+await operatorRows(`insert into auth.users (id, email) values ($1,'desk.r@qa.local') on conflict do nothing`, [deskR]);
+await operatorRows(`insert into public.staff (clinic_id, user_id, full_name, role)
+  values ($1,$2,'Owner R','owner'), ($1,$3,'Desk R','frontdesk')`, [clinicR, ownerR, deskR]);
+
+await signIn(ownerR);
+const trialled = (await rows('select public.start_trial($1) as s', [clinicR]))[0].s;
+check('a clinic that licenses itself can start its one trial',
+  trialled?.status === 'trial' && trialled?.plan === 'growth' && trialled?.can_write === true,
+  `${trialled?.status}/${trialled?.plan} can_write=${trialled?.can_write}`);
+
+const replanned = (await rows('select public.change_plan($1, $2, $3, $4::jsonb) as s',
+  [clinicR, 'chain', 'yearly', JSON.stringify({ gstin: '27AAAAA0000A1Z5' })]) )[0].s;
+check('and change its own plan, with the billing details it typed',
+  replanned?.plan === 'chain' && replanned?.interval === 'yearly', `${replanned?.plan}/${replanned?.interval}`);
+const planEvent = (await operatorRows(`select kind, plan from public.license_events
+  where clinic_id = $1 and kind = 'plan' order by created_at desc limit 1`, [clinicR]))[0];
+check('and the change is written into the licence history', planEvent?.plan === 'chain', JSON.stringify(planEvent ?? null));
+
+// A lapsed clinic: the point of a renewal is that the next write is allowed again.
+await operatorRows(`update public.clinic_subscriptions set status = 'read_only',
+  current_period_end = now() - interval '30 days' where clinic_id = $1`, [clinicR]);
+await signIn(ownerR);
+const shortRef = await refuse('select public.renew_subscription($1, $2, 1)', [clinicR, 'UPI']);
+check('a renewal without a real reference is refused', /collection reference is required/i.test(shortRef), shortRef || 'ALLOWED');
+const tooLong = await refuse('select public.renew_subscription($1, $2, 13)', [clinicR, 'UPI-QA-1001']);
+check('and a self-renewal is capped at twelve months', /between 1 and 12/.test(tooLong), tooLong || 'ALLOWED');
+const renewed = (await rows('select public.renew_subscription($1, $2, 12) as s', [clinicR, 'UPI-QA-1001']))[0].s;
+const monthsOut = Math.round((Date.parse(renewed?.ends_at) - Date.now()) / (30.44 * 86400000));
+check('a paid reference makes a read-only clinic writable again',
+  renewed?.status === 'active' && renewed?.can_write === true && monthsOut >= 11,
+  `${renewed?.status} can_write=${renewed?.can_write} ends ${renewed?.ends_at}`);
+const renewEvent = (await operatorRows(`select kind, months, reference from public.license_events
+  where clinic_id = $1 and kind = 'renew' order by created_at desc limit 1`, [clinicR]))[0];
+check('and what the clinic claimed is recorded, with the reference it gave',
+  renewEvent?.months === 12 && renewEvent?.reference === 'UPI-QA-1001', JSON.stringify(renewEvent ?? null));
+
+// The refusal that keeps the screen honest: a front desk seat is not an owner.
+await signIn(deskR);
+const deskRenew = await refuse('select public.renew_subscription($1, $2, 1)', [clinicR, 'UPI-QA-1002']);
+check('a front desk seat cannot renew the clinic it works in',
+  /only a clinic owner/i.test(deskRenew), deskRenew || 'ALLOWED');
+
+// A trial is once: a lapsed one cannot be restarted by a button.
+await operatorRows(`update public.clinic_subscriptions set status = 'trial',
+  trial_ends_at = now() - interval '1 day' where clinic_id = $1`, [clinicR]);
+await signIn(ownerR);
+const secondTrial = await refuse('select public.start_trial($1)', [clinicR]);
+check('and a used trial cannot be started again', /already been used/i.test(secondTrial), secondTrial || 'ALLOWED');
+
+// The row itself stays out of reach: the RPCs are the only door, which is what makes
+// re-reading the gate afterwards meaningful.
+await signIn(ownerR);
+const directWrite = await refuse(`update public.clinic_subscriptions set status = 'active' where clinic_id = $1`, [clinicR]);
+check('an owner still cannot write the licence row directly', /permission denied/i.test(directWrite), directWrite || 'ALLOWED');
+await db.exec('reset role');
+}
+
 await db.exec('reset role');
 await db.close();
 console.log(failures.length ? `\nschema-pglite: ${failures.length} failed` : '\nschema-pglite: all checks passed');

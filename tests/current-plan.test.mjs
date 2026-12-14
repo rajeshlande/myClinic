@@ -161,7 +161,10 @@ test('Team branch entitlement and seats follow the effective plan', () => {
 
 test('Plan & data hides the local price and switch when the plan is issued elsewhere', () => {
   const plan = read('../src/components/settings/PlanDataTab.jsx');
-  assert.match(plan, /canChangePlan = store\.mode === 'demo' && !authorityManaged/);
+  // 1.66.0: the switch is offered in a live clinic too — an owner on a clinic that
+  // licenses itself. What still hides it is a plan issued elsewhere, which the server
+  // refuses anyway (`license:managed`).
+  assert.match(plan, /canChangePlan = !authorityManaged && store\.role === 'owner'/);
   assert.match(plan, /open=\{planOpen && canChangePlan\}/);
   assert.match(plan, /Issued by (the platform|Central)/);
   assert.match(plan, /written into this clinic's own subscription row/);

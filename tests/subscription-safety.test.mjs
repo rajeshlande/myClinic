@@ -26,14 +26,28 @@ test('demo never simulates an uncontrolled repeat trial or blank renewal', () =>
   assert.throws(() => demoRenewal({current:{},reference:' '}),/reference/);
   assert.throws(() => demoPlanChange({plan:'solo',usage:{branches:2}}),/Reduce usage/);
 });
-test('live changes are refused at the store and export button navigates to a named partial export', () => {
+test('a live clinic changes its own plan through the server, never through a table write', () => {
   const store=read('src/lib/store.jsx'), banner=read('src/components/LicenseBanner.jsx'), page=read('src/pages/Subscription.jsx');
-  assert.match(store,/Live subscription changes are temporarily disabled/);
-  assert.match(store,/Live subscription renewal is temporarily disabled/);
-  assert.match(store,/Live trials are temporarily disabled/);
-  assert.doesNotMatch(store,/licenceRpc\('(change_plan|renew_subscription|start_trial)'/);
+  const writes=read('src/lib/license-writes.mjs');
+  // The three actions exist in both modes, and the live half is three RPCs.
+  for (const fn of ['change_plan','renew_subscription','start_trial']) {
+    assert.match(writes,new RegExp(`call\\(supabase, '${fn}'`),`license-writes.mjs does not call ${fn}`);
+  }
+  // No browser writes the licence row — the rule schema 41 enforces, restated where a
+  // regression would be introduced.
+  assert.doesNotMatch(writes,/\.from\('clinic_subscriptions'\)/);
+  assert.doesNotMatch(store,/clinic_subscriptions[\s\S]{0,120}?\.(insert|update|upsert)\(/);
+  // The gate is re-read after every licence write, not assumed: the whole point of a
+  // renewal is that the next write stops being refused.
+  assert.match(store,/refreshServerGate\(\);/);
+  // Screens say what a renewal does and does not verify, in both modes.
+  assert.match(page,/Nothing is charged here/);
+  assert.match(page,/the reference is your own record of the payment/);
+  assert.match(page,/record the payment with Record renewal/);
   assert.match(banner,/to="\/app\/patients"/); assert.match(banner,/Open patient register export/);
   assert.doesNotMatch(banner,/getElementById\('license-export'\)/);
   assert.match(page,/Catalogue price \(INR\), not payment/);
   assert.doesNotMatch(page,/Two months free/);
+  // And the old refusal is gone, because it is no longer true.
+  assert.doesNotMatch(store,/temporarily disabled/);
 });

@@ -3,6 +3,42 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.66.0] — 2026-12-14 · schema 45 (no migration)
+
+**A clinic that licenses itself can change its plan and record a renewal from the app again.** The three
+owner actions — change plan, record renewal, start trial — have existed in the database since schema 18/33 and are
+granted to `authenticated`. The app refused all three client-side, with *"temporarily disabled pending payment
+verification and reconciliation"*, so the only way to renew was to ask the platform. Nothing had ever exercised the
+permitted path, which is why the refusal survived this long.
+
+- **The client half is three RPCs and no table write.** `src/lib/license-writes.mjs` calls `change_plan`,
+  `renew_subscription` and `start_trial`; there is deliberately no `from('clinic_subscriptions')` in it. No browser
+  can author a licence — schema 41 revoked the write and the guard trigger would refuse it anyway — so every change
+  lands in `license_events` with an actor and a reference.
+- **A renewal now makes the next save work immediately.** After any licence write the app re-reads the same plain
+  row the write gate reads (`refreshServerGate()`), so a lapsed clinic that pays stops being read-only at once
+  instead of after a reload — the reload was the bug the refusal was hiding.
+- **A plan change touches no date, and the screen says so.** `change_plan` moves `.plan` and `.interval` and its
+  toast reads *"the term is unchanged — record the payment with Record renewal"*, because a clinic told "renewed"
+  discovers the lie at the end of the month.
+- **Nothing is verified.** The reference is the clinic's own claim — UPI UTR, receipt number, bank reference, four
+  characters or more, twelve months maximum — and the dialog and the toast both say *"nothing is charged here"*.
+- **A bound clinic is still refused.** Once a platform subscription is bound, all three raise `license:managed` and
+  the card shows "Check with the platform" instead, unchanged.
+- **Refusals are said in words.** `licenseFailure()` turns the ones a person can act on into sentences — the
+  seat-limit message names the count, the plan and the limit; the reference refusal says what a reference is — and
+  keeps anything it does not recognise as the server's own words, because inventing a friendlier sentence for
+  `JWT expired` sends an owner looking for a payment problem.
+- **Proven, not assumed.** Nine pgLite checks now exercise the permitted path on a real PostgreSQL: an owner starts
+  the trial, changes the plan, is audited; a read-only clinic renews with a reference and becomes writable; a
+  front-desk seat is refused; a used trial cannot restart; a short reference and a thirteen-month renewal are
+  refused; and an owner still cannot write the licence row directly. Thirteen unit tests pin what is sent.
+- The old refusal is deleted from the store, the Subscription screen, Plan & data, and the four tests that pinned
+  it now pin the contract instead.
+
+1,251 tests, 35/35 contributing, schema-pglite with the new licensed-clinic checks, paste rehearsal, build and pages
+green.
+
 ## [1.65.1] — 2026-12-14 · schema 45 (no migration)
 
 **The migration is now tested the way it is applied.** `schema-pglite.mjs` proves the schema applies *from blank* —

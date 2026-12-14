@@ -27,7 +27,10 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
   // a legacy fallback. See docs/PLAN-v1.33.md §15.
   const activePlan = currentPlan(store);
   const authorityManaged = isAuthorityManaged(store);
-  const canChangePlan = store.mode === 'demo' && !authorityManaged;
+  // Same rule as the Subscription screen: an owner on an unbound clinic may change the
+  // plan in either mode. Live, `change_plan()` re-checks the owner and the seat limits
+  // server-side, so this flag is a convenience and never the authority.
+  const canChangePlan = !authorityManaged && store.role === 'owner';
   return (
     <>
         <div className="stack" style={{ gap: 16 }}>
@@ -48,7 +51,7 @@ export default function PlanDataTab({ planOpen, setPlanOpen, resetOpen, setReset
                 {authorityManaged ? (
                   <span className="tiny muted">Plan is issued by the platform and written into this clinic's own subscription row.</span>
                 ) : !canChangePlan ? (
-                  <span className="tiny muted">Live plan changes are temporarily disabled pending server safeguards.</span>
+                  <span className="tiny muted">Only an active clinic owner can change the plan.</span>
                 ) : (
                   <Button variant="primary" icon={Sparkles} onClick={() => setPlanOpen(true)}>Change plan</Button>
                 )}

@@ -119,6 +119,37 @@ the Postgres refusal `license:managed` says, and the app now translates it to
 "managed centrally". Removing a column is a data-loss operation, so the columns
 stay until a migration deliberately drops them.
 
+## Self-service plan change and renewal (1.66.0)
+
+A clinic that licenses itself can change its own plan and record its own renewal from
+Settings → Subscription. Until 1.66.0 the app refused all three actions client-side — the
+database had allowed them since schema 18/33, and nothing had ever exercised the permitted
+path. The client half is `src/lib/license-writes.mjs`; it is three RPC calls and no table
+write.
+
+| Action | Function | What it decides |
+|---|---|---|
+| Change plan | `change_plan(clinic, plan, interval, billing)` | moves `.plan` and `.interval`, stores the six billing fields, refuses a plan whose seat limit the clinic exceeds, and **touches no date** — a term is what a renewal buys |
+| Record renewal | `renew_subscription(clinic, reference, months)` | `status = 'active'`, extends from the later of today and the current end, requires a reference of four characters or more, caps a self-renewal at twelve months, logs the claim in `license_events` |
+| Start trial | `start_trial(clinic)` | one 14-day trial per clinic, at `growth`; a second attempt is refused |
+
+Three things this deliberately does **not** do:
+
+* **It verifies no payment.** The reference is what the clinic says it collected — a UPI
+  UTR, a receipt number, a bank reference. The screen says so in the dialog and in the
+  toast, because a clinic told "payment verified" would reconcile nothing.
+* **It writes no licence row.** `clinic_subscriptions` is revoked from `authenticated`
+  since schema 41 and the guard trigger would refuse it anyway; the only doors are these
+  RPCs, so every change lands in `license_events` with an actor.
+* **It cannot outrank a platform licence.** Once `authority_subscription_id` is set, all
+  three raise `license:managed` and the screen shows "Check with the platform" instead.
+
+After each write the app re-reads the same plain row the write gate reads
+(`refreshServerGate()`), so a renewal makes the next save work immediately instead of
+after a reload. A refusal arrives as `licenseFailure()`'s sentence — the seat-limit message
+names the count, the plan and the limit, and the reference refusal names what a reference
+is.
+
 ## The diagnostic card (Settings → Subscription, owners only)
 
 The central project inserts a machine row **only on the allowed path**. Every

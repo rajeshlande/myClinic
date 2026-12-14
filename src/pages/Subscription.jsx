@@ -48,7 +48,15 @@ export default function Subscription() {
   const checkQueuedAt = license?.syncRequestedAt ?? null;
 
   const isOwner = store.role === 'owner' && store.currentStaff?.active !== false;
-  const canChangeLocally = store.mode === 'demo' && !authorityManaged && isOwner;
+  /**
+   * Self-service is the same shape in both modes: an active owner, and no licence
+   * authority bound. Live, the database decides the rest — `change_plan()` and
+   * `renew_subscription()` check the owner again server-side, refuse once a platform
+   * subscription is bound, and cap a self-renewal at twelve months. The demo cannot
+   * refuse any of that, so it is the one place this screen may disagree with the server.
+   */
+  const canSelfServe = !authorityManaged && isOwner;
+  const live = store.mode === 'live';
   const writable = canWrite(license);
   const plan = currentPlan(store);
   const seats = store.licenseSeats ?? [];
@@ -65,7 +73,12 @@ export default function Subscription() {
     setBusy(true);
     try {
       await store.changePlan({ plan: open, interval: shopPeriod, billing });
-      toast.success(`Demo plan set to ${PLANS.find((p) => p.id === open)?.name}. No payment was processed; the recorded term is unchanged.`);
+      const name = PLANS.find((p) => p.id === open)?.name ?? 'the plan';
+      // The term is deliberately not part of a plan change: saying "renewed" here would
+      // be the exact lie a clinic discovers when the month ends and writes are refused.
+      toast.success(live
+        ? `Plan recorded as ${name}. The term is unchanged — record the payment with Record renewal.`
+        : `Demo plan set to ${name}. No payment was processed; the recorded term is unchanged.`);
       setOpen(null);
     } catch (e) {
       toast.error(e.message ?? 'Could not change the plan.');
@@ -78,8 +91,11 @@ export default function Subscription() {
     try {
       // The term comes from the subscription, not from the dialog's price toggle:
       // a yearly clinic that had been browsing monthly prices still buys a year.
-      await store.renewSubscription({ reference: reference.trim(), months: term.months });
-      toast.success('Demo renewal recorded. No real payment was processed.');
+      const row = await store.renewSubscription({ reference: reference.trim(), months: term.months });
+      const until = row?.ends_at ?? row?.current_period_end;
+      toast.success(live
+        ? `Renewal recorded${until ? ` to ${formatExpiry(until)}` : ''}. Nothing was charged — the reference is your own record of the payment.`
+        : 'Demo renewal recorded. No real payment was processed.');
       setRenewOpen(false); setReference('');
     } catch (e) {
       toast.error(e.message ?? 'Could not renew the subscription.');
@@ -244,18 +260,24 @@ export default function Subscription() {
               ) : (
                 <span className="tiny muted">Only the clinic owner can ask for a licence check.</span>
               )
-            ) : canChangeLocally ? (
+            ) : canSelfServe ? (
               <>
                 <Button variant="primary" icon={Sparkles} onClick={() => setOpen(plan)}>Change plan</Button>
-                <Button variant="subtle" icon={CalendarClock} onClick={() => setRenewOpen(true)}>Record demo renewal</Button>
+                <Button variant="subtle" icon={CalendarClock} onClick={() => setRenewOpen(true)}>
+                  {live ? 'Record renewal' : 'Record demo renewal'}
+                </Button>
               </>
             ) : (
-              <span className="tiny muted">{store.mode === 'live' ? 'Live plan changes, trials and renewal recording are temporarily disabled pending server safeguards. Contact the subscription provider.' : 'Only an active clinic owner can change the demo subscription.'}</span>
+              <span className="tiny muted">
+                {live
+                  ? 'Only an active clinic owner can change the subscription.'
+                  : 'Only an active clinic owner can change the demo subscription.'}
+              </span>
             )}
             <Button variant="ghost" icon={Download} onClick={exportBilling}>Export summary</Button>
-            {canChangeLocally && !writable && !store.subscription?.trial_ends_at && !store.subscription?.trial_started_at && !store.subscription?.current_period_end ? (
-              <Button variant="subtle" icon={BadgeCheck} onClick={() => store.startTrial().then(() => toast.success('Trial restarted.')).catch((e) => toast.error(e.message))}>
-                Restart 14-day trial
+            {canSelfServe && !writable && !store.subscription?.trial_ends_at && !store.subscription?.trial_started_at && !store.subscription?.current_period_end ? (
+              <Button variant="subtle" icon={BadgeCheck} onClick={() => store.startTrial().then(() => toast.success('14-day trial started.')).catch((e) => toast.error(e.message))}>
+                Start 14-day trial
               </Button>
             ) : null}
             <span className="tiny faint mono" style={{ marginLeft: 'auto' }}>build v{APP_VERSION}</span>
@@ -302,12 +324,12 @@ export default function Subscription() {
                   <Button
                     variant={p.popular ? 'primary' : 'subtle'}
                     block
-                    disabled={!canChangeLocally}
+                    disabled={!canSelfServe}
                     onClick={() => setOpen(p.id)}
                   >
                     {authorityManaged
                       ? 'Issued by the platform'
-                      : store.mode === 'live' ? 'Live changes paused' : cost?.direction === 'upgrade' ? 'Switch demo plan' : cost?.direction === 'downgrade' ? 'Switch demo plan' : 'Switch'}
+                      : live ? `Switch to ${p.name}` : `Switch demo to ${p.name}`}
                   </Button>
                 )}
                 {cost && !current ? (
@@ -378,34 +400,45 @@ export default function Subscription() {
 
           <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5 }}>
             <IndianRupee size={14} />
-            <span className="tiny">Demo only: switching changes the local plan and interval, preserving the existing status and term. No payment, tax or proration is calculated.</span>
+            <span className="tiny">
+              {live
+                ? 'Switching moves the plan and the billing interval on this clinic’s own subscription row, preserving its status and term. No payment, tax or proration is calculated, and the database refuses a plan its seat count does not fit.'
+                : 'Demo only: switching changes the local plan and interval, preserving the existing status and term. No payment, tax or proration is calculated.'}
+            </span>
           </div>
 
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={() => setOpen(null)}>Cancel</Button>
             <Button variant="primary" loading={busy} onClick={buy} icon={CreditCard}>
-              {open && open === plan ? 'Update demo plan' : `Switch demo to ${PLANS.find((p) => p.id === open)?.name ?? ''}`}
+              {open && open === plan ? 'Update plan' : `Switch to ${PLANS.find((p) => p.id === open)?.name ?? ''}`}
             </Button>
           </div>
         </div>
       </Modal>
 
       {/* ---------------------------------------------------------- renewal modal */}
-      <Modal open={renewOpen} onClose={() => setRenewOpen(false)} title="Record a demo renewal">
+      <Modal open={renewOpen} onClose={() => setRenewOpen(false)} title={live ? 'Record a renewal' : 'Record a demo renewal'}>
         <div className="stack" style={{ gap: 12 }}>
           <p className="small muted" style={{ margin: 0 }}>
             Renews from {license?.endsAt && new Date(license.endsAt) > new Date() ? formatExpiry(license.endsAt) : 'today'} for{' '}
             <strong>{term.label}</strong> at{' '}
             <strong className="mono">{money(planPrice(plan, { interval: period }))}</strong> — the clinic is on{' '}
-            <strong>{period}</strong> billing. This is fictional and does not process or verify a payment.
+            <strong>{period}</strong> billing.{' '}
+            {live
+              ? 'Nothing is charged here: this records the payment you have already taken, and the reference below is your own record of it.'
+              : 'This is fictional and does not process or verify a payment.'}
           </p>
           <label className="field" style={{ margin: 0 }}>
-            <span className="tiny muted">New demo reference (at least 4 characters)</span>
+            <span className="tiny muted">
+              {live ? 'Payment reference — UPI UTR, receipt number or bank reference (at least 4 characters)' : 'New demo reference (at least 4 characters)'}
+            </span>
             <input className="input" placeholder="e.g. UPI 4213… / INV-8891" value={reference} onChange={(e) => setReference(e.target.value)} />
           </label>
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={() => setRenewOpen(false)}>Cancel</Button>
-            <Button variant="primary" loading={busy} onClick={renew} icon={ReceiptText}>Record demo renewal</Button>
+            <Button variant="primary" loading={busy} onClick={renew} icon={ReceiptText} disabled={reference.trim().length < 4}>
+              {live ? 'Record renewal' : 'Record demo renewal'}
+            </Button>
           </div>
         </div>
       </Modal>

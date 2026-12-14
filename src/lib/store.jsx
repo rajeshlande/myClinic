@@ -24,6 +24,7 @@ import { bootPlan } from './session-identity.mjs';
 import { useWarmStart } from './use-warm-start.js';
 import { clinicSlug } from './public-booking.mjs';
 import { TRIAL_DAYS, seatUsage } from './license.mjs';
+import { changePlanLive, renewLive, startTrialLive } from './license-writes.mjs';
 import {
   assertCanWrite, demoPlanChange, demoRenewal, demoTrial,
   resolveLicense, seatUsageCounts, writeGate, licenceDisagreement, reconcileWriteGate, canWriteFromRow,
@@ -578,26 +579,41 @@ export function StoreProvider({ children, session }) {
    */
   const [serverCanWrite, setServerCanWrite] = useState(null);
   const clinicIdForLicense = state.clinic?.id ?? null;
+  /**
+   * Read the row the write path will read — and read it *again* after a licence write.
+   *
+   * Renewing a lapsed clinic is the one action whose whole point is that the server's
+   * answer changes: before it, every write is refused; after it, none are. Leaving this
+   * to the next page load would leave the clinic read-only until a reload, which reads
+   * as "the renewal did not work".
+   */
+  const refreshServerGate = useCallback(async () => {
+    if (mode !== 'live' || !supabase) { setServerCanWrite(null); return null; }
+    const clinicId = stateRef.current.clinic?.id;
+    if (!clinicId) { setServerCanWrite(null); return null; }
+    try {
+      // A plain read of the row staff may already see. Deliberately **not** `license_state()`:
+      // that function inserts a trial row when one is missing, so asking it a question changes
+      // the answer (and once minted a licence for a clinic that had none — 1.47.6).
+      const { data, error } = await supabase.from('clinic_subscriptions')
+        .select('status, current_period_end, trial_ends_at')
+        .eq('clinic_id', clinicId)
+        .maybeSingle();
+      if (error) return null;
+      const answer = canWriteFromRow(data ?? null);
+      setServerCanWrite(answer);
+      return answer;
+    } catch {
+      // Offline or an older database: leave it unread, which never blocks a write.
+      return null;
+    }
+  }, [mode]);
+
   useEffect(() => {
     if (mode !== 'live' || !supabase || !clinicIdForLicense) { setServerCanWrite(null); return; }
-    let cancelled = false;
-    (async () => {
-      try {
-        // A plain read of the row staff may already see. Deliberately **not** `license_state()`:
-        // that function inserts a trial row when one is missing, so asking it a question changes
-        // the answer (and once minted a licence for a clinic that had none — 1.47.6).
-        const { data, error } = await supabase.from('clinic_subscriptions')
-          .select('status, current_period_end, trial_ends_at')
-          .eq('clinic_id', clinicIdForLicense)
-          .maybeSingle();
-        if (cancelled || error) return;
-        setServerCanWrite(canWriteFromRow(data ?? null));
-      } catch {
-        // Offline or an older database: leave it unread, which never blocks a write.
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [mode, clinicIdForLicense]);
+    // `refreshServerGate` never rejects: it answers null when it cannot read.
+    refreshServerGate();
+  }, [mode, clinicIdForLicense, refreshServerGate]);
 
   /**
    * The server-confirmed writes (patients, tokens, bookings) live in `confirmed-writes.mjs`.
@@ -980,17 +996,39 @@ export function StoreProvider({ children, session }) {
   }, [mode, userId]);
 
 
+  /**
+   * Change the plan. Live, this is `change_plan()`: it moves the plan and the interval,
+   * refuses a plan the clinic's seats do not fit, refuses entirely once a licence
+   * authority is bound, and touches no date — the term is what a renewal buys.
+   */
   const changePlan = useCallback(async ({ plan, interval = 'monthly', billing = {} }) => {
-    if (mode !== 'demo') throw new Error('Live subscription changes are temporarily disabled pending payment and server-authorization safeguards. No change was saved.');
-    assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
-    return applyLicense(demoPlanChange({ current: stateRef.current.subscription, plan, interval, billing, usage: seatUsageCounts(stateRef.current.staff, stateRef.current.branches) }));
-  }, [mode, applyLicense, session]);
+    if (mode === 'demo') {
+      assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
+      return applyLicense(demoPlanChange({ current: stateRef.current.subscription, plan, interval, billing, usage: seatUsageCounts(stateRef.current.staff, stateRef.current.branches) }));
+    }
+    const row = await changePlanLive(supabase, stateRef.current.clinic?.id, { plan, interval, billing });
+    await refreshServerGate();
+    return applyLicense(row);
+  }, [mode, applyLicense, session, refreshServerGate]);
 
+  /**
+   * Record a payment and extend the term. Live, `renew_subscription()` requires a
+   * reference of four characters or more, caps a self-renewal at twelve months, starts
+   * from the later of today and the current end, and logs what was claimed in
+   * `license_events`. It verifies nothing — the reference is the clinic's own claim,
+   * and the screen says so rather than implying a payment was checked.
+   */
   const renewSubscription = useCallback(async ({ reference = '', months = null } = {}) => {
-    if (mode !== 'demo') throw new Error('Live subscription renewal is temporarily disabled pending payment verification and reconciliation. No renewal was recorded.');
-    assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
-    return applyLicense(demoRenewal({ current: stateRef.current.subscription, months, reference }));
-  }, [mode, applyLicense, session]);
+    if (mode === 'demo') {
+      assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
+      return applyLicense(demoRenewal({ current: stateRef.current.subscription, months, reference }));
+    }
+    const row = await renewLive(supabase, stateRef.current.clinic?.id, { reference, months });
+    // The point of a renewal is that the next write is allowed; ask the server again
+    // instead of assuming, and let the banner read the same row the write path does.
+    await refreshServerGate();
+    return applyLicense(row);
+  }, [mode, applyLicense, session, refreshServerGate]);
 
   /**
    * Ask the server to have the platform re-check this clinic.
@@ -1018,10 +1056,14 @@ export function StoreProvider({ children, session }) {
   }, [mode, loadLive]);
 
   const startTrial = useCallback(async () => {
-    if (mode !== 'demo') throw new Error('Live trials are temporarily disabled pending server-authorization safeguards.');
-    assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
-    return applyLicense(demoTrial({ current: stateRef.current.subscription }));
-  }, [mode, applyLicense, session]);
+    if (mode === 'demo') {
+      assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
+      return applyLicense(demoTrial({ current: stateRef.current.subscription }));
+    }
+    const row = await startTrialLive(supabase, stateRef.current.clinic?.id);
+    await refreshServerGate();
+    return applyLicense(row);
+  }, [mode, applyLicense, session, refreshServerGate]);
 
   /**
    * The drug directory (schema 14), searched on the server, or nothing at all.

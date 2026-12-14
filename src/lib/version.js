@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.65.1';
+export const APP_VERSION = '1.66.0';
 export const SCHEMA_VERSION = 45;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.66.0', date: '2026-12-14', schema: 45,
+    highlights: [
+      'A clinic that runs its own licence can change its plan and record a renewal again — the plan screen had been refusing in a live clinic since the safeguard was added.',
+      'Recording a renewal makes the next save work immediately, instead of after a reload.',
+      'Nothing is charged or verified: the reference is your own record of the payment, and the screen says so.',
+    ],
+  },
   {
     version: '1.65.1', date: '2026-12-14', schema: 45,
     highlights: [
