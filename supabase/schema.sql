@@ -40,6 +40,7 @@
 --  §26  who wrote this, who looked      attribution columns + append-only audit
 --  §27  a confirmed email claims a seat  accept_invite() refuses an unverified address
 --  §28  the schema version is not public  metadata off the wire; guardian consent
+--  §48  the caller dimension is a hop  the edge's address, not the caller's claim
 --
 -- ── Versioning ───────────────────────────────────────────────────────────────
 --   `public.app_schema_version()` reports this schema. The app compares it with
@@ -98,6 +99,7 @@
 --    45  a token the patient can ask for      v1.65.0
 --    46  the waiting room, without the names  v1.67.0
 --    47  the boundary asks for the factor      v1.80.0
+--    48  the caller dimension is a hop        v1.83.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -12408,11 +12410,12 @@ end $migration46$;
 --   public_cancel_booking  40                          (20)
 --   public_booking_token   60                          (20)
 --
--- Honest about what this does not fix: `anon_caller_ip()` takes the first hop of `x-forwarded-for`, and
--- whether the platform replaces that header or appends to it is a fact about the proxy that cannot be read
--- from this repository. `docs/SECURITY-TESTS.md` §1 is the two-burst test that settles it. If the proxy
--- appends, the address dimension is spoofable and the device budget plus the per-clinic 40-an-hour cap are
--- what remain — which is why the clinic-wide cap is the ceiling that actually protects a diary.
+-- Honest about what this block did not fix: `anon_caller_ip()` at the time took the first hop of
+-- `x-forwarded-for`, and whether the platform replaces that header or appends to it was a fact about the
+-- proxy that could not be read from this repository. `docs/SECURITY-TESTS.md` §1 is the two-burst test that
+-- settled it: the header passed through, so the address dimension was spoofable and the device budget plus
+-- the per-clinic 40-an-hour cap were what remained. **§48 replaces that function** — this paragraph is kept
+-- as the record of what 47 shipped, and the address budgets below needed no change to inherit the fix.
 --
 -- **Not in this block, on purpose.** `data:export` has no server RPC to guard: an export is row-level reads
 -- the policies already scope. `save_staff` is `team:write`, which the client's step-up policy does not name,
@@ -12658,5 +12661,108 @@ begin
     notes = 'the boundary asks for the factor: the four money doors enforce the step-up the screens have asked for since 1.72.0, and the public booking doors count per address as well as per device'
    where schema_version < 47;
 end $migration47$;
+
+-- =============================================================================
+-- §48 · THE CALLER DIMENSION IS A HOP, NOT A CLAIM
+--
+-- S-6, and the last open item of the tier-5 audit. §24 keyed every per-caller budget on the first
+-- element of `x-forwarded-for`, which is a string the caller sends. The two-burst test in
+-- docs/SECURITY-TESTS.md §1 measured what that was worth on the live project: twenty-five calls with
+-- the header held still were refused at the limit, and twenty-five calls with the header rotated one
+-- digit at a time were all allowed. The proxy passes the header through rather than replacing it, so
+-- the first element was the caller's own choice and every per-caller budget in §24 — and the address
+-- half of §47's, which calls this same function — was per-request in practice.
+--
+-- The replacement asks a smaller question: which value in this request did *the edge* write? Two
+-- answers, in order of trust:
+--
+--   1. `cf-connecting-ip` — set by Cloudflare as the request enters, and replaced rather than
+--      appended, so a caller who sends it has wasted their keystrokes.
+--   2. The **last** element of `x-forwarded-for`. With a proxy in front, the tail is the hop that
+--      proxy appended: a caller can prepend as many addresses as they like and cannot remove that
+--      one. It is also correct when the proxy replaces the header outright, because then the tail is
+--      the only element there is.
+--
+-- Both live in `request.headers`, which PostgREST fills from the request, so no deployment changes:
+-- the same function name, the same signature, the same callers, and a project at 47 is fixed by this
+-- block without the wrappers being redefined.
+--
+-- What it does not fix, and does not pretend to: a clinic whose patients share one network share one
+-- address, so a busy front desk can reach the per-address ceiling on the public booking page. That
+-- trade is deliberate — a shared bucket costs somebody a wait, a key the caller chooses costs nothing
+-- at all — and the numbers stay generous because the clinic-wide 40-an-hour cap is the real ceiling on
+-- a diary. A genuine IP-level limit still belongs at the edge.
+--
+-- It also does not make `p_client` trustworthy, and does not try: the device budgets inside the
+-- booking doors are still keyed on a value the browser chooses. They are the *per-device* dimension
+-- and they are paired with the address dimension precisely so that rotating either one alone no
+-- longer resets anything.
+-- =============================================================================
+do $migration48$
+begin
+  if public.app_schema_version() >= 48 then
+    raise notice 'schema 48 (caller dimension) already applied - skipping';
+    return;
+  end if;
+
+  execute $sql48$
+  create or replace function public.anon_caller_ip()
+  returns text language plpgsql stable set search_path = public as $fn$
+  declare
+    v_headers jsonb;
+    v_value text;
+  begin
+    begin
+      v_headers := current_setting('request.headers', true)::jsonb;
+    exception when others then
+      -- A malformed or absent header blob is not worth raising on the public booking page; it just
+      -- means the caller dimension is unavailable for this request.
+      return '';
+    end;
+    if v_headers is null then
+      return '';
+    end if;
+
+    -- 1. The edge's own header. Replaced on the way in, so a value here is the address the edge saw.
+    v_value := nullif(btrim(coalesce(v_headers ->> 'cf-connecting-ip', '')), '');
+
+    -- 2. Otherwise the hop the proxy appended: the last non-empty element, never the first.
+    if v_value is null then
+      select nullif(btrim(t.part), '') into v_value
+        from unnest(string_to_array(coalesce(v_headers ->> 'x-forwarded-for', ''), ','))
+             with ordinality as t(part, ord)
+       where nullif(btrim(t.part), '') is not null
+       order by t.ord desc
+       limit 1;
+    end if;
+
+    if v_value is null then
+      return '';
+    end if;
+
+    -- Keep only what an address can contain. Anything else in the header — a port, a bracketed IPv6,
+    -- a quote, a word — is dropped rather than becoming part of a key nobody can reproduce.
+    v_value := regexp_replace(v_value, '[^0-9a-fA-F:.]', '', 'g');
+    if v_value = '' then
+      return '';
+    end if;
+    return left(v_value, 64);
+  end $fn$;
+
+  -- Still internal: nothing outside these SECURITY DEFINER bodies may read it, and create-or-replace
+  -- keeps the existing grants, so this line restates a fact rather than changing one.
+  revoke all on function public.anon_caller_ip() from public, anon, authenticated;
+  $sql48$;
+
+  -- ------------------------------------------------------------ the ledger and the version
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (48, 'caller-dimension-is-a-hop', '1.83.0',
+          'anon_caller_ip() reads cf-connecting-ip, or the last element of x-forwarded-for, instead of the first; the per-address budgets added in 47 and the per-caller budgets from 24 stop being keyed on a string the caller types, without any wrapper being redefined')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 48, applied_at = now(),
+    notes = 'the caller dimension is a hop, not a claim: the address budgets read the header the edge writes, so rotating a spoofed x-forwarded-for no longer resets a public booking, lookup, token or cancel budget'
+   where schema_version < 48;
+end $migration48$;
 
 commit;

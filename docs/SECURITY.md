@@ -292,14 +292,32 @@ guessing one is hopeless; the four digits are only 10⁴, which is the real atta
 per caller *and* 12/hour per reference, exhausting one booking's four digits takes ~833
 hours, while a patient who mistypes twice sees nothing.
 
-**What "caller" means, and its limit.** The primary key is the platform's
-`x-forwarded-for` (first hop), read from PostgREST's `request.headers` GUC; when that header
-is absent the RPC falls back to the per-browser device token the client sends as `p_client`.
-Neither is stored — the key is a SHA-256 digest. This is a speed bump, not a wall: an
-attacker who can rotate source addresses *and* device tokens is limited only by the
-per-reference counters, which is exactly why those are the tightest numbers in the table.
-A real IP-level limit belongs at the edge (a Cloudflare rate-limiting rule on
-`/rest/v1/rpc/public_*`), and that remains open.
+**What "caller" means, and its limit.** Two different keys carry the word, and they are
+counted separately on purpose.
+
+*Per device* is `p_client`, the token the browser generates and sends. It is a value the
+caller chooses, and it is worth exactly what that costs — which is nothing. It exists so a
+single browser that retries does not punish the clinic's whole waiting room.
+
+*Per address* is `anon_caller_ip()` (schema 48), read from PostgREST's `request.headers` GUC:
+`cf-connecting-ip` when the edge sets it, otherwise the **last** element of
+`x-forwarded-for` — the hop a proxy appends and a caller cannot remove. Neither value is
+stored; the key is a SHA-256 digest.
+
+Schema 24 keyed these budgets on the *first* element of `x-forwarded-for` instead, and
+`SECURITY-TESTS.md` §1 measured what that was worth on the live project: twenty-five calls
+with the header held still were refused, twenty-five with it rotated one digit at a time
+were all allowed. The header is passed through, not replaced, so the first element was the
+caller's own string and those limits were per request. Schema 48 fixes the key; the limits
+themselves did not change.
+
+**The trade, stated plainly.** Everybody behind one network shares one address, so a busy
+front desk on a shared connection can reach the per-address ceiling on the booking page.
+That is why those ceilings are generous — 30 to 60 an hour — and why the clinic-wide
+40-an-hour cap, counted from appointments rather than attempts, remains the real ceiling on
+a diary. A limit that a caller can reset at will is not a limit; a limit that can cost a
+patient a wait is. The second is what exists, and a genuine IP-level limit still belongs at
+the edge (a Cloudflare rate-limiting rule on `/rest/v1/rpc/public_*`), which remains open.
 
 **Bounded by construction.** `public.anon_rate_counters` holds at most 4096 rows per bucket
 — one fixed ring, keyed by a hash of the caller, overwritten as windows expire. There is no

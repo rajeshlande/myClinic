@@ -254,9 +254,10 @@ export function rememberedBookingPhone(ref) {
 /**
  * The device token the database counts against (SEC-09). Not an identity — nothing is
  * authorised by it — just a stable string so one browser cannot spend another browser's
- * attempt budget, and so a cleared cache is the first thing a script has to do. The
- * server prefers the platform's x-forwarded-for when there is one and hashes whichever
- * it gets; this only ever leaves the device as a key.
+ * attempt budget, and so a cleared cache is the first thing a script has to do. Since
+ * schema 48 the server also counts the address the edge saw, separately, so rotating this
+ * value alone no longer buys a fresh budget — the two dimensions are paired on purpose.
+ * This only ever leaves the device as a key; nothing is authorised by it.
  */
 const DEVICE_KEY = 'myclinic.anon.device';
 

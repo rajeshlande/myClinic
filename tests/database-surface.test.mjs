@@ -19,6 +19,9 @@ import { dirname, join } from 'node:path';
  *    `medicines_read`, which is the shared drug catalogue and has no clinic in it.
  * 3. Exactly eight functions are executable by `anon`, and they are the eight patient-facing doors.
  *    A ninth arriving quietly is the defect this test names.
+ * 4. The caller key is the hop the proxy appended, not the element the caller wrote. S-6 measured the
+ *    opposite and the measurement is the reason this test exists: the first element of `x-forwarded-for`
+ *    is a string the caller chooses, so a limit keyed on it is a limit per request.
  */
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -89,4 +92,25 @@ test('exactly the eight patient-facing doors are executable by anon', () => {
     'public_clinic_profile',
     'public_waiting_board',
   ], 'the anonymous surface changed');
+});
+
+test('the caller key is the hop the edge appended, never the first element of the header', () => {
+  // The live definition: `create or replace` means the last one wins, so that is the one that runs when a
+  // project pastes the file. The first definition (§24) is kept as the record of what 1.46 shipped.
+  const heads = [...SQL.matchAll(/create\s+or\s+replace\s+function\s+public\.anon_caller_ip\s*\(\s*\)/gi)]
+    .map((m) => m.index);
+  assert.ok(heads.length >= 2, `expected the 24 definition and the 48 replacement, found ${heads.length}`);
+  const live = SQL.slice(heads.at(-1), heads.at(-1) + 3000);
+
+  assert.match(live, /cf-connecting-ip/, 'the header the edge writes is the first choice, not an alternative');
+  assert.match(live, /order\s+by\s+[a-z_.]+\s+desc/i, 'the tail of the chain is the hop the proxy appended');
+  assert.match(live, /returns\s+text/i, 'the signature the six public doors call is unchanged');
+  assert.doesNotMatch(live, /split_part/i, 'the first element of the header is the caller\'s own string (S-6)');
+
+  // And the class, not just the instance: nothing after the fix may read the first element of the header.
+  const fixedAt = SQL.indexOf('§48 · THE CALLER DIMENSION');
+  assert.ok(fixedAt > 0, 'the §48 block is where the fix lives');
+  const after = SQL.slice(fixedAt);
+  assert.doesNotMatch(after, /split_part\s*\([\s\S]{0,160}x-forwarded-for/i,
+    'a migration after the fix reads the first hop again — that is S-6 returning under a new name');
 });

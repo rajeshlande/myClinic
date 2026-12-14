@@ -3,6 +3,43 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.83.0] — 2026-12-14 · schema 48
+
+**The speed limit on the public booking pages now counts an address the caller cannot type.**
+
+The last open finding of the security audit, and the only item in the plan that exists because a measurement came back
+the wrong way. Since schema 24, every per-caller budget was keyed on `anon_caller_ip()`, and that function read the
+*first* element of `x-forwarded-for`. `docs/SECURITY-TESTS.md` §1 asked whether the proxy replaces that header or
+passes it through: twenty-five calls with the header held still were refused at the limit; twenty-five calls with the
+header rotated one digit at a time were all allowed. The proxy passes it through, so the first element was the caller's
+own string and `token:caller`, `lookup:caller`, `cancel:caller` and `book:caller` — and every per-address budget added
+in schema 47, which calls the same function — were per-request in practice.
+
+| | before | after |
+|---|---|---|
+| where the key comes from | the first element of `x-forwarded-for`, which the caller writes | `cf-connecting-ip`, which the edge writes, and otherwise the **last** element of the chain |
+| a caller rotating the header | a fresh budget per request | the same budget: the tail is the hop the proxy appended |
+| `anon_caller_ip()` | 16 lines, `split_part(…, ',', 1)` | the same signature, the same six callers, no wrapper redefined |
+| the address sweep in the gate | 61 of 62 attempts, honest header | 61 of 62 attempts, **and** 61 of 62 with the first element spoofed on every call |
+
+- **No wrapper changed.** Schema 47 put its address budgets in front of the four public doors; all four call
+  `anon_caller_ip()`, so replacing that one function fixes them together. A project at 47 is brought to 48 by this block
+  alone — nothing is dropped, nothing is copied.
+- **Two answers, in order of trust.** `cf-connecting-ip` first, because Cloudflare replaces rather than appends it; then
+  the last non-empty element of `x-forwarded-for`, because a caller can prepend elements and cannot remove the one the
+  proxy added. An element with no address in it is dropped, and a header with no address at all leaves the caller
+  dimension unavailable rather than putting every caller in one bucket.
+- **The trade is written down, not hidden.** A clinic whose patients share one network share one address, so a busy
+  front desk can reach the per-address ceiling on the booking page. That is why those ceilings are generous (30–60 an
+  hour) and why the clinic-wide 40-an-hour cap remains the real ceiling on a diary.
+- **What is still true.** `p_client` is still a value the browser chooses, and the device budgets are still keyed on it;
+  the address dimension exists so that rotating *either* one alone resets nothing. A genuine IP-level limit still belongs
+  at the edge.
+
+The gate is now **1,379 tests across 136 files** plus **351 schema checks**, and the two that would catch this returning
+are new: a fourth surface test that fails if any migration after §48 reads the first hop again, and a sixty-two-attempt
+spoofed sweep that must be refused at 60.
+
 ## [1.82.0] — 2026-12-14 · schema 47 (no schema change)
 
 **The landing page now shows the thing it is selling, and the audit finishes with three checks that can fail.**

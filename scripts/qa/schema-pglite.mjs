@@ -170,8 +170,27 @@ await db.exec(`set "request.headers" = '{"x-forwarded-for": "203.0.113.9, 10.0.0
 const withHeader = (await rows('select public.anon_caller_ip() as ip'))[0].ip;
 await db.exec('reset "request.headers"');
 const withoutHeader = (await rows('select public.anon_caller_ip() as ip'))[0].ip;
-check('the caller key comes from the platform header, first hop only', withHeader === '203.0.113.9', withHeader);
+check('the caller key is the hop the proxy appended, not the one the caller wrote', withHeader === '10.0.0.1', withHeader);
 check('with no header it degrades to the device key rather than failing', withoutHeader === '');
+
+// ---- schema 48 · the caller dimension is a hop, not a claim
+// S-6 measured the opposite of what §24 assumed: the proxy passes x-forwarded-for through, so its first
+// element was the caller's own string and every per-caller budget was really per-request. The replacement
+// reads the edge's own header, or the tail of the chain — the one element a caller cannot remove.
+async function callerKey(headers) {
+  await db.exec(`select set_config('request.headers', $qa$${headers}$qa$, false)`);
+  const ip = (await rows('select public.anon_caller_ip() as ip'))[0].ip;
+  await db.exec('reset "request.headers"');
+  return ip;
+}
+const spoofA = await callerKey('{"x-forwarded-for": "203.0.113.1, 10.0.0.1"}');
+const spoofB = await callerKey('{"x-forwarded-for": "203.0.113.2, 10.0.0.1"}');
+check('rotating the element the caller controls leaves the key where it was',
+  spoofA === spoofB && spoofA === '10.0.0.1', `${spoofA} then ${spoofB}`);
+const edgeHeader = await callerKey('{"cf-connecting-ip": "192.0.2.44", "x-forwarded-for": "203.0.113.1, 10.0.0.1"}');
+check('the header the edge writes wins over anything in the forwarding chain', edgeHeader === '192.0.2.44', edgeHeader);
+const junkHeader = await callerKey('{"x-forwarded-for": ", ,"}');
+check('a header with no address in it leaves the caller dimension unavailable rather than shared', junkHeader === '');
 
 await rows(`select public.anon_rate_hit('flood', 'key-' || g, 1000000, 3600) from generate_series(1, 5000) g`);
 const ring = (await rows("select count(*) as n from public.anon_rate_counters where bucket = 'flood'"))[0].n;
@@ -1977,6 +1996,22 @@ check('and the first sixty answered like a wrong reference, not like a refusal',
 await db.exec(`select set_config('request.headers', '{"x-forwarded-for": "198.51.100.8"}', false)`);
 const otherAddress = await attempt('public_booking_lookup', ['SUNR-NOSUCH01', '0000', 'qa-rotating-client-0']);
 check('another address is unaffected — the budget is per address', otherAddress?.found === false, JSON.stringify(otherAddress));
+await db.exec('reset "request.headers"');
+
+// ---- schema 48 · the attack S-6 measured, run again against the fixed function
+// Sixty-two references, a fresh device key each time, and a fresh *spoofed* first element each time with one
+// real address at the tail. Before 48 every one of these bought a new budget; now the tail is the key, so the
+// sweep must be refused at 60 exactly as the honest single-header sweep above was.
+const spoofing = [];
+for (let i = 0; i < 62; i += 1) {
+  await db.exec(`select set_config('request.headers', '{"x-forwarded-for": "203.0.113.${(i % 250) + 1}, 198.51.100.99"}', false)`);
+  spoofing.push(await attempt('public_booking_lookup', [`SUNR-SPOOF${String(i).padStart(2, '0')}`, '0000', `qa-spoof-client-${i}`]));
+}
+const spoofTripped = spoofing.findIndex((r) => /booking:slow/.test(r?.refused ?? ''));
+check('a rotating spoofed first element no longer resets the address budget (S-6, fixed)',
+  spoofTripped === 60, `first refusal at attempt ${spoofTripped + 1} of 62`);
+check('and the sixty that answered first still answered like a wrong reference',
+  spoofing.slice(0, 60).every((r) => r && r.found === false));
 await db.exec('reset "request.headers"');
 
 await db.exec('reset role');

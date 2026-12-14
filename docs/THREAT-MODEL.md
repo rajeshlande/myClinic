@@ -122,7 +122,7 @@ Not an asset: the anon key. It is public by design, in the bundle, and confers n
 | risk | severity | owner / tracked item |
 |---|---|---|
 | the headers depend on a deploy that has not happened yet | medium | `docs/DEPLOY-CLOUDFLARE-PAGES.md`, plan T4-1 |
-| the address budget assumes the true client address reaches the database | low-medium | S-6, plan T5-1 — **the test has not been run**, and this model says so rather than assuming it passes |
+| the address budget keys on an address the caller cannot write, but every patient behind one NAT shares it | low | S-6 — **measured and fixed in schema 48** (`cf-connecting-ip`, then the last hop); the shared-address trade is accepted and written down in `docs/SECURITY.md` |
 | a clinic that never enrols a TOTP factor is unprotected by the step-up | medium, and a product choice | `PRODUCTION-STATUS.md`; enrolment is prompted, not enforced |
 | an unlocked, in-use machine exposes what is on it | low | accepted, `PRODUCTION-STATUS.md` |
 | the licence/central path depends on a third party | low | `docs/` for the licence flow; the app keeps working read-only without it |
@@ -131,11 +131,14 @@ Not an asset: the anon key. It is public by design, in the bundle, and confers n
 
 ## 8. The one fact that would change this model
 
-Two, actually, and both are cheap to obtain and currently unknown:
+One, and it was answered on 2026-12-14 — the other is a product decision, not a fact about the system:
 
-1. **Does `x-forwarded-for` reach PostgreSQL intact through Supabase's pooler?** If it does not, the address-keyed
-   budgets (schema 47) are keyed on a constant and every public budget collapses to one bucket. T5-1 is the two-burst
-   test; until it is run, the per-device budget and the per-clinic cap are the controls that actually hold.
+1. ~~**Does `x-forwarded-for` reach PostgreSQL intact through Supabase's pooler?**~~ **Answered: it arrives, and the
+   caller could choose its first element.** `docs/SECURITY-TESTS.md` §1 ran the two-burst test on the live project:
+   the steady header tripped the limit, the rotating one did not. Schema 48 (1.83.0) keys the address budgets on
+   `cf-connecting-ip` and otherwise the last hop, which is the part of the chain a caller cannot remove. What remains
+   unknown is whether the edge sets `cf-connecting-ip` at all — if it does not, the last-hop rule is what carries the
+   dimension, and it is correct under either proxy behaviour.
 2. **Which origin is authoritative after the Pages deploy?** A PWA is per-origin: two hosts are two installs and two
    sign-ins, both valid. `docs/DEPLOY-CLOUDFLARE-PAGES.md` §4 makes that a decision rather than a discovery.
 

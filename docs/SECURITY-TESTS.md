@@ -19,13 +19,21 @@ Rules for everything here:
 
 ---
 
-## 1. Does `x-forwarded-for` pass through the proxy? (`S-6`)
+## 1. Does `x-forwarded-for` pass through the proxy? (`S-6`) — **answered: it does, and 1.83.0 is the fix**
 
-**Why.** `public.anon_caller_ip()` reads the *first* value of `x-forwarded-for` from `request.headers`
-(`supabase/schema.sql`, and it is the key for every per-caller rate limit: the public board, the booking token and —
-after 1.80.0 — booking itself). If Supabase's proxy **replaces** the header, the dimension is sound. If it
-**appends** to a client-supplied value (`spoofed, real`), the first element is the caller's to choose and every
-per-caller limit becomes per-request.
+**Result, 2026-12-14.** Twenty-five calls with the header held still were refused at the limit. Twenty-five with it
+rotated one digit at a time were all allowed. The proxy passes the header through rather than replacing it, so the
+first element is the caller's own string and every budget keyed on it was per-request. **Schema 48 replaced the key**:
+`public.anon_caller_ip()` now reads `cf-connecting-ip`, falling back to the last element of `x-forwarded-for` — the hop
+a proxy appends and a caller cannot remove. The procedure below is kept as the regression test: run it against a build
+at 1.47 or later and burst **B** must now be refused too.
+
+**Why.** Until schema 48, `public.anon_caller_ip()` read the *first* value of `x-forwarded-for` from
+`request.headers` (`supabase/schema.sql`), and that function is the key for every per-address rate limit: the public
+board, the booking token, and — after 1.80.0 — booking, lookup and cancel. If Supabase's proxy **replaced** the
+header, the dimension was sound. If it **appended** to a client-supplied value (`spoofed, real`), the first element was
+the caller's to choose and every per-caller limit became per-request. The measurement said the second, which is why
+this section exists in the past tense.
 
 The cheapest limited endpoint today is `public_booking_token`, at 20 calls/hour/caller and 10/hour/reference — so a
 burst of 25 is enough to cross it without hammering anything.
@@ -58,7 +66,7 @@ for i in $(seq 1 25); do post "203.0.113.$i"; done
 | A (fixed) | B (rotating) | Conclusion |
 |---|---|---|
 | trips | trips | proxy **replaces** the header — `S-6` is **void**. Record it in the audit and close it. |
-| trips | all pass | proxy **passes it through** — `S-6` is **confirmed**. Per-caller limits are advisory; move the key to a header the edge sets (`cf-connecting-ip`) or count per JWT. |
+| trips | all pass | proxy **passes it through** — `S-6` is **confirmed**. On a build before 1.83.0 this was the finding: move the key to a header the edge sets. Schema 48 did exactly that, so on 1.83.0 and later burst **B** must trip as well. |
 | neither trips | neither trips | the limiter did not fire at all: stop and investigate the *limiter* before the header. |
 
 **Clean up.** The reference's token count went up by up to 50 attempts against the 10/hour budget; use a reference
