@@ -3,6 +3,22 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.64.2] — 2026-12-14 · schema 44 (no migration)
+
+**A refusal that was not the owner's fault, named as what it is.** This project signs user tokens **ES256**
+(asymmetric). `Verify JWT (legacy secret)` on the function only validates HS256, so the gateway refused every
+signed-in user — the owner included, from the app, permanently — with `UNAUTHORIZED_ASYMMETRIC_JWT`. Since 1.63.2 that
+code fell into the generic branch and told them to *"sign in again"*, which cannot change a verification setting and
+would have cost an afternoon.
+
+- **`UNAUTHORIZED_ASYMMETRIC_JWT` now says what to switch off**: Edge Functions → `send-invite` → Settings →
+  **Verify JWT off** (the function authenticates the caller itself), with copy-the-link named as the way through in
+  the meantime. Real session failures keep the shorter *"Sign in again"* sentence.
+- Both codes came off the live project on 2026-12-14: the same endpoint answered the **HS256 anon key** with the
+  function's own `not_signed_in` and an **ES256 session** with `UNAUTHORIZED_ASYMMETRIC_JWT` — the contrast is what
+  identified the cause.
+- 1,227 tests.
+
 ## [1.64.1] — 2026-12-14 · schema 44 (no migration)
 
 **The link with nowhere to go.** `#/join` is where an emailed invitation lands, and it only has a session when the

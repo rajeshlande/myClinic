@@ -57,6 +57,9 @@ test('every refusal the function can produce has words that name the next step',
     // The gateway, with the function deployed and `Verify JWT` left on: verified against the live project on
     // 2026-12-11, which answered exactly this for a call with no Authorization header.
     [{ code: 'UNAUTHORIZED_NO_AUTH_HEADER', message: 'Missing authorization header' }, /Sign in again/],
+    // …and the case that is not the caller's fault: ES256 user tokens versus the legacy-secret check, answered by
+    // the live project on 2026-12-14. It must not say "sign in again" — signing in changes nothing.
+    [{ code: 'UNAUTHORIZED_ASYMMETRIC_JWT', message: 'Invalid JWT' }, /Verify JWT/],
     [{ message: 'InvalidJWT: token has expired' }, /Sign in again/],
     [{ code: 'UNAUTHORIZED_INVALID_JWT' }, /Sign in again/],
   ];

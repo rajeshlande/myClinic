@@ -59,10 +59,17 @@ export function describeInviteSendError(error) {
   if (code === 'NOT_FOUND' || /function was not found|Failed to send a request to the Edge Function|not found|404/i.test(message)) {
     return 'The send-invite function is not deployed for this project, so no email can be sent. Deploy it (see docs/SUPABASE-SETUP.md), or copy the link and send it yourself — nothing was lost.';
   }
-  // The gateway, with `Verify JWT` left on. A session that expired between loading the page and pressing Send is
-  // answered by the platform, before the function: `UNAUTHORIZED_NO_AUTH_HEADER` / `InvalidJWT` and a body that
-  // says "Missing authorization header". The owner needs the same sentence the function would have given, not the
-  // platform's own words appended to "the invitation was not sent".
+  // The gateway, before the function — and one case that is not about the caller at all.
+  //
+  // This project signs its user tokens asymmetrically (ES256). "Verify JWT (legacy secret)" only validates HS256, so
+  // with that switch left on the gateway refuses *every* signed-in user with `UNAUTHORIZED_ASYMMETRIC_JWT` — the
+  // owner included, from the app, forever. Telling them to sign in again would be a lie that costs them the rest of
+  // the afternoon, so this names the switch. Seen on the live project 2026-12-14: the same endpoint answered the
+  // HS256 anon key with the function's own `not_signed_in`, and an ES256 session with `UNAUTHORIZED_ASYMMETRIC_JWT`.
+  if (/ASYMMETRIC_JWT/i.test(code) || /asymmetric/i.test(message)) {
+    return 'The project signs users in with an asymmetric key and this function still verifies them with the old secret, so it refuses everyone — the owner included. In Supabase: Edge Functions → send-invite → Settings → switch "Verify JWT" off (the function checks the caller itself). Copy the link and send it yourself meanwhile.';
+  }
+  // A genuine session problem: `UNAUTHORIZED_NO_AUTH_HEADER` / `InvalidJWT` / an expired token.
   if (/^UNAUTHORIZED/i.test(code) || /missing authorization header|invalid jwt|jwt expired|token has expired/i.test(message)) {
     return 'Sign in again, then send the invitation.';
   }

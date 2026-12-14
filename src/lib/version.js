@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.64.1';
+export const APP_VERSION = '1.64.2';
 export const SCHEMA_VERSION = 44;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,13 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.64.2', date: '2026-12-14', schema: 44,
+    highlights: [
+      'A refusal the owner could not have fixed is now named: ES256 tokens versus the legacy-secret JWT check.',
+      'It no longer says "sign in again" for a setting that signing in cannot change.',
+    ],
+  },
   {
     version: '1.64.1', date: '2026-12-14', schema: 44,
     highlights: [
