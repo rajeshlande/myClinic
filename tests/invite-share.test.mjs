@@ -85,3 +85,18 @@ test('the setup document says the one setting that makes link invitations work',
   assert.match(doc, /Confirm email/);
   assert.match(doc, /Forgot password/);
 });
+
+test('an invitation link opened by somebody with no account is not a dead end', () => {
+  const join = read('src/pages/Join.jsx');
+  // 1.62.0 handed out `#/join?invite=` links; Supabase Auth only gives `#/join` a session when the mail came from
+  // the mail server, so a first-timer landed on "this link has already been used" with nowhere to go.
+  assert.match(join, /canClaim/, 'the screen distinguishes "no account yet" from "opened twice"');
+  assert.match(join, /Create my account and join/, 'the first-timer is offered the account, not only a password they never chose');
+  assert.match(join, /navigate\(`\/signup\?invite=\$\{encodeURIComponent\(token\)\}`\)/, 'and the token travels with them');
+  assert.match(join, /I already have a password — sign in/, 'the second visit still gets the way back');
+  // The invitation itself is never claimed or withdrawn by looking at this screen: comments stripped, the only
+  // claim is the one after the password step, and nothing here can revoke.
+  const codeOnly = join.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.doesNotMatch(codeOnly, /revoke/i, 'looking at the invitation must not withdraw it');
+  assert.match(codeOnly, /claimInvite\(supabase, token\)/, 'claiming happens once, after the password step');
+});

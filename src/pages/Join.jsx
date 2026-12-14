@@ -63,22 +63,45 @@ export default function Join() {
     return <AuthShell title="Opening your invitation" sub="One moment."><p className="small muted">Loading…</p></AuthShell>;
   }
 
-  // No session after the code exchange means this link has been used, has expired, or was opened in another
-  // browser. Signing in is the way back: the invitation is still pending and is claimed on the way in.
+  // No session. There are two entirely different people here, and until 1.64.1 this screen assumed the wrong one:
+  //
+  //   · somebody who already has an account — the link was opened twice, or in another browser. Signing in is the
+  //     way back, and the invitation is still pending and is claimed on the way in.
+  //   · somebody with no account at all — an invitation link from before 1.63.0, or one pasted straight into
+  //     WhatsApp, points here (`#/join?invite=`), and Supabase Auth only gives `#/join` a session when the mail
+  //     came from the mail server. Told only "this link has already been used", they have nowhere to go: signing
+  //     in needs a password they never chose, and signing up was never offered.
+  //
+  // So the first button creates the account and claims the seat; signing in stays available for the first case.
+  // The invitation itself is untouched either way — the token is remembered, and `accept_invite()` decides.
   if (!session) {
+    const canClaim = Boolean(token) && configured;
     return (
-      <AuthShell title="This invitation link has already been used" sub="Sign in with the address the invitation was sent to, and the seat is granted on the way in.">
+      <AuthShell
+        title={canClaim ? 'Open your invitation' : 'This invitation link has already been used'}
+        sub={canClaim
+          ? 'If you have not signed in on this device yet, create your account with the address the invitation names — the seat is granted on the way in.'
+          : 'Sign in with the address the invitation was sent to, and the seat is granted on the way in.'}
+      >
         <div className="stack" style={{ gap: 12 }}>
           <p className="small muted" style={{ margin: 0 }}>
-            Invitation links work once. If the clinic has not withdrawn the invitation, signing in is enough — you
-            do not need a second link, and you should not create a clinic of your own.
+            {canClaim
+              ? 'An invitation works once. If you already set a password, sign in instead — you do not need a second link, and you should not create a clinic of your own.'
+              : 'Invitation links work once. If the clinic has not withdrawn the invitation, signing in is enough.'}
           </p>
           {!configured ? (
             <div className="row" style={{ gap: 8, background: 'var(--warn-bg)', color: 'var(--warn)', padding: '10px 12px', borderRadius: 5 }}>
               <TriangleAlert size={15} /><span className="tiny">Signing in needs a configured Supabase project.</span>
             </div>
           ) : null}
-          <Button variant="primary" block size="lg" onClick={() => navigate('/login', { state: { invite: token } })}>Sign in</Button>
+          {canClaim ? (
+            <Button variant="primary" block size="lg" onClick={() => navigate(`/signup?invite=${encodeURIComponent(token)}`)}>
+              Create my account and join
+            </Button>
+          ) : null}
+          <Button variant={canClaim ? 'ghost' : 'primary'} block size="lg" onClick={() => navigate('/login', { state: { invite: token } })}>
+            {canClaim ? 'I already have a password — sign in' : 'Sign in'}
+          </Button>
         </div>
       </AuthShell>
     );

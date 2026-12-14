@@ -3,6 +3,21 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.64.1] — 2026-12-14 · schema 44 (no migration)
+
+**The link with nowhere to go.** `#/join` is where an emailed invitation lands, and it only has a session when the
+mail came from the mail server (Supabase Auth appends `?code=`, and the client exchanges it). A link handed out
+before 1.63.0 — or one copy-pasted into WhatsApp — points at exactly that route with no session, and the screen said
+*"This invitation link has already been used"* with one button: **Sign in**. For somebody who has never had an
+account, that is a password they never chose and no way forward. They had to guess that `/signup?invite=` existed.
+
+- **The screen now tells the two people apart.** With a token and a configured project it offers **Create my account
+  and join** (to `#/signup?invite=<token>`, which already claims the seat on the way in), and keeps *I already have a
+  password — sign in* for the genuine second visit.
+- The invitation is untouched by looking: nothing is claimed, revoked or expired on this screen; `accept_invite()`
+  still decides, and the token is carried across rather than re-derived.
+- 1,227 tests.
+
 ## [1.64.0] — 2026-12-11 · schema 44
 
 **An attempt is not a send.** Schema 43 counted *attempts* in `send_count`, the same column the five-send ceiling
