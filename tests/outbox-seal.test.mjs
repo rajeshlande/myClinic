@@ -276,3 +276,29 @@ test('the lock and the sign-out are the only doors that seal or unseal', async (
   assert.match(offline, /export function writeOutbox\(userId, ops\) \{ writeWorkList/,
     'saves stay synchronous: the seal is not on the save path');
 });
+
+test('a device that cannot seal is told so, instead of believing it is protected', async () => {
+  // `sealOfflineWork` returns { sealed, reason }. Its own comment says the caller must surface the
+  // reason when sealing is impossible (no WebCrypto, no IndexedDB, a non-secure http:// origin),
+  // and the only caller used to throw the answer away — so the lock screen looked like protection
+  // over a queue that stayed plaintext for its whole TTL. This is the contract, pinned.
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const { dirname, join } = await import('node:path');
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const read = (p) => readFileSync(join(root, p), 'utf8');
+
+  const layout = read('src/components/AppLayout.jsx');
+  const effect = layout.slice(layout.indexOf('sealOfflineWork(store.userId)'));
+  const guarded = effect.slice(0, effect.indexOf('.catch('));
+  assert.match(guarded, /result\?\.sealed \|\| !result\?\.reason/, 'the answer is inspected');
+  assert.match(guarded, /sealWarningShown\.current/, 'and said once per session, not on every lock');
+  assert.match(guarded, /toast\.error\(/, 'it reaches the person, not just the console');
+  assert.match(layout, /cannot encrypt unsynced work while the screen is locked/,
+    'the sentence names what is unprotected rather than saying "something failed"');
+  assert.match(layout, /Sign out before leaving the desk/, 'and what to do about it');
+
+  // Nothing to seal is not a failure: an empty queue answers `{ sealed: false }` with no reason and
+  // must stay quiet, which is why the guard tests `reason` rather than `sealed`.
+  assert.match(read('src/lib/offline.js'), /return \{ sealed: false, reason: 'no-crypto' \}/);
+});

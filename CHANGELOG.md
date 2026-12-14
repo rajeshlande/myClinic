@@ -3,6 +3,61 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.80.1] — 2026-12-14 · schema 47
+
+**Two findings closed, and two of this audit's own findings corrected.** The frame-buster that shipped in 1.80.0 now
+has its decision record, `docs/FRAMING-AND-HEADERS.md`: the three ways to get `frame-ancestors 'none'` sent as a
+header, the exact rules for each, and the one thing a document cannot do for itself. And the offline outbox turned
+out not to be the risk the audit described: it is encrypted the moment the device locks. What was actually wrong
+was smaller, and worse in kind, and it is fixed.
+
+| | before | after |
+|---|---|---|
+| the app inside a hostile iframe | rendered, fully usable | the notice, and nothing else |
+| the reason `sealOfflineWork()` refused to seal | discarded by its only caller | one sentence, once per session: *This device cannot encrypt unsynced work while the screen is locked. Sign out before leaving the desk.* |
+| the audit's S-5 ("plaintext PHI for 12 hours") | reported as a finding | corrected: the 12 h is retention, not exposure; the queue is sealed on lock |
+| the tests | 1,369 | 1,370 |
+| where the headers come from | `_headers` that GitHub Pages ignores | `_headers` that Cloudflare Pages reads, per `docs/DEPLOY-CLOUDFLARE-PAGES.md` |
+
+- **S-5 was wrong about the duration, and the mechanism was twenty lines below the constant.** `SHIFT_TTL_MS` says how
+  long work is *kept*; `sealOfflineWork()` decides how long it is *readable*, and it runs on every lock (10 minutes
+  idle, 2 minutes hidden, Lock now), encrypting the queue under the same non-extractable key as the clinic snapshot
+  before deleting the plaintext. `tests/outbox-seal.test.mjs` has asserted this since SEC-05b, including that the
+  patient's name survives in no key in any encoding after a seal. The plan's preferred fix for S-5 was to trim the
+  payload; the honest fix was to read the file the payload lives in.
+- **`docs/FRAMING-AND-HEADERS.md` is the deliverable for S-2 and S-7, because they have one cause.** The deployment
+  sends no header that matters (measured with `curl -sSI`), a `<meta>` CSP cannot carry `frame-ancestors`, and
+  nothing in this repository can change either. Writing it turned up the thing the audit had missed: `public/_headers`
+  has shipped for several releases and the build fills its CSP line from `src/lib/csp.mjs`, so the headers are already
+  authored and complete — `X-Frame-Options: DENY`, `nosniff`, `referrer-policy`, COOP, CORP, HSTS and the full policy
+  with `frame-ancestors`. GitHub Pages ignores the file. Both findings are therefore a hosting decision, not code. The file records what is true, what the frame-buster buys and does
+  not buy, three hosting options with their exact header sets, the trap that a CSP header replaces the whole policy,
+  and the two commands that prove whichever is chosen. The header remains owed; the decision is now a hosting
+  choice with a spec rather than an open question.
+- **What the audit missed while over-reporting S-5 is S-10: the seal's own failure was silent.** `sealOfflineWork()`
+  returns `{ sealed, reason }` and says in its comment that the caller must surface the reason when encryption is
+  impossible. The only caller discarded it, so a device with no WebCrypto or no IndexedDB (a non-secure origin, most
+  often) showed a lock screen over a queue that stayed plaintext for twelve hours, and told nobody. 1.80.1 inspects
+  the answer and says one sentence, once per session, so the lock stops looking like protection it is not.
+- **This is the third correction in this audit.** S-3 and S-4 were withdrawn as false in 1.80.0, both for the same
+  reason: a landmark was read and the mechanism beside it was not. `audit/SECURITY-AUDIT.md` now says so in each
+  section rather than quietly editing the claim.
+
+- **The deployment route for the headers is written down: `docs/DEPLOY-CLOUDFLARE-PAGES.md`.** The six headers have
+  been in `public/_headers` for releases and GitHub Pages ignores the file; Cloudflare Pages reads it. The guide is the
+  whole of the move: build command, `dist`, the three environment variables (`NODE_VERSION=22.23.4` and the two
+  `VITE_` values that turn demo mode into the real project), and five `curl` checks for the day it is deployed,
+  including the one that matters — the frame refused by the browser, with our JavaScript having done nothing. It also
+  says the thing that would otherwise be discovered: a PWA is per-origin, so the `pages.dev` URL is a second install and
+  a second sign-in, and Supabase Auth redirect URLs need the new origin added if email links are used.
+- **`commitId()` gained a third source.** The service worker's stamp is its cache namespace, and a build with no git
+  checkout used to fall back to `GITHUB_SHA` and then to `dev`, which would give two releases one namespace. It now
+  falls back to `CF_PAGES_COMMIT_SHA` first, so the Pages deploy is stamped with a commit even when the image builds
+  from a tarball.
+
+No schema change, no dependency, no new screen. The paste for 1.80.0 is still the paste for this release; the app
+reports `1.80.1` with `schema 47`.
+
 ## [1.80.0] — 2026-12-14 · schema 47
 
 **The database now asks for the second factor the screens have been asking for since 1.72.0.** Presenting a

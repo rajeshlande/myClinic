@@ -8,9 +8,19 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { contentSecurityPolicy, metaContentSecurityPolicy } from './src/lib/csp.mjs';
 
 /** Short commit id for support ("which build are you on?"). */
+/**
+ * The commit the service worker is stamped with, and therefore the cache namespace open tabs
+ * are pushed onto. Three sources, because a deployment can be built without a git checkout and
+ * a `+dev` stamp means two releases share one namespace: the checkout, then the SHA the host
+ * injects (GitHub Actions, Cloudflare Pages), then the word `dev`, which is kept so a local
+ * build stays knowable rather than pretending.
+ */
 function commitId() {
   try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); }
-  catch { return String(process.env.GITHUB_SHA ?? 'dev').slice(0, 7); }
+  catch {
+    const host = process.env.GITHUB_SHA ?? process.env.CF_PAGES_COMMIT_SHA;
+    return String(host ?? 'dev').slice(0, 7);
+  }
 }
 
 /**

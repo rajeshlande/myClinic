@@ -67,6 +67,8 @@ function pageTitle(pathname) {
 export default function AppLayout() {
   const store = useStore();
   const toast = useToast();
+  /** The seal warning is once per session: the idle lock fires often, and this is not a nag. */
+  const sealWarningShown = useRef(false);
   const { user, configured } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const signOutFlow = useSignOutFlow({ onDone: () => { setSigningOut(false); navigate('/'); }, clinic: store.clinic?.name });
@@ -163,8 +165,19 @@ export default function AppLayout() {
    */
   useEffect(() => {
     if (!locked || !store.userId) return;
-    sealOfflineWork(store.userId).catch((e) => noteFault(e, 'Sealing unsynced work while the device is locked'));
-  }, [locked, store.userId]);
+    sealOfflineWork(store.userId)
+      .then((result) => {
+        // `sealOfflineWork` answers `{ sealed, reason }`, and the reason is the part that matters: a
+        // device with no WebCrypto or no IndexedDB (a non-secure http:// origin, most often) cannot
+        // encrypt the queue at all, and its own contract says the caller must say so. It was
+        // dropping the answer on the floor, so the lock looked like protection and was not. Said
+        // once per session: the lock is on a timer, and a toast every ten minutes is noise.
+        if (result?.sealed || !result?.reason || sealWarningShown.current) return;
+        sealWarningShown.current = true;
+        toast.error('This device cannot encrypt unsynced work while the screen is locked. Sign out before leaving the desk.');
+      })
+      .catch((e) => noteFault(e, 'Sealing unsynced work while the device is locked'));
+  }, [locked, store.userId, toast]);
 
   /** Record the unlock only after the queue is readable again — never the other way round. */
   const handleUnlocked = useCallback(async () => {

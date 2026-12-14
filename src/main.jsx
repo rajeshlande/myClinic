@@ -16,11 +16,20 @@ import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { PWAProvider } from './lib/pwa.jsx';
 import { PWAWidgets } from './components/PWAWidgets.jsx';
 import FaultWatcher from './components/FaultWatcher.jsx';
+import { blockedByFrame, refuseToRun } from './lib/framing.mjs';
 
-applyTheme(readTheme(), readAccent());
-watchSystemTheme(() => { if (readTheme() === 'system') applyTheme('system', readAccent()); });
-// Restore a cached accent immediately so the first paint matches the clinic's colour.
-document.documentElement.dataset.accent ??= readAccent();
+// S-2, before any paint of the app: if this document is sitting inside somebody else's page,
+// replace it with a notice and never mount. A mitigation, not a guarantee — the header that would
+// be a guarantee cannot be sent by GitHub Pages. See src/lib/framing.mjs.
+const framed = blockedByFrame(window);
+if (framed) {
+  refuseToRun(window);
+} else {
+  applyTheme(readTheme(), readAccent());
+  watchSystemTheme(() => { if (readTheme() === 'system') applyTheme('system', readAccent()); });
+  // Restore a cached accent immediately so the first paint matches the clinic's colour.
+  document.documentElement.dataset.accent ??= readAccent();
+}
 
 function Boot() {
   const [online, setOnline] = useState(navigator.onLine);
@@ -72,7 +81,11 @@ const router = createHashRouter([{
   ),
 }]);
 
-createRoot(document.getElementById('root')).render(
-  <React.StrictMode><RouterProvider router={router} /></React.StrictMode>,
-);
+// Nothing mounts behind the notice: the root element has been replaced, and mounting into it would
+// throw a second failure on top of the first.
+if (!framed) {
+  createRoot(document.getElementById('root')).render(
+    <React.StrictMode><RouterProvider router={router} /></React.StrictMode>,
+  );
+}
 
