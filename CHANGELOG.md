@@ -3,6 +3,31 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.67.1] — 2026-12-14 · schema 46 (no migration)
+
+**One visual fix, one deletion, two waivers you can read.** The waiting-room board shipped in 1.67.0 with a thin
+coloured bar along the top edge of every doctor's card — the accent-border-on-a-rounded-card shape that makes an
+interface look machine-made. A detector said so (impeccable's `border-accent-on-rounded`, run by hand, not added as a
+dependency — see `IMPECCABLE-PLAN.md`), and it was right: at television size the bar competed with the token, which is
+the whole point of the card. The doctor's colour now lives in a **10 px swatch beside the name**, and the card keeps a
+single neutral border.
+
+- The same run found the retired day board: `.slot`, `.slot.now`, `.slot.booked`, `button.slot:hover` and `.day-grid`
+  were styled in `styles.css` and rendered by nothing — no component, no public HTML, no test. The finding sat on dead
+  code, so the honest fix was to delete it (33 lines, including two responsive overrides and the mobile agenda built
+  on it) rather than waive a rule over something that never drew. `DayBoard`'s live `week-grid` and the appointment
+  slot pickers (`.slot-picker`, `.pub-slot`) are untouched.
+- Two findings are **deliberate**, and are waived where the detector reads: a single-line
+  `/* impeccable-disable-next-line <rule>: <reason> */` directly above the declaration. A notice's left bar is the
+  aside marker (the tint alone is too quiet in daylight), and `Arial` in the invoice print sheet is there because
+  Firefox's PDF writer drops glyph maps for some variable-font faces. `tests/design-waivers.test.mjs` pins both
+  waivers — one line, a rule id, a reason, directly above the line — because a waiver written above a selector, or
+  across three lines, reads as a waiver to a human and does nothing to the tool. That failure is silent, and it
+  happened while writing this release.
+
+No schema change, no behaviour change, no new dependency: the detector is run by hand and pinned by version, and its
+findings are reviewable claims rather than a CI verdict.
+
 ## [1.67.0] — 2026-12-14 · schema 46 (§46)
 
 **The waiting room, without the names.** The desk has always had a "Waiting-room display" — a small card, in a

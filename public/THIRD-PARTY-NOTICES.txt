@@ -1,4 +1,4 @@
-myclinic 1.67.0 — third-party notices
+myclinic 1.67.1 — third-party notices
 ==============================================================================
 
 This file accompanies the application. Every package whose code can reach a browser is
@@ -1554,7 +1554,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-### lucide-react@1.67.0 — ISC
+### lucide-react@1.67.1 — ISC
 
 ISC License
 

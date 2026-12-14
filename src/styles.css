@@ -2037,20 +2037,6 @@ body[data-modal='true'] .syncbar { display: none; }
 .ws-meter { display: block; width: 32px; height: 3px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
 .ws-meter > span { display: block; height: 100%; background: var(--brand-500); border-radius: 99px; }
 
-/* day board */
-.day-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 6px; grid-auto-rows: minmax(58px, auto); }
-.slot {
-  position: relative; display: flex; flex-direction: column; gap: 2px; padding: 7px 9px;
-  border-radius: var(--radius); text-align: left; font: inherit; color: inherit; min-width: 0;
-  transition: border-color .14s var(--ease), background .14s var(--ease), transform .14s var(--ease);
-}
-button.slot:hover { border-color: var(--brand-400); background: var(--brand-50); transform: translateY(-1px); }
-
-.slot.booked { cursor: default; }
-.slot.booked.live { background: var(--brand-50); }
-.slot.top { align-items: flex-start; }
-.slot.now { box-shadow: inset 3px 0 0 var(--brand-500); }
-
 /* week grid */
 .week-grid { width: 100%; border-collapse: separate; border-spacing: 0 4px; min-width: 620px; }
 .week-grid th { font-size: 0.7rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 0 4px 4px; text-align: center; }
@@ -2072,7 +2058,6 @@ button.slot:hover { border-color: var(--brand-400); background: var(--brand-50);
 
 @media (max-width: 900px) {
   .sched-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .day-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
 @media (max-width: 620px) {
   .sched-bar { padding: 8px; gap: 8px; }
@@ -2089,7 +2074,6 @@ button.slot:hover { border-color: var(--brand-400); background: var(--brand-50);
   .kpi-tile { min-width: 0; padding: 7px 10px; scroll-snap-align: start; }
   .kpi-tile > .tiny.faint:last-child { display: none; }
   .kpi-num { font-size: 1.05rem; }
-  .day-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
   .weekstrip { gap: 5px; }
   /* Filters + New share row one, the view switch takes row two. Nothing gets
      squeezed and nothing can push the page wider than the phone. */
@@ -2313,12 +2297,17 @@ button.slot:hover { border-color: var(--brand-400); background: var(--brand-50);
    Two shapes only: an inline notice (a sentence with a coloured edge) and a
    figure strip. Everything else reuses the list and card vocabulary.
    ========================================================================== */
+/* A notice is an aside, and the bar down its edge is what says so at a glance: the tint alone
+   is not visible enough against --surface-2 in daylight. The radius is 4px, so the edge stays
+   square — this is a rule, not an accent border drawn over a rounded card. (impeccable's
+   side-tab rule fires on it; the waiver below says so where the detector looks.) */
 .notice {
   display: grid;
   gap: 2px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
+  /* impeccable-disable-next-line side-tab: aside marker; the tint alone is too quiet in daylight */
   border-left: 3px solid var(--border-strong);
   color: var(--text-2);
 }
@@ -2419,29 +2408,6 @@ button.slot:hover { border-color: var(--brand-400); background: var(--brand-50);
   .list-item .actions > .btn { flex: 1 1 0; min-width: 0; }
   .list-item .actions > svg { display: none; }
 
-  /* -- appointments: the day board becomes an agenda ----------------------- */
-  /* The day board reads as an agenda: time and status in a fixed left rail,
-     the patient in the middle, the actions on the right. `display: contents`
-     flattens the desktop's .slot-top wrapper into the same grid. */
-  .day-grid { grid-template-columns: 1fr; gap: 6px; grid-auto-rows: auto; }
-  .slot.booked {
-    display: grid;
-    grid-template-columns: 76px minmax(0, 1fr) auto;
-    /* the name gets the whole width; the buttons move under it, where a thumb
-       can reach them without the name being cut to "Karan C…" */
-    grid-template-areas:
-      "time  name name"
-      "state meta actions";
-    column-gap: 10px; row-gap: 4px; align-items: center;
-    padding: 10px 11px; border-radius: var(--radius);
-    grid-row: auto !important; min-height: 64px !important;
-  }
-
-  /* a slot nobody can use any more is one quiet line, not a card */
-  .slot:not(.booked) {
-    display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center;
-    min-height: 42px !important; padding: 8px 11px; border-radius: var(--radius); opacity: 0.82;
-  }
   .week-grid { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
   /* -- modals: full-height sheets with actions pinned inside the screen ---- */
@@ -2915,6 +2881,8 @@ button.slot:hover { border-color: var(--brand-400); background: var(--brand-50);
    making visible invoice text unsearchable. Use a system font in Firefox print. */
 @media print {
   @supports (-moz-appearance: none) {
+    /* Arial is a print-correctness decision here, not the app's typeface creeping back in. */
+    /* impeccable-disable-next-line overused-font: Firefox drops glyph maps for some variable faces */
     .invoice-sheet, .invoice-sheet * { font-family: Arial, Helvetica, sans-serif !important; }
   }
 }
@@ -3122,11 +3090,13 @@ button.slot:hover { border-color: var(--brand-400); background: var(--brand-50);
 
 .waitboard-col {
   display: grid; grid-template-rows: auto 1fr auto auto; gap: clamp(8px, 1vw, 14px);
-  background: var(--wb-card); border: 1px solid var(--wb-line); border-top: 3px solid var(--col-accent, var(--wb-accent));
+  background: var(--wb-card); border: 1px solid var(--wb-line);
   border-radius: var(--radius-lg); padding: clamp(12px, 1.4vw, 20px); min-width: 0;
 }
 .waitboard-doc { min-width: 0; }
-.waitboard-doc b { display: block; font-size: clamp(0.95rem, 1.5vw, 1.35rem); letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.waitboard-doc b { display: flex; align-items: center; gap: 8px; font-size: clamp(0.95rem, 1.5vw, 1.35rem); letter-spacing: -0.01em; white-space: nowrap; }
+.waitboard-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.waitboard-doc-name { overflow: hidden; text-overflow: ellipsis; }
 .waitboard-doc span { color: var(--wb-dim); font-size: clamp(0.7rem, 0.95vw, 0.85rem); }
 .waitboard-now { display: grid; align-content: center; gap: 4px; }
 .waitboard-eyebrow { display: block; text-transform: uppercase; letter-spacing: 0.12em; font-size: clamp(0.6rem, 0.8vw, 0.75rem); color: var(--wb-dim); font-weight: 600; }

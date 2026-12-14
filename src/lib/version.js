@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.67.0';
+export const APP_VERSION = '1.67.1';
 export const SCHEMA_VERSION = 46;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,13 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.67.1', date: '2026-12-14', schema: 46,
+    highlights: [
+      'The waiting-room board’s doctor colour moved from a bar along the top of each card into a swatch beside the name — cleaner at television size, and the token keeps the eye.',
+      'Thirty-three lines of styling for a day board that no screen has rendered since it was rebuilt were deleted, so the stylesheet no longer describes a screen that does not exist.',
+    ],
+  },
   {
     version: '1.67.0', date: '2026-12-14', schema: 46,
     highlights: [

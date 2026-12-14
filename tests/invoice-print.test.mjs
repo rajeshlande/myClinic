@@ -20,5 +20,8 @@ test('invoice print keeps full line details and a vertical totals ledger at ever
 
 test('Firefox invoice printing uses a system font for extractable PDF text', async () => {
   const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /@media print\s*\{\s*@supports \(-moz-appearance: none\)\s*\{\s*\.invoice-sheet, \.invoice-sheet \*\s*\{\s*font-family: Arial, Helvetica, sans-serif !important/);
+  // The rule carries a single-line detector waiver directly above it (see
+  // tests/design-waivers.test.mjs), so comments between the blocks are expected and skipped.
+  const skipComments = '(?:/\\*[\\s\\S]*?\\*/\\s*)*';
+  assert.match(css, new RegExp(`@media print\\s*\\{\\s*@supports \\(-moz-appearance: none\\)\\s*\\{\\s*${skipComments}\\.invoice-sheet, \\.invoice-sheet \\*\\s*\\{\\s*font-family: Arial, Helvetica, sans-serif !important`));
 });

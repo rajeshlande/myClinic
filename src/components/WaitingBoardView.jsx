@@ -91,10 +91,18 @@ export default function WaitingBoardView({
             const shown = col.next.slice(0, BOARD_STRIP_LIMIT);
             const more = col.next.length - shown.length;
             return (
-              <section className="waitboard-col" key={col.id}
-                style={col.color ? { '--col-accent': col.color } : undefined}>
+              <section className="waitboard-col" key={col.id}>
                 <div className="waitboard-doc">
-                  <b>{col.name}</b>
+                  {/* The doctor's colour lives in a swatch beside the name, not in a bar along the
+                      top edge: an accent border drawn over a rounded card is the shape that makes
+                      a screen look machine-made (impeccable's border-accent-on-rounded rule), and
+                      on a television the swatch reads at a glance without competing with the token
+                      that is the point of the card. */}
+                  <b>
+                    <span className="waitboard-swatch" aria-hidden="true"
+                      style={{ background: col.color || 'var(--wb-accent)' }} />
+                    <span className="waitboard-doc-name">{col.name}</span>
+                  </b>
                   {col.specialty ? <span>{col.specialty}</span> : null}
                 </div>
                 <div className="waitboard-now">
