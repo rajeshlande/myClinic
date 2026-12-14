@@ -1351,6 +1351,13 @@ body[data-modal='true'] .toasts { top: 16px; bottom: auto; }
   display: flex; justify-content: space-between; gap: 10px;
   font-size: 0.82rem; color: #5a6b66; padding: 4px 0;
 }
+/* An amount is one number and never two lines. `formatMoney` prints Indian grouping — ₹1,23,456.00 — and a
+   comma is a legal place for a line break, so a lakh-scale total on a narrow sheet could wrap between
+   "₹1,23,45" and "6.00", which reads as a different amount. The label gives way instead. */
+.inv-total-row > span:first-child { min-width: 0; }
+.inv-total-row .mono {
+  flex: none; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums;
+}
 .inv-total-row.grand {
   border-top: 1px solid #dfe8e4; margin-top: 4px; padding-top: 8px;
   color: #14201d; font-weight: 800; font-size: 0.95rem;
@@ -1752,7 +1759,11 @@ body[data-modal='true'] .toasts { top: 16px; bottom: auto; }
      the printable area: 186 × 270 mm, a flex column, footer at the bottom. The 1 mm
      of slack stops a rounding error turning one sheet into two. */
   .print-page {
-    width: 210mm !important; max-width: none !important;
+    /* 100% of the page box, not 210mm. `@page` already took 12mm off each side, so the printable width is
+       186mm; a 210mm block inside it is 24mm wider than the paper and Chrome clips the overflow — the right
+       edge of every prescription, which is where the page number and the signature live. The height below
+       is 270mm because that one already matches: A4 297 minus 12 top and 14 bottom. */
+    width: 100% !important; max-width: none !important;
     height: 270mm !important; min-height: 0 !important;
     margin: 0 !important; padding: 0 !important;
     border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
@@ -2858,7 +2869,11 @@ body[data-modal='true'] .syncbar { display: none; }
 /* Preserve the pre-reskin document appearance when shared screen tokens change.
    Brand colours remain inherited from the clinic's selected accent. */
 @media print {
-  html { background: #f4f7f6; }
+  /* White, not the workspace's screen background. This page area is behind the document: with backgrounds
+     on, a #f4f7f6 canvas prints as a grey-green band wherever the sheet does not reach — below the invoice's
+     footer, around a short prescription. Paper is white; the palette below is the light one the documents
+     were drawn against. */
+  html { background: #ffffff; }
   body {
     --bg: #f4f7f6;
     --surface: #ffffff; --surface-2: #f2f6f4; --surface-3: #eaf1ee;
@@ -3180,7 +3195,14 @@ body[data-modal='true'] .syncbar { display: none; }
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
   overflow: hidden; overflow-wrap: anywhere;
 }
-.waitboard-doc span { color: var(--wb-dim); font-size: clamp(0.8rem, 0.95vw, 0.85rem); overflow-wrap: anywhere; }
+/* The qualification under a name gets one line, not "as many as it needs". The name above it is clamped
+   to two because a doctor's name is how somebody recognises their token; a degree is not, and at 390px
+   "Consultant Physician & Diabetologist" was taking three lines out of the row the token lives in — the
+   card is `auto 1fr auto auto`, so the degree was pushing the biggest thing on the card down the card. */
+.waitboard-doc span {
+  color: var(--wb-dim); font-size: clamp(0.8rem, 0.95vw, 0.85rem); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden;
+}
 .waitboard-now { display: grid; align-content: center; gap: 4px; }
 .waitboard-eyebrow { display: block; text-transform: uppercase; letter-spacing: 0.12em; font-size: clamp(0.8rem, 0.8vw, 0.85rem); color: var(--wb-dim); font-weight: 600; }
 .waitboard-token {

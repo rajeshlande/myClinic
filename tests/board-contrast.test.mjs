@@ -208,3 +208,16 @@ test('the biggest number on the board fits its card at every width a clinic uses
     assert.ok(type >= 41, `at ${viewport}px the token is ${type.toFixed(0)}px`);
   }
 });
+
+test('a doctor’s degree cannot push the token down the card', () => {
+  // The card is four rows — doctor, token, next, footer — and one of them is `1fr`. The name is clamped
+  // to two lines on purpose; the degree under it was clamped to nothing, so at 390px a long qualification
+  // grew without limit and took the space from the token. One line for the degree, two for the name.
+  const docSpan = BOARD.slice(BOARD.indexOf('.waitboard-doc span {'));
+  const rule = docSpan.slice(0, docSpan.indexOf('}'));
+  assert.match(rule, /-webkit-line-clamp:\s*1/, 'the degree is one line');
+  assert.match(rule, /line-clamp:\s*1/, 'and says so in the standard property too');
+  assert.match(rule, /overflow:\s*hidden/, 'clipped, not spilling into the token row');
+  const nameRule = BOARD.slice(BOARD.indexOf('.waitboard-doc-name {'));
+  assert.match(nameRule.slice(0, nameRule.indexOf('}')), /-webkit-line-clamp:\s*2/, 'the name still gets two');
+});

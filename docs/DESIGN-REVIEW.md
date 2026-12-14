@@ -123,10 +123,15 @@ Nothing in §2–§4 needed one; these still do, and they are the whole of what 
    ceiling while the card's content box is 293px wide, and `T-100` at 96px is about 312px: **the token overflowed its
    card**, which is a worse answer than the 90px one this note was worried about. Fixed by sizing the token against
    its own card (`container-type: inline-size` on `.waitboard-col`, `20cqw`, with the `vw` clamp left as the fallback),
-   and `tests/board-contrast.test.mjs` now recomputes the fit at five widths. The long-name question is still owed to
-   a browser; it is a text-fitting judgement, not a computation — the specialty line wraps, and whether wrapping at
-   390px looks acceptable is a matter of looking.
-3. **Print** — **audited in 1.71.0, and wrong.** The typeface waiver stands, but `@media print` re-declared the *dark*
+   and `tests/board-contrast.test.mjs` now recomputes the fit at five widths. **The long-name question was answered in
+   1.72.0 by removing the judgement from it:** the specialty under a name used to wrap without limit, and the card's
+   rows are `auto 1fr auto auto`, so a three-line degree took its space from the token. One line for the degree, two
+   for the name (which is how somebody recognises their token), pinned in `tests/board-contrast.test.mjs`.
+3. **Print** — **audited in 1.71.0, fixed further in 1.72.0.** The page box is now arithmetic too: `@page` gives
+   186 × 271mm, and the prescription's page block was declared `210mm` wide inside it — 24mm of every sheet, the side
+   the page number and the signature sit on, outside the paper. It is `100%` of the page box now, and the print canvas
+   is white rather than the workspace's screen grey, which is where the grey band under a short document came from.
+   `tests/print-theme.test.mjs` recomputes both. And **audited in 1.71.0, where it was wrong in a worse way.** The typeface waiver stands, but `@media print` re-declared the *dark*
    tokens, so printing from a dark screen set `--muted` (#8ba09a) and `--text-2` (#c3d4cf) on white paper: the
    prescription's dose column at 2.6:1 and its footers at 1.4:1. There was also a black page canvas for a dark
    operating system. Both are gone; paper has one palette. `tests/print-theme.test.mjs` measures the contrast of every

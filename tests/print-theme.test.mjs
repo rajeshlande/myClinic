@@ -40,7 +40,9 @@ const printToken = (name) => {
 
 test('print keeps the pre-reskin document theme separate from screen tokens', () => {
   assert.match(printSurface, /@media print\s*\{/);
-  assert.match(printSurface, /html\s*\{\s*background:\s*#f4f7f6/);
+  // The print canvas is white (it was the workspace's screen grey until 1.72.0, which printed a band
+  // below every short document); the *palette* below it stays the light one the documents were drawn for.
+  assert.match(printSurface, /html\s*\{\s*background:\s*#ffffff/);
   for (const token of ['--bg: #f4f7f6', '--surface-2: #f2f6f4', '--text: #0e1b18', "--font-display: 'Manrope Variable'"]) {
     assert.ok(printSurface.includes(token), `missing ${token}`);
   }
@@ -65,4 +67,38 @@ test('every text token a printed document reads is readable on paper', () => {
     const ratio = contrast(printToken(name), paper);
     assert.ok(ratio >= 4.5, `${name} is ${ratio.toFixed(2)}:1 on paper — it was never meant to be printed that pale`);
   }
+});
+
+/* ------------------------------------------------------------ the sheet is measured in millimetres
+ *
+ * The prescription page is a fixed-size box on a fixed-size sheet of paper, so both sides are literals and
+ * the arithmetic can be done here. Until 1.72.0 it was not: `.print-page` was 210mm wide inside a page box
+ * that `@page` had already narrowed to 186mm, and the comment beside the rule claimed 186. Chrome clips the
+ * overflow, so the right edge of every printed prescription — page number, signature — was off the paper.
+ */
+
+const mm = (value) => Number.parseFloat(String(value).replace('mm', '').trim());
+
+test('no printed page is wider than the paper it is printed on', () => {
+  const page = css.match(/@page\s*\{\s*size:\s*A4;\s*margin:\s*([\d.]+)mm\s+([\d.]+)mm\s+([\d.]+)mm/);
+  assert.ok(page, '@page declares an A4 size and its margins');
+  const [top, side, bottom] = page.slice(1).map(mm);
+  const printableWidth = 210 - 2 * side;
+  const printableHeight = 297 - top - bottom;
+  assert.equal(printableWidth, 186, 'A4 minus two 12mm margins');
+  assert.equal(printableHeight, 271, 'A4 minus 12mm top and 14mm bottom');
+
+  const printBlock = css.slice(css.indexOf('@media print {', css.indexOf('.print-page {')));
+  const rule = printBlock.slice(printBlock.indexOf('.print-page {'));
+  const body = rule.slice(0, rule.indexOf('}'));
+  const width = body.match(/width:\s*([^;!]+)!?/)[1].trim();
+  const height = body.match(/height:\s*([^;!]+)!?/)[1].trim();
+
+  // 100% is the page box, by definition; a millimetre figure has to be inside the paper.
+  if (width.endsWith('mm')) assert.ok(mm(width) <= printableWidth, `the page is ${width} wide on ${printableWidth}mm of paper`);
+  else assert.equal(width, '100%', `unexpected width ${width}`);
+  // 270 on 271: the millimetre of slack is deliberate, so a rounding error cannot add a blank sheet.
+  assert.ok(mm(height) <= printableHeight, `the page is ${height} tall on ${printableHeight}mm of paper`);
+  assert.ok(mm(height) >= printableHeight - 1, 'and it still fills the sheet');
+  assert.equal(body.includes('min-height: 0'), true, 'and a page taller than its box cannot happen either');
 });

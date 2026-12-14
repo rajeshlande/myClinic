@@ -25,3 +25,16 @@ test('Firefox invoice printing uses a system font for extractable PDF text', asy
   const skipComments = '(?:/\\*[\\s\\S]*?\\*/\\s*)*';
   assert.match(css, new RegExp(`@media print\\s*\\{\\s*@supports \\(-moz-appearance: none\\)\\s*\\{\\s*${skipComments}\\.invoice-sheet, \\.invoice-sheet \\*\\s*\\{\\s*font-family: Arial, Helvetica, sans-serif !important`));
 });
+
+test('an amount is one number, never two lines', async () => {
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const start = css.indexOf('.inv-total-row {');
+  const block = css.slice(start, css.indexOf('}', css.indexOf('.inv-total-row .mono {')) + 1);
+  // ₹1,23,456.00 has three commas in it and a comma is a legal break opportunity, so without `nowrap`
+  // a lakh-scale total on a narrow sheet can split between "₹1,23,45" and "6.00".
+  const amount = block.slice(block.indexOf('.inv-total-row .mono {'));
+  assert.match(amount, /white-space:\s*nowrap/, 'the amount does not wrap');
+  assert.match(amount, /flex:\s*none/, 'and it is not the item that shrinks');
+  assert.match(amount, /tabular-nums/, 'and its digits are tabular, so totals line up');
+  assert.match(block, /\.inv-total-row > span:first-child \{ min-width: 0/, 'the label is what gives way');
+});

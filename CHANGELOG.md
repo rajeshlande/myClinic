@@ -3,6 +3,37 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.72.0] — 2026-12-02 · schema 46 (no migration)
+
+**The four things a long name and a real sheet of paper do to a layout — all of them provable from the code, none of
+them caught by a browser.** The prescription page was 24mm wider than the paper it prints on; an invoice total could
+break in the middle of the number; the board's degree line could push a token down its card; and the token slip — the
+one artefact that leaves the building — had its layout measured for the first time. No schema change, no dependency,
+nothing a screen says has changed.
+
+- **The page is not wider than the paper.** `@page` narrows an A4 to 186 × 271mm; `.print-page` was
+  `width: 210mm !important`, so the right edge of every printed prescription — the page number, the signature — was
+  outside the sheet, which Chrome clips without complaint. It is `100%` of the page box now. `tests/print-theme.test.mjs`
+  parses `@page` and recomputes both axes.
+- **The print canvas is white.** `@media print { html { background: #f4f7f6 } }` painted the app's screen background
+  behind the document, which printed as a grey-green band wherever the white sheet did not reach — the "grey area below
+  the footer" that had been recorded as pre-existing. Paper is white; the light palette underneath is unchanged.
+- **An amount is one number.** `₹1,23,456.00` has three commas in it and a comma is a legal line break, so on a narrow
+  sheet a lakh-scale total could split between `₹1,23,45` and `6.00`. The amount no longer shrinks or wraps; the label
+  gives way instead, and the digits are tabular so a column of totals lines up.
+- **A degree gets one line.** The board clamps a doctor's *name* to two lines on purpose — it is how somebody
+  recognises their token — but the qualification under it could wrap without limit, and the card is
+  `auto 1fr auto auto`, so a three-line specialty at 390px took its space from the token.
+- **The token slip is measured.** New `tests/token-slip-layout.test.mjs` rebuilds every `<text>` run from the SVG with
+  an Arial advance table, renders it with hostile data (a 26-capital clinic name, a 46-character address, ₹1,23,456, a
+  four-digit token), and asserts nothing is printed outside the canvas and no two runs share a place. The QA note's
+  recorded slip-header overlap does **not** reproduce — the name ends at 298px and the `TOKEN` label begins at 259px,
+  kept apart only by their baselines, which nothing guarded until now. It is also the test that says a Devanagari or
+  emoji name is clipped by graphemes rather than by code units.
+- **Written down:** `docs/REDESIGN-QA.md` now distinguishes the paper defects that were actually addressed from the
+  ones that only looked addressed, and `docs/DESIGN-REVIEW.md` §7 carries the arithmetic for both print findings.
+- **Still owed:** one printed sheet, to confirm the layout looks as the arithmetic says it does.
+
 ## [1.71.0] — 2026-12-02 · schema 46 (no migration)
 
 **The seven recommendations the audits left behind, done lowest complexity first, each pinned by a test that fails
