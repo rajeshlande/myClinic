@@ -3,6 +3,24 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.66.2] — 2026-12-14 · schema 45 (no migration)
+
+**The offline & sync screen stops describing a version of the app that no longer exists.** Both of its sentences
+were written when every clinical and billing write went through the outbox: *"Live clinical and billing actions are
+temporarily disabled pending a safe server implementation"* and *"Live appointment, consultation and invoice changes
+are temporarily disabled."* Since §36–§42 each of those writes is **confirmed by the server and refused offline
+instead of queued**, so the screens were telling a clinic its app was broken while it was working exactly as designed.
+
+- The sync centre now says what is true: *"Appointments, visits, bills, payments, attendance and licences are
+  confirmed by the server — none of those is queued, so an offline attempt is refused rather than replayed later."*
+- Settings → Sync says the same for the merge policy, and names the one queue that still needs a human: *"Work queued
+  by a build older than 1.50.0 still needs manual reconciliation."* That queue is real — sealed work from an old
+  build is still detected on boot — so the sentence stays, narrowed to the case it describes.
+- A test in `tests/live-banners.test.mjs` — the file whose whole purpose is "what a live clinic is told, and whether
+  it is still true" — pins both, so the copy cannot drift back.
+
+Copy only: no schema change, no behaviour change. 1,254 tests, 35/35 contributing, build and pages green.
+
 ## [1.66.1] — 2026-12-14 · schema 45 (no migration)
 
 **A visit can be billed from the consultations list again.** The button refused in a live clinic — *"Live billing is

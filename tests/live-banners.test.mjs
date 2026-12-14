@@ -53,3 +53,21 @@ test('a schema warning names the schema that is missing, not a level from two ye
   }
   assert.match(read('src/pages/FollowUps.jsx'), /The reminder log is missing from this database/);
 });
+
+test('the sync screens describe what the queue carries now, not what it carried in 1.49', () => {
+  // Both sentences were written when every clinical and billing write was going through the
+  // outbox. Since §36–§42 those writes are refused offline instead of queued, so a screen
+  // promising "clinical and billing actions are temporarily disabled" told a clinic its app
+  // was broken while it was working exactly as designed.
+  const centre = read('src/components/SyncCenter.jsx');
+  const tab = read('src/components/settings/SyncTab.jsx');
+  assert.doesNotMatch(centre, /Live clinical and billing actions are temporarily disabled/);
+  assert.doesNotMatch(tab, /Live appointment, consultation and invoice changes are temporarily disabled/);
+  // And they say the thing that is true: confirmed by the server, never queued, refused
+  // offline rather than replayed.
+  assert.match(centre, /confirmed by the server — none of those is queued/);
+  assert.match(tab, /Confirmed by the server, never queued/);
+  assert.match(tab, /refused with a sentence rather than replayed later/);
+  // The only queue that still needs reconciliation is the sealed work of an older build.
+  assert.match(tab, /older than 1\.50\.0 still needs manual reconciliation/);
+});

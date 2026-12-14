@@ -40,7 +40,7 @@ export default function SyncTab({ syncOpen, setSyncOpen, clinic }) {
             <CardHead title="How merging works" sub="Documented policy — never silent" icon={Scale} />
             <div className="card-body stack" style={{ gap: 8 }}>
               {[
-                ['Clinical & billing', 'Live appointment, consultation and invoice changes are temporarily disabled. Older queued changes require manual reconciliation.'],
+                ['Clinical, billing & attendance', 'Confirmed by the server, never queued: a visit, bill, payment or token change made without a connection is refused with a sentence rather than replayed later. Work queued by a build older than 1.50.0 still needs manual reconciliation.'],
                 ['Everything else', 'Merged field by field: if you edited the notes and reception edited the phone number, both survive.'],
                 ['New records', 'Queued changes use client identifiers; a network failure can still require reconciliation.'],
                 ['Deleted elsewhere', 'Your offline edit cannot attach to a deleted row; it is queued for review so nothing is lost silently.'],

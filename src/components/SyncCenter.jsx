@@ -88,7 +88,7 @@ export function SyncCenter({ open, onClose }) {
       <Modal
         open={open} onClose={onClose}
         title="Offline & sync"
-        sub="Check pending changes and conflicts. Live clinical and billing actions are temporarily disabled pending a safe server implementation."
+        sub="Check pending changes and conflicts. Appointments, visits, bills, payments, attendance and licences are confirmed by the server — none of those is queued, so an offline attempt is refused rather than replayed later."
         footer={<>
           <Button variant="ghost" onClick={onClose}>Close</Button>
           <Button variant="primary" icon={RefreshCw} onClick={syncNow} loading={busy} disabled={!online || (!pending.length && !conflicts.length)}>
