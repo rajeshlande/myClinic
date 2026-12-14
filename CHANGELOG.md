@@ -3,6 +3,34 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.68.0] — 2026-12-14 · schema 46 (no migration)
+
+**The design check is a gate now, not a habit.** Since 1.67.0 the slop detector has been run by hand — which means it
+ran when someone remembered. `.github/workflows/design.yml` runs it on every push and every pull request, and three
+things fail the build: **findings**, **a scan that could not run**, and **a waiver that waives nothing**.
+
+- **One pin, one place.** The detector is not a dependency of this repository — its engine is a ~28 MB platform binary
+  that would have to go through the dependency gate (safe-list, SBOM, notices, `npm audit`) to become one. So
+  `scripts/design-check.mjs` holds the version (`IMPECCABLE_VERSION`), fetches it with `npx`, and runs it with
+  `IMPECCABLE_OFFLINE=1` and `DO_NOT_TRACK=1`. The workflow runs that script rather than repeating the version, and
+  `tests/design-ci.test.mjs` fails if a second hardcoded copy of it appears anywhere in the tree.
+- **The gate is the exit code, not the transcript** — the same principle as `schema-pglite` and `paste-rehearsal`. A
+  stale waiver is checked *first*, because a waiver that waives nothing will swallow the next real finding on the next
+  line; that is a lie that accumulates.
+- **The SARIF log annotates, and never fails the run.** `upload-sarif` runs with `if: always()`, so a failing scan still
+  publishes its findings as code scanning alerts under `category: impeccable` — sitting beside CodeQL rather than
+  replacing it — and with `continue-on-error`, because a repository with code scanning switched off must not turn the
+  design gate red for a reason that has nothing to do with the design. The verdict step reads the detector's outcome
+  and is what fails the job.
+- **Locally:** `npm run design:check` and `npm run design:waivers`. They are deliberately *not* part of `npm run verify`,
+  which must keep working with no network.
+
+The detector still cannot see contrast or tiny text — those need a rendered page
+(`npx impeccable@4.13.14 detect http://localhost:5173 --viewport 1920x1080`), which stays a manual pass, recorded in
+`DESIGN.md` §8 and honest about being an undercount.
+
+Tooling only: no schema change, no app change, no new dependency.
+
 ## [1.67.2] — 2026-12-14 · schema 46 (no migration, no app change)
 
 **Two documents, so the next change starts from this app's intent instead of a plausible one.** `AGENTS.md` tells an

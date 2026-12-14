@@ -50,7 +50,7 @@ Additional domain invariants:
 - `supabase/schema-tests.sql` — rolled-back SQL suites (A–Q) that prove RLS, licensing, booking, branches and migrations. **Dev only — never on production.**
 - `supabase/functions/sync-clinic-license/index.ts` — the legacy licence Edge Function (Deno). Nothing in the app calls it since 1.24.0, but CI still type-checks it with `deno check`.
 - `tests/` — Node native test runner suites (`tests/<area>.test.mjs`): 743 tests across 46 files at v1.43.0.
-- `scripts/` — `run-tests.mjs`, `check-pages.mjs`, `check-contributing.mjs`, `security-check.mjs`, `deploy-licence-function.mjs`, plus import and RxNorm helpers. `scripts/lib/platform.mjs` is how the scripts reach `npm`, `npx` and `deno` on Windows.
+- `scripts/` — `run-tests.mjs`, `check-pages.mjs`, `check-contributing.mjs`, `security-check.mjs`, `design-check.mjs` (the pinned design detector, `npm run design:check`), `deploy-licence-function.mjs`, plus import and RxNorm helpers. `scripts/lib/platform.mjs` is how the scripts reach `npm`, `npx` and `deno` on Windows.
 - `contract/tier-contract.json` — the vendored Central tier contract; `tests/tier-contract.test.mjs` pins its sha256.
 - `docs/` — architecture, security, sync conflicts, schema-apply safety, subscription, setup and format guides.
 - `.claude/skills/security-audit/` — the vendored Cloudflare `security-audit` skill. Do not edit these files.

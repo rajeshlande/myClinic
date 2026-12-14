@@ -1,7 +1,7 @@
 {
   "name": "myclinic",
   "private": true,
-  "version": "1.67.2",
+  "version": "1.68.0",
   "type": "module",
   "description": "myClinic — OPD clinic management SaaS: appointments, public booking, token queue, patient records, consultations with a typo-tolerant Indian drug directory, offline-first sync, multi-language prescriptions, billing and follow-ups.",
   "engines": {
@@ -14,6 +14,8 @@
     "preview": "vite preview --host 0.0.0.0",
     "test": "node scripts/run-tests.mjs",
     "doctor": "node scripts/doctor.mjs",
+    "design:check": "node scripts/design-check.mjs",
+    "design:waivers": "node scripts/design-check.mjs --unused-ignores",
     "check:pages": "node scripts/check-pages.mjs",
     "deploy:function": "node scripts/deploy-licence-function.mjs",
     "verify": "npm test && npm run build && npm run check:pages && npm run check:contributing && npm run qa:central -- --strict && npm run qa:paste",

@@ -116,9 +116,14 @@ decision and is waived where the detector reads it (§8). Guides: [`docs/DOCUMEN
 
 ## 8. Turning a design tool's finding into a decision
 
-The design detector (impeccable) is run **by hand, pinned by version, never added as a dependency** — its engine ships
-as a ~28 MB platform binary, which this project's dependency gate would have to review in full. The sequence is always
-the same, and it is a decision, not a reflex:
+The design detector (impeccable) runs through one command, locally and in CI: **`node scripts/design-check.mjs`**
+(`npm run design:check`, and `npm run design:waivers` for the stale-waiver pass). `.github/workflows/design.yml` runs
+the same script on every push and pull request and uploads the SARIF log as code scanning alerts under
+`category: impeccable`. It is **never a dependency** — its engine ships as a ~28 MB platform binary, which this
+project's dependency gate would have to review in full — so the version is pinned in that one script
+(`IMPECCABLE_VERSION`), fetched by `npx`, and run with `IMPECCABLE_OFFLINE=1` and `DO_NOT_TRACK=1`. The gate is the
+**exit code**: findings fail, a scan that could not run fails, and a waiver that waives nothing fails. The sequence
+behind a finding is always the same, and it is a decision, not a reflex:
 
 1. **Look at what fired.** A rule firing on dead code is a deletion; a rule firing on a real surface is a design
    question. At 1.67.1 the `side-tab` finding sat on `.slot.now`, which no screen had rendered since the day board was

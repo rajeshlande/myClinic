@@ -1,0 +1,71 @@
+name: Design
+
+# The design gate: a deterministic detector over `src/`, run on every push and every pull request.
+#
+# It is a separate workflow on purpose. `ci.yml` is the correctness suite and does not run on `main`
+# (pages.yml covers it), and the design check must run there too — the branch that ships is the one
+# where a new `border-accent-on-rounded` would land. Keeping it separate also means a red design run
+# reads as "the design check failed", not as "the tests failed".
+#
+# `impeccable` is NOT a dependency of this repository: its engine is a ~28 MB platform binary that
+# would have to go through the dependency gate (safe-list, SBOM, notices, npm audit) to be one. The
+# version is pinned in `scripts/design-check.mjs`, which is the only place it is written; this
+# workflow just runs that script, the same way the owner does at a terminal.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  detector:
+    name: Design detector (pinned, offline)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Required by upload-sarif. Code scanning on a public repository is free, and the alert is the
+      # point: a finding lands on the pull request, a reviewer can dismiss it in place, and only
+      # findings new in that PR show up.
+      security-events: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      # A stale waiver is checked first because it is the failure that makes the rest meaningless: a
+      # waiver that waives nothing will swallow the next real finding on the next line.
+      - name: Waivers that waive nothing
+        run: node scripts/design-check.mjs --unused-ignores
+
+      # Nothing is installed: no `npm ci`, no lockfile entry, no postinstall. The script fetches the
+      # pinned detector with `npx` and runs it with IMPECCABLE_OFFLINE=1 and DO_NOT_TRACK=1.
+      - name: Findings
+        id: detect
+        continue-on-error: true
+        run: node scripts/design-check.mjs --sarif impeccable.sarif
+
+      # `if: always()` so a failing scan still uploads its log: exit 2 (findings) is exactly when the
+      # annotations are wanted. `continue-on-error` because a repository with code scanning switched
+      # off must not turn the design gate red for a reason that has nothing to do with the design —
+      # the verdict below is the gate, this step is the dashboard.
+      - name: Upload the SARIF log
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
+        with:
+          sarif_file: impeccable.sarif
+          category: impeccable
+
+      # The gate itself. A scan that could not run is not a pass, and neither is a scan with findings.
+      - name: The verdict
+        if: steps.detect.outcome != 'success'
+        run: |
+          echo "::error::The design detector found problems in src/ (see DESIGN.md §8)."
+          echo "::error::Fix them, or waive a deliberate one in the code, on the declaration:"
+          echo "::error::    /* impeccable-disable-next-line <rule>: <reason> */"
+          echo "::error::Reproduce locally with: node scripts/design-check.mjs"
+          exit 1
