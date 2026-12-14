@@ -23,6 +23,11 @@ export async function readMfaState() {
     return { live: false, factors: [], currentLevel: 'aal1', nextLevel: 'aal1' };
   }
   try {
+    // A signed-out visitor has no factors and no level, and that is not a failure: asking GoTrue
+    // anyway answers "Auth session missing!", which used to raise a background-fault toast on the
+    // public landing page. The answer is knowable without the call, so ask the session first.
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData?.session) return { live: true, factors: [], currentLevel: 'aal1', nextLevel: 'aal1' };
     const [{ data: factorData, error: factorError }, { data: aalData, error: aalError }] =
       await Promise.all([supabase.auth.mfa.listFactors(), supabase.auth.mfa.getAuthenticatorAssuranceLevel()]);
     if (factorError) throw factorError;

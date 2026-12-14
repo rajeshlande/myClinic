@@ -23,7 +23,7 @@ export default function Login() {
   return (
     <AuthShell
       title="Sign in to myClinic"
-      sub="Welcome back. Your clinic is exactly where you left it."
+      sub="Sign in to your clinic workspace."
       aside={{ heading: 'The front desk opens in one click.', body: 'Sign in and the queue, the chart and today’s collections are already on screen.' }}
       footer={(
         <div className="stack" style={{ gap: 12 }}>

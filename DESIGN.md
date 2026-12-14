@@ -70,7 +70,9 @@ should read as software, not as a landing page. Shadows are three steps only (`-
 ## 5. Surfaces and primitives
 
 A card is one of four surfaces (`docs/UI-STANDARDS.md` §3): `.card` (white, elevated) · `.card.subtle` (inside another
-card, no shadow) · `.card.tinted` (branded tile: token strip, room) · `.card.feature` (the one gradient surface).
+card, no shadow) · `.card.tinted` (branded tile: token strip, room) · `.card.feature` (white field, brand hairline: the quick-register and
+recalls tiles). **There is no gradient surface**: `feature` used to be a brand-50-to-surface wash, and the wash made the
+text on it look printed on a tint rather than written on a card.
 Density is `.card.pad` or `.card.pad-sm`; `.btn-block`, never `.btn.block`.
 
 The kit is `src/components/ui.jsx` — `Button` (`primary` `ghost` `subtle` `danger`, sizes `sm`/`lg`, `block`, `loading`,
@@ -113,6 +115,13 @@ Rules that are content, not styling, and outrank any design suggestion:
   quiet queue is not a dead screen: it says `Numbers from 4 min ago · follows this desk`
   (`boardAgeNote()` in [`src/lib/waiting-board.mjs`](src/lib/waiting-board.mjs)). Getting this wrong put an alarm
   on the lounge television every ninety seconds in a clinic that was working perfectly.
+
+**The one wash that stays.** Behind the columns the board paints a single `radial-gradient(120% 120% at 15% 0%,
+#14243c …, var(--wb-bg) 60%)` (`src/styles.css`). A generic design audit lists a radial wash as slop and asks for it to
+go — the unslop pass of 2026-12-14 did exactly that, then kept it. It stays for a reason that is about the room, not
+the screen: seen across a lounge, a flat rectangle reads as a switched-off panel, and the wash is the only thing in
+this product that imitates light falling on a surface. It is also the board's *only* decoration: no second gradient,
+no glow, no image. If a future pass wants it gone, it has to replace it with something that does the same job.
 
 ## 7. Print is a second visual language, on purpose
 

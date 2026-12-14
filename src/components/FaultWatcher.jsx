@@ -39,8 +39,8 @@ export default function FaultWatcher() {
       lastShown.current = Date.now();
       if (!count) return;
       toast.error(count === 1
-        ? 'Something failed in the background. Nothing you typed was lost — if it repeats, tell support; the detail is in the browser console.'
-        : `${count} background failures. Nothing you typed was lost — if they repeat, tell support; the detail is in the browser console.`);
+        ? 'Something failed in the background. Nothing you typed was lost — if it repeats, tell support: the record is kept, and myclinicFaults() in the console shows it.'
+        : `${count} background failures. Nothing you typed was lost — if they repeat, tell support: the record is kept, and myclinicFaults() in the console shows it.`);
     };
 
     const flush = () => {

@@ -141,8 +141,11 @@ export default function Landing({ anchor }) {
         <ProductPreview />
       </header>
 
+      {/* Five labels, not ten. The strip used to list every module, which is what the six cards
+          below are for — reading it top to bottom was reading the same list twice. What stays is
+          what a front desk cannot infer from "clinic software": the parts that change the day. */}
       <div className="mk-strip" role="region" aria-label="Product features" tabIndex={0}>
-        {['Token queue', 'Appointments', 'Online booking', 'Patient records', 'Consultations', 'GST invoices', 'Day close', 'Follow-up recalls', 'Offline PWA', 'Installable app'].map((chip) => (
+        {['Token queue', 'Offline PWA', 'Waiting-room screen', 'GST invoices', 'Installable app'].map((chip) => (
           <span key={chip} className="mk-feature-label">{chip}</span>
         ))}
       </div>

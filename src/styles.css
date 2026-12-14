@@ -318,7 +318,9 @@ button, [role='button'], [role='tab'], summary, .tab, .chip, .waitboard-chip {
 .branch-switcher select:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; border-radius: 4px; }
 .branch-switcher .branch-static { flex: 1 1 auto; font-weight: 700; color: var(--text); }
 .branch-switcher.compact { margin: 0; padding: 8px 10px; max-width: 215px; }
-.brand-sub { font-size: var(--fs-tiny); color: var(--faint); letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; }
+/* Sentence case on purpose: uppercase at 0.08em is wider than the name it holds, and it
+   truncated "Sunrise Multispeciality" to "SUNRISE MULTISPE…" in the sidebar it labels. */
+.brand-sub { font-size: var(--fs-tiny); color: var(--faint); letter-spacing: 0.02em; font-weight: 600; }
 
 .nav-group { display: flex; flex-direction: column; gap: 2px; }
 .nav-label { font-size: var(--fs-tiny); letter-spacing: 0; color: var(--faint); font-weight: 600; padding: 16px 12px 6px; }
@@ -468,10 +470,11 @@ button, [role='button'], [role='tab'], summary, .tab, .chip, .waitboard-chip {
 .card.subtle { background: var(--surface-2); box-shadow: none; }
 /* The one branded surface: the token strip and the queue's room tile. */
 .card.tinted { background: var(--brand-50); border-color: var(--brand-300); box-shadow: none; }
-/* The one tinted-gradient surface. It was an inline style on two screens with two
-   different stops (62% and 65%); a card now has four named surfaces — default,
-   `subtle`, `tinted`, `feature` — and no page writes its own. */
-.card.feature { background: linear-gradient(160deg, var(--brand-50), var(--surface) 65%); }
+/* The featured card: white field, brand hairline. It used to be a brand-50-to-surface
+   gradient, which is the one thing on the page that looked printed rather than drawn. The
+   edge does the same work — this card is not the same card as the ones beside it — without a
+   wash behind the text. Still four named surfaces; no page writes its own. */
+.card.feature { background: var(--surface); border-color: var(--brand-300); }
 .card-head { display: flex; align-items: center; gap: 10px; padding: 15px 20px; border-bottom: 1px solid var(--border); }
 .card-head h3 { font-size: var(--fs-card-title); }
 .card-head .sub { font-size: var(--fs-small); color: var(--muted); }
@@ -890,7 +893,7 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 /* appointment / queue rows */
 .appt { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); }
 .appt + .appt { margin-top: 8px; }
-.appt .when { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 0.8rem; width: 62px; flex: none; color: var(--text-2); white-space: nowrap; letter-spacing: -0.01em; }
+.appt .when { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 0.8rem; width: 62px; flex: none; color: var(--text-2); white-space: nowrap; }
 .appt .who { min-width: 0; flex: 1; }
 .appt .who b { font-size: var(--fs-body); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .appt.live { border-color: color-mix(in srgb, var(--brand-500) 45%, transparent); background: var(--brand-50); }
@@ -1928,7 +1931,7 @@ body[data-modal='true'] .syncbar { display: none; }
 .settings-rail-group { display: flex; flex-direction: column; gap: 1px; }
 .settings-rail-group + .settings-rail-group { margin-top: 8px; }
 .settings-rail-label {
-  font-size:var(--fs-tiny); font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase;
+  font-size:var(--fs-tiny); font-weight: 600; letter-spacing: 0.02em;
   color: var(--faint); padding: 8px 10px 4px;
 }
 .settings-rail-item {
@@ -2452,6 +2455,13 @@ body[data-modal='true'] .syncbar { display: none; }
 
 /* The reminder log is evidence, so it starts folded and out of the way. */
 .reminder-log { border-top: 1px solid var(--border); padding-top: 10px; }
+/* A caveat about how a number is counted belongs under the number, closed. */
+.note-disclosure { margin-top: 2px; }
+.note-disclosure > summary { cursor: pointer; list-style: none; font-size: var(--fs-small); color: var(--muted); }
+.note-disclosure > summary::-webkit-details-marker { display: none; }
+.note-disclosure > summary::before { content: '▸ '; }
+.note-disclosure[open] > summary::before { content: '▾ '; }
+.note-disclosure p { margin-top: 6px; max-width: 70ch; }
 .reminder-log > summary { cursor: pointer; list-style: none; }
 .reminder-log > summary::-webkit-details-marker { display: none; }
 .reminder-log > summary::before { content: '▸ '; }

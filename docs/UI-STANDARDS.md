@@ -78,7 +78,7 @@ A card is one of four surfaces. A page does not write its own background.
 | `.card` | the default white surface with elevation |
 | `.card.subtle` | inside another card, or behind a form — `--surface-2`, no shadow |
 | `.card.tinted` | the branded tile: token strip, queue room |
-| `.card.feature` | the one gradient surface — dashboard quick register, recalls, landing |
+| `.card.feature` | white field with a brand hairline — dashboard quick register, recalls, landing. No gradient surface exists |
 
 Density is `.card.pad` (20px) or `.card.pad-sm` (12px). `.btn-block`, never `.btn.block`.
 

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import {
-  CalendarDays, ClipboardList, CreditCard, LayoutDashboard, Menu, MoonStar,
-  Plus, Search, Settings as SettingsIcon, Sparkles, Stethoscope, Sun, Users,
+  CalendarClock, CalendarDays, ClipboardList, CreditCard, LayoutDashboard, Menu, MoonStar,
+  Plus, Search, Settings as SettingsIcon, Stethoscope, Sun, Users,
   ArrowRightLeft, BarChart3, X, BellRing, LogOut, ShieldCheck, CircleUser, Ticket, Sunset, Lock as LockIcon,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
@@ -200,7 +200,10 @@ export default function AppLayout() {
         <BrandMark clinic={store.clinic} size={34} className="brand-mark-logo" />
         <div style={{ minWidth: 0 }}>
           <div className="brand-name">myClinic</div>
-          <div className="brand-sub truncate" style={{ maxWidth: 150 }}>{brand}</div>
+          {/* No fixed width: at 12px sentence case the name fits the sidebar, and `truncate`
+              is the only thing that may cut it — a hard 150px cut "Sunrise Multispeciality"
+              whether or not there was room. */}
+          <div className="brand-sub truncate">{brand}</div>
         </div>
       </div>
 
@@ -236,7 +239,7 @@ export default function AppLayout() {
             clinic's billing is not their screen. */}
         {can(role, 'clinic:settings') ? (
           <div className="plan-card">
-            <div className="plan-name"><Sparkles size={13} style={{ color: 'var(--brand-500)' }} /> {planSidebarLabel(currentPlan(store))}</div>
+            <div className="plan-name"><CalendarClock size={13} style={{ color: 'var(--brand-500)' }} aria-hidden="true" /> {planSidebarLabel(currentPlan(store))}</div>
             <p className="tiny muted" style={{ margin: '4px 0 6px' }}>{store.mode === 'demo' ? 'Demo workspace · sample data' : 'Live workspace · Supabase synced'}</p>
             <span className={`badge ${licenseTone(store.license) === 'success' ? 'success' : licenseTone(store.license) === 'danger' ? 'danger' : 'warn'} tiny`} style={{ marginBottom: 8, display: 'inline-flex' }}>{licenseHeadline(store.license)}</span>
             <Button size="sm" variant="subtle" block onClick={() => navigate('/app/subscription')}>Manage subscription</Button>
@@ -312,10 +315,9 @@ export default function AppLayout() {
           <div className="topbar-spacer" />
           <div className="topbar-actions">
             <BranchSwitcher compact locked={consultationWorkspace} />
-            <button className="searchbox" style={{ width: 260, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 5, padding: 0 }} onClick={() => setPaletteOpen(true)}>
+            <button className="searchbox" title="Search patients, invoices — ⌘K" aria-label="Search patients and invoices (⌘K)" style={{ width: 190, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 5, padding: 0 }} onClick={() => setPaletteOpen(true)}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" style={{ position: 'static', marginLeft: 11, color: 'var(--faint)' }}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.2-3.2" /></svg>
-              <span className="small faint" style={{ textAlign: 'left', flex: 1, padding: '10px 8px' }}>Search patients, invoices…</span>
-              <kbd style={{ marginRight: 9 }}>⌘K</kbd>
+              <span className="small faint" style={{ textAlign: 'left', flex: 1, padding: '10px 8px' }}>Search</span>
             </button>
             <IconButton icon={theme === 'dark' ? Sun : MoonStar} label="Toggle theme" onClick={toggleTheme} />
             <Button variant="primary" icon={Plus} onClick={() => navigate('/app/appointments/new')}>New appointment</Button>

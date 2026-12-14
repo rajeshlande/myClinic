@@ -180,8 +180,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {canSeeMoney ? <p className="small muted" role="status">Financial chart amounts below group invoice balances by issue date, not payment date; method mixes may reflect only the latest method. Do not use them for collection reconciliation.</p> : null}
-
       {/* KPIs */}
       <div className="grid kpis kpi-compactable">
         <Kpi quiet label="Today’s appointments" value={todayAppts.length} icon={CalendarPlus} meta={`${seenToday} seen · ${queue.length} waiting`} />
@@ -277,6 +275,15 @@ export default function Dashboard() {
               </div>
             </div>
           </Card>
+          ) : null}
+
+          {/* Under the chart it describes, folded away. As a paragraph above the KPIs it read as a
+              warning about the KPIs, which are the numbers a person actually closes the day on. */}
+          {canSeeMoney ? (
+            <details className="note-disclosure">
+              <summary>How the chart above is counted</summary>
+              <p className="small muted">Chart amounts group invoice balances by issue date, not payment date, and a method mix may reflect only the latest method. These are billed figures, not a record of what came into the drawer.</p>
+            </details>
           ) : null}
 
           <div className="grid two">

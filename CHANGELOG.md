@@ -3,6 +3,51 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.79.1] — 2026-12-14 · schema 46 (no migration)
+
+**A visitor to the public page is no longer told the app failed, and nothing on screen is set in capital letters to
+look important.** Two read-only audits of 1.79.0, one for security and one for design, came back with one defect a
+patient could see and nine things that were craft rather than correctness. The defect had a root cause worth
+writing down: `readMfaState()` asked GoTrue for two-step state on a page nobody was signed in to, GoTrue answered
+`Auth session missing!`, and the fault recorder turned that into a red toast over the hero. Measured after, with the
+same rendered pass as 1.79.0: **0 defects on 17 routes at 390 × 844 and at 1440 × 900**, 0 console errors, and no
+truncated sidebar name. No schema change, no dependency.
+
+| | before | after |
+|---|---|---|
+| landing page, signed out | "Something failed in the background… the detail is in the browser console" | no toast; a signed-out read returns `aal1` with no factors and no fault |
+| sidebar clinic line | `SUNRISE MULTISPE…` (uppercase, 0.08em, hard 150px cut) | `Sunrise Multispecialty OPD`, full, 162 of 162 px |
+| settings rail labels | 12px / 800 / 0.09em / uppercase | 12px / 600 / 0.02em, sentence case, like every other group label |
+| `.card.feature` | brand-50 → surface gradient | white field, brand hairline |
+| landing strip | ten chips repeating the six cards below | five: token queue, offline PWA, waiting-room screen, GST invoices, installable app |
+| dashboard caveat | a paragraph above the KPIs | a closed disclosure under the chart it is about |
+| header search | "Search patients, invoices…" with a `⌘K` chip drawn inside | "Search", the real shortcut in the tooltip |
+
+- **The fault was a state read with no session.** `src/lib/mfa.mjs` now asks `getSession()` first and returns the
+  signed-out shape without calling `listFactors()` or `getAuthenticatorAssuranceLevel()`. It is not a swallowed
+  failure: a real error on a signed-in session still raises `noteFault`. The toast copy changed with it, because the
+  old sentence promised "the detail is in the browser console" and `noteFault` never prints there; it now names
+  `myclinicFaults()`, which is the helper the recorder actually leaves on `window`.
+- **Ten things, one per line, all of them the same rule.** The audit's signs list put `.settings-rail-label` and
+  `.brand-sub` in the same family: small text made loud with uppercase and wide tracking. Both are sentence case now,
+  and the sidebar stopped cutting a clinic name it had room for. `.appt .when` lost the `-0.01em` tracking that
+  belongs on display sizes. The Quick register tile, the recalls tile and the landing preview card lost the one
+  gradient surface in the product; the edge does the same work without a wash behind the text, which is why the
+  surface is white with a brand hairline rather than the flat grey the plan first proposed (a grey `feature` would
+  have been `.card.subtle` under a second name, and DESIGN.md's four-surface rule would have had three).
+- **The caveat moved rather than leaving.** The dashboard's honest warning about chart amounts sat above the KPIs,
+  where it read as a warning about the KPIs. It is `details.note-disclosure` under the revenue chart now. It does not
+  name another screen: a capability-guarded shortcut was taken off this page in 1.26.0 so reconciliation would stop
+  competing with Issue token, and `tests/rbac.test.mjs` fails if the literal string returns.
+- **`tests/client-polish.test.mjs` (11 tests)** makes each of them a rule. It reads the stylesheet for uppercase
+  labels, 800 weights and negative tracking under 13px, allow-lists the five gradient rules that remain (skeleton
+  shimmer, closing band, transparency checkerboard, rail step, and the board's stage light, which DESIGN.md §6 now
+  protects on purpose), and reads the four screens for the strip count, the caveat's position, the search label and
+  the plan card icon. Put the uppercase rail label back and it fails.
+- **The sidebar fix needed two changes, not one.** Removing `text-transform: uppercase` was not enough: a hard
+  `maxWidth: 150` in the JSX cut `Sunrise Multispecialty OPD` at 150px whatever the tracking. Both are gone; the
+  measured `scrollWidth` equals `clientWidth` at 162px and `truncate` remains the only thing that may cut it.
+
 ## [1.79.0] — 2026-12-14 · schema 46 (no migration)
 
 **Two things a rendered pass could see and no file-level test could.** Every previous release checked the phone layer
