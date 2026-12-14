@@ -91,12 +91,15 @@ tight that a Devanagari vowel sign clips.
 
 - ~~**`.record-menu-hint` is 11px.**~~ **Fixed in 1.71.0.** It is `var(--fs-tiny)` — 12px — now, with the sidebar's
   `.brand-sub`, which used the same off-scale 0.6875rem. Pinned by `tests/break-ui.test.mjs`.
-- **The rest of the workspace's micro-type is measured, and deliberately not swept.** 67 declarations sit below
-  12px, across 45 selectors — `.doc-eyebrow`, `.kpi-meta`, `.page-cont`, table headers, badges, the tab bar's labels —
-  and the smallest is 9.28px. That is a density idiom, not an accident, and 67 sizes across four densities cannot be
-  checked from source: raising them blind is how a dashboard stops fitting its own cards. It waits for the rendered
-  pass (§5), which is where the detector's `tiny-text` rule gets its vote. The number is written down here so nobody
-  has to rediscover it.
+- **The rest of the workspace's micro-type is measured, frozen, and deliberately not swept.** Recounted exactly in
+  1.73.0 by walking the stylesheet rule by rule (the first count was a grep and over-counted): **66 plain `rem`
+  declarations below 12px, across 60 rules** — `.doc-eyebrow`, `.kpi-meta`, `.page-cont`, table headers, badges,
+  `.pick-note` — smallest **9.28px**. There was also exactly **one `clamp()` floor under 12px**, and it was the worst
+  of them: the mobile tab bar at `clamp(0.56rem, 2.7vw, 0.66rem)`, i.e. 8.96px at its floor and 10.5px on the phone
+  most people hold — the row of words a receptionist taps all day. That one is fixed: it is `var(--fs-tiny)` (12px),
+  and `tests/type-scale.test.mjs` checks the arithmetic that made the old size pointless (five tabs at 320px are 63px
+  each; `Patients` is 52px at 12px). The remaining 66 are frozen by selector and value so the rendered pass (§5) can
+  retire them one at a time — raising them blind is how a dashboard stops fitting its own cards.
 
 ---
 

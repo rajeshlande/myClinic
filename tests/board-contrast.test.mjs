@@ -134,8 +134,14 @@ test('the workspace text the booking page leans on clears 4.5:1 on its surface',
     const ratio = contrast(token(name), token('surface'));
     assert.ok(ratio >= 4.5, `--${name} on --surface is ${ratio.toFixed(2)}:1`);
   }
-  const tiny = CSS.match(/^\.tiny \{ font-size: ([0-9.]+)rem; \}/m)?.[1];
-  assert.ok(Number(tiny) >= 0.75, `.tiny is ${Number(tiny) * 16}px`);
+  // `.tiny` is on the type ramp now (1.72.0/1.73.0), so resolve the token rather than reading a literal
+  // that may be written either way.
+  const tinyDecl = CSS.match(/^\.tiny \{ font-size: ([^;]+); \}/m)?.[1];
+  assert.ok(tinyDecl, '.tiny declares a size');
+  const resolved = tinyDecl.startsWith('var(--fs-')
+    ? CSS.match(new RegExp(`^\\s*${tinyDecl.slice(4, -1)}:\\s*([0-9.]+)rem;`, 'm'))?.[1]
+    : tinyDecl.replace('rem', '');
+  assert.ok(Number(resolved) >= 0.75, `.tiny is ${Number(resolved) * 16}px`);
 });
 
 /* ---------------------------------------------------- does the number actually fit the card?

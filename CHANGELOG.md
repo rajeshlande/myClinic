@@ -3,6 +3,35 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.73.0] — 2026-12-02 · schema 46 (no migration)
+
+**The type scale stopped being a suggestion.** Six steps were declared in `:root` and used by 15 declarations while
+220 wrote their own number; 41 of those numbers were *exactly* a step, written by hand. They are tokens now, which is
+identical arithmetic and a different future — change a step and every size that uses it moves. And the one size in the
+product that was least defensible turned out to be the one a receptionist taps all day: the mobile tab bar, at 8.96px
+at its floor and 10.5px on the phone most people hold.
+
+- **41 literals became their step.** `0.75rem` → `var(--fs-tiny)`, `0.8125rem` → `--fs-small`, `0.875rem` →
+  `--fs-body`, `1rem` → `--fs-card-title`, in both spellings (`0.875rem` and `.875rem` — a first pass that matched only
+  `0.` missed nine of them). Every step is declared once and nothing re-declares one, so **nothing renders
+  differently**; the difference is that the ramp is now the only way to write a step.
+- **The tab bar reads at 12px.** `clamp(0.56rem, 2.7vw, 0.66rem)` was 8.96px at its floor, for a row of five short
+  words tapped all day. The small size was not doing any work: at 320px each tab is 63px wide and `Patients` is 52px
+  at 12px.
+- **One size could never apply.** `.grid.kpi-compactable .kpi-value` declared `1.22rem` at ≤620px and `1.16rem
+  !important` at ≤700px; the second applies wherever the first does and comes later, so the first was dead. Removed,
+  and the `!important` — which must beat `fontSize` set inline on three screens — now says so in a comment.
+- **The ratchet.** New `tests/type-scale.test.mjs`: no literal twin of a step; each step declared once; the nine px
+  sizes are the platform ones and are named with reasons (root, compact density, the iOS zoom floor, the recharts
+  axis, the DEMO banner, the one `!important`); the 66 remaining sizes under 12px are frozen by selector and value so
+  they can only be retired, not added; and the tab bar's own width arithmetic, which has to pass before its size is
+  raised again.
+- **Corrected, not restated:** the audit's "67 declarations across 45 selectors" was a grep and over-counted — walking
+  the stylesheet rule by rule (which is what the test does) gives **66 across 60**, and it also finds the one
+  `clamp()` floor that was under the floor and is now gone.
+- **Still owed:** the 66 frozen micro-sizes and the 35 inline `fontSize` props need a rendered pass and a screenshot
+  each; that pass is named in `docs/UI-STANDARDS.md` §2.1 rather than implied away.
+
 ## [1.72.0] — 2026-12-02 · schema 46 (no migration)
 
 **The four things a long name and a real sheet of paper do to a layout — all of them provable from the code, none of
