@@ -3,6 +3,41 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.77.0] — 2026-12-14 · schema 46 (no migration)
+
+**The ramp reaches into JSX, and everything within a pixel of the floor is on it.** 1.73.0 made the type scale a
+gate — but the gate reads `src/styles.css` and nothing else, so the 33 `fontSize` props written in JSX were outside
+the contract the document calls "the only way in". No schema change, no dependency, no new word on any screen.
+
+- **Two sizes were written where the stylesheet could not see them, and they were the same size.** `12` in a JSX
+  `style` is `var(--fs-tiny)`, but changing a step moved nothing that used the literal — and the app's only
+  `!important` font-size exists precisely because inline sizes have to be beaten by force. Both are the token now.
+- **The other 31 are on record.** `tests/type-scale-jsx.test.mjs` (4 tests) lists every inline size with the reason
+  it is not a step: a `clamp()` display heading that scales with the viewport, a token number read from two metres
+  away, an avatar initial that is 40% of its avatar, three sizes drawn into an SVG where this stylesheet already
+  writes px, and a count in a 15px badge. A new inline size fails until someone writes that sentence; an inline size
+  equal to a step fails; a size under 12px has to name the measurement that forces it; and the count (33) may only
+  shrink.
+- **Everything within a pixel of the floor took the floor.** 26 declarations sat at `0.72rem` (11.52px) and
+  `0.74rem` (11.84px) — the frozen list's largest band, including every form label under 700px and every printed
+  document footer. They are `var(--fs-tiny)` (12px): a 0.16–0.48px change, the same kind of move as 1.73.0's 41
+  conversions. The ledger is **40 declarations across 39 rules, down from 66 across 60**.
+- **The ledger is exact in both directions.** It used to be a ceiling — `found.length <= 66` — so a line could stay
+  behind for a size that no longer existed and waive nothing, which is the failure the design gate's
+  `--report-unused-ignores` exists to catch and the one ledger in this repository written by hand did not check.
+  Now a stale line fails by name.
+- **The repository's own gate caught the new test.** `tests/line-endings.test.mjs` failed the first full run with
+  "no gate resolves a filesystem path from a URL pathname": the new file had taken its root with
+  `new URL('..', import.meta.url).pathname`, which is not a filesystem path on Windows (`/C:/…` becomes `C:\C:\…`).
+  `fileURLToPath` now. The gate did its job on the first file written after it, which is the only evidence that
+  matters for a gate.
+- **`docs/UI-STANDARDS.md` §2.1** carries the arithmetic that settles the numbers: `html` declares no `font-size`,
+  so 1rem is 16px and `--fs-tiny` is 12px exactly; `body` is 14px, which is why the compact density moves inherited
+  text and leaves the tokens alone.
+
+What is left below the floor is 40 declarations at 11.2px and under — a badge pill, a seven-column week header, a
+printed invoice table — each in a box whose fit is a rendered judgement, and the rendered pass is still owed.
+
 ## [1.76.0] — 2026-12-14 · schema 46 (no migration)
 
 **Run it on the version the project asks for.** `package.json` has said `node >=22.22.0, npm >=10.9.0` for

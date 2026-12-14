@@ -42,7 +42,7 @@ Declared once in `:root` (`src/styles.css`), used by the components below it.
 that is why the three duplicated `.page-head h2` overrides could be deleted rather than
 "corrected".
 
-### 2.1 What the gate holds, and what it does not (1.73.0)
+### 2.1 What the gate holds, and what it does not (1.73.0, extended in 1.77.0)
 
 The ramp was declared in 1.44.0 and used by **15** declarations while **220** wrote their own number. Both
 the number and the habit are now in `tests/type-scale.test.mjs`, which is a ratchet and not a resize:
@@ -52,10 +52,16 @@ the number and the habit are now in `tests/type-scale.test.mjs`, which is a ratc
 | no literal twin of a step | a `font-size` equal to `--fs-tiny`/`--fs-small`/`--fs-body`/`--fs-card-title` must be the token, so changing a step moves every size that uses it. **41 declarations were converted** in 1.73.0 — identical computed value, so nothing renders differently |
 | the ramp is declared once | each `--fs-*` appears exactly once, in `:root`. A media query that re-declares a step would make the tokens and their twins diverge |
 | px sizes are named | nine, each with its reason: the root (14px), the compact density (13px), the iOS zoom floor (16px and `max(16px, …)`), the recharts axis (SVG, where rem does not resolve), the DEMO banner, and **one** `!important` — the phone KPI value, which has to beat `fontSize` set inline on three screens |
-| the list under 12px may only shrink | **66 declarations across 60 rules**, the smallest 9.28px (`.pick-note`, `.med-option-tag`, `.accent-swatch`). They are frozen by selector and value: adding one fails, and retiring one is a two-line diff |
+| the list under 12px is exact | **40 declarations across 39 rules** at 1.77.0, down from 66 across 60; the smallest is 9.28px (`.pick-note`, `.med-option-tag` were 0.58rem). They are frozen by selector and value, and the list is checked **in both directions**: adding a size fails, and so does leaving a line behind for a size that no longer exists — until 1.77.0 the test took a ceiling, so a retired entry could linger and waive nothing |
+| everything within a pixel of the floor is on it | the 26 declarations at `0.72rem` (11.52px) and `0.74rem` (11.84px) are `var(--fs-tiny)` (12px) since 1.77.0: a 0.16–0.48px change, the same kind of move as 1.73.0's 41 conversions. What remains is 11.2px and below, which is a different question — each sits in a box (a 15px badge, a seven-column header, a printed table) whose fit is a rendered judgement |
+| sizes written in JSX are on record too | 33 `fontSize` props, each with a sentence in `tests/type-scale-jsx.test.mjs` saying what it is for; two that were exactly `--fs-tiny` written as `12` are the token now. An inline size equal to a step fails, a size under 12px has to name the measurement that forces it, and the count may only shrink. Until 1.77.0 the contract read `src/styles.css` and nothing else — which is why the app's only `!important` font-size exists |
 | no clamp floor under 12px | there was exactly one — the mobile tab bar at `clamp(0.56rem, 2.7vw, 0.66rem)`, which is 8.96px at its floor. It is `var(--fs-tiny)` now, and the test computes the label widths: five tabs at 320px are 63px each and `Patients` is 52px at 12px |
 
-What the gate does **not** hold: the other 66 sizes below 12px. Raising them blind is how a dashboard stops
+**1rem is 16px.** `html` declares no `font-size`, so the browser default holds and the ramp's `0.75rem` is
+12px exactly; `body` is 14px, which is why the compact density (13px) moves inherited text and leaves the
+tokens alone. Every px figure in this section is that arithmetic, and the test's floor is `0.75rem`.
+
+What the gate does **not** hold: the other 40 sizes below 12px. Raising them blind is how a dashboard stops
 fitting its own cards, and the sizes that are left are labels, badges and table eyebrows inside components
 whose widths this repository cannot compute. They are frozen and named so the rendered pass
 (`DESIGN-REVIEW.md` §7) can retire them one at a time, with a screenshot before and after each.
@@ -177,6 +183,6 @@ exactly the kind of change that only a browser settles.
 - The marketing page (`Landing.jsx`) keeps its own two heading clamps: it is a different
   surface with a different rhythm, and folding it into `--fs-page-title` would shrink a
   hero. If it grows more one-offs, it gets its own scale.
-- `--fs-*` tokens exist and are now the only way to write a step (see §2.1); 66 sub-12px sizes are
-  frozen rather than fixed. The gate catches
+- `--fs-*` tokens exist and are now the only way to write a step (see §2.1); 40 sub-12px sizes are
+  frozen rather than fixed, and 33 inline sizes in JSX are recorded with their reasons. The gate catches
   *measurement* drift, not every literal in the stylesheet.

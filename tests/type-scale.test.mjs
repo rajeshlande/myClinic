@@ -11,9 +11,10 @@ import { readFile } from 'node:fs/promises';
  *
  * This file does not resize anything. It fixes the ramp as the only way in — the literals that *were*
  * exactly a step now use the token, so a step change moves every size — and it freezes the exceptions by
- * name, so the next one has to be an argument rather than a habit. The 66 below 12px are the rendered
- * pass's work: they are listed here so that retiring one is a two-line diff and adding one is impossible
- * without reading this comment.
+ * name, so the next one has to be an argument rather than a habit. The 40 that remain below 12px are the
+ * rendered pass's work: they are listed here so that retiring one is a two-line diff and adding one is
+ * impossible without reading this comment. 1.77.0 retired 26 of the 66 — everything within half a pixel of the
+ * floor — and made the list exact in both directions, so a retired entry can no longer linger and waive nothing.
  */
 
 const css = (await readFile(new URL('../src/styles.css', import.meta.url), 'utf8'))
@@ -69,71 +70,54 @@ const EXCEPTIONS = [
 ];
 
 /**
- * Every declaration under 12px, frozen as {selector: [values]}. Counted: 66 declarations across 44
- * selectors, the smallest 9.28px (`.pick-note`, `.accent-swatch`). Nothing may be added; removing one
- * means deleting its line here, which is the point.
+ * Every declaration under 12px, frozen as {selector: [values]}. Counted: 40 declarations across 39
+ * selectors (1.77.0: was 66 across 44, smallest 9.28px). Nothing may be added; removing one means
+ * deleting its line here, which is the point — and the test now checks that too.
  */
 const UNDER_TWELVE = new Map([
-  ['.accent-swatch', ['0.72']],
-  ['.appt-cmd-row > .segmented button', ['0.72']],
+  // 40 declarations at 1.77.0, down from 66. The 26 that left were 0.72rem (11.52px) and 0.74rem (11.84px):
+  // within half a pixel of the 12px floor, so they took the floor, which is `var(--fs-tiny)`. What is left is
+  // 11.2px and below, and each of those sits in a box — a 15px badge, a seven-column header, a printed table —
+  // whose fit can only be judged rendered. That is the next tranche's work, not this one's.
+  ['.nav-item .nav-badge', ['0.7']],
+  ['.searchbox kbd', ['0.68']],
   ['.avatar.sm', ['0.7']],
-  ['.cons-kpis .kpi .kpi-label', ['0.66', '0.7']],
+  ['.mk-footer-col h3', ['0.7']],
+  ['.page-foot', ['0.7']],
+  ['.doc-kind', ['0.68']],
+  ['.doc-stamp', ['0.68']],
   ['.doc-eyebrow', ['0.64']],
   ['.doc-foot', ['0.7']],
-  ['.doc-kind', ['0.68']],
-  ['.doc-line-meta', ['0.72']],
-  ['.doc-meta', ['0.74']],
-  ['.doc-stamp', ['0.68']],
-  ['.doc-sub', ['0.74']],
-  ['.eyebrow', ['0.7']],
-  ['.field > label', ['0.74']],
-  ['.grid.kpi-compactable .kpi-label', ['0.68']],
-  ['.grid.kpi-compactable .kpi-meta', ['0.63', '0.72']],
-  ['.history-key', ['0.68']],
-  ['.history-line .tag', ['0.7']],
-  ['.inv-in-words', ['0.72']],
-  ['.invoice-sheet .doc-table th', ['.66']],
-  ['.kpi .kpi-label', ['0.7']],
-  ['.kpi .kpi-meta', ['0.66']],
-  ['.lang-label', ['0.62']],
-  ['.logo-drop', ['0.7']],
-  ['.logo-empty em', ['0.72']],
-  ['.logo-note, .logo-error', ['0.68']],
-  ['.med-option-salt', ['0.72']],
   ['.med-option-tag', ['0.58']],
-  ['.med-picker-empty', ['0.72']],
   ['.med-schedule', ['0.6']],
-  ['.mk-footer-col h3', ['0.7']],
-  ['.mk-footer-ver', ['0.72']],
-  ['.nav-item .nav-badge', ['0.7']],
-  ['.page-cont', ['0.74']],
-  ['.page-foot', ['0.7']],
-  ['.pick-note', ['0.58']],
-  ['.pub-step-n', ['0.72']],
-  ['.rx-abbrev', ['0.66']],
-  ['.rx-allergy', ['0.74']],
-  ['.rx-chip', ['0.68', '0.72']],
-  ['.rx-eyebrow', ['0.66']],
-  ['.rx-foot-label', ['0.72']],
-  ['.rx-lang', ['0.7']],
+  ['.rx-chip', ['0.68']],
   ['.rx-line-flag', ['0.68']],
-  ['.rx-patient b', ['0.68']],
-  ['.rx-safety-ack', ['0.72']],
-  ['.rx-safety-clear', ['0.74']],
-  ['.rx-salt', ['0.68']],
-  ['.rx-salt-line', ['0.72', '0.74']],
-  ['.rx-sig', ['0.74']],
-  ['.rx-table .rx-pattern-cell', ['0.72']],
-  ['.rx-table th', ['0.68']],
-  ['.rx-template-copy span', ['.69']],
-  ['.sched-kpis .kpi-label, .sched-kpis .kpi-tile > span:last-child', ['0.64']],
-  ['.searchbox kbd', ['0.68']],
-  ['.settings-pane .field .hint, .settings-pane .field .err', ['0.72']],
-  ['.settings-rail-foot-blurb', ['0.68']],
+  ['.rx-abbrev', ['0.66']],
   ['.settings-rail-label', ['0.62']],
-  ['.slot-group-label', ['0.68']],
+  ['.settings-rail-foot-blurb', ['0.68']],
+  ['.rx-patient b', ['0.68']],
+  ['.rx-table th', ['0.68']],
+  ['.rx-lang', ['0.7']],
+  ['.rx-salt', ['0.68']],
+  ['.rx-eyebrow', ['0.66']],
+  ['.lang-label', ['0.62']],
   ['.week-grid th', ['0.7']],
   ['.wk-day', ['0.64']],
+  ['.slot-group-label', ['0.68']],
+  ['.pick-note', ['0.58']],
+  ['.logo-drop', ['0.7']],
+  ['.logo-note, .logo-error', ['0.68']],
+  ['.history-key', ['0.68']],
+  ['.history-line .tag', ['0.7']],
+  ['.cons-kpis .kpi .kpi-label', ['0.7', '0.66']],
+  ['.kpi .kpi-label', ['0.7']],
+  ['.kpi .kpi-meta', ['0.66']],
+  ['.grid.kpi-compactable .kpi-label', ['0.68']],
+  ['.grid.kpi-compactable .kpi-meta', ['0.63']],
+  ['.sched-kpis .kpi-label, .sched-kpis .kpi-tile > span:last-child', ['0.64']],
+  ['.eyebrow', ['0.7']],
+  ['.rx-template-copy span', ['.69']],
+  ['.invoice-sheet .doc-table th', ['.66']],
 ]);
 
 test('the ramp is declared once, and nothing writes its numbers by hand', () => {
@@ -188,7 +172,18 @@ test('the sizes under 12px are the ones we know about, and no others', () => {
       `${declaration.selector} is ${declaration.value} — under the 12px floor and not in the frozen list. `
       + 'If this is a new label, size it with var(--fs-tiny); if it is a deliberate exception, add it to UNDER_TWELVE with its reason.');
   }
-  assert.ok(found.length <= 66, `${found.length} sizes under 12px — the list only grows on purpose`);
+  // The list is exact in both directions. Until 1.77.0 this was `found.length <= 66`, which let a retired entry stay
+  // behind and waive nothing — the same failure the design gate's `--report-unused-ignores` exists to catch, missing
+  // from the one ledger in this repository that is written by hand.
+  assert.equal(found.length, 40, `${found.length} sizes under 12px — the list is the count, not a ceiling`);
+  for (const [selector, values] of UNDER_TWELVE) {
+    for (const value of values) {
+      assert.ok(found.some((d) => d.selector === selector && d.value.replace('rem', '') === value),
+        `${selector} ${value}rem is on the frozen list but no longer in the stylesheet — delete the line, the list does not keep history`);
+    }
+    const present = found.filter((d) => d.selector === selector).map((d) => d.value.replace('rem', ''));
+    assert.deepEqual(present.sort(), [...values].sort(), `${selector} has ${present.join(', ')} under 12px and the list says ${values.join(', ')}`);
+  }
 });
 
 test('nothing shouts', () => {

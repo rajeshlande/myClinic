@@ -155,7 +155,7 @@ export function WeekStrip({ days }) {
               title={`${d.label}: ${d.value}`}
               style={{
                 height: 42, borderRadius: 5, display: 'grid', placeItems: 'center',
-                fontWeight: 700, fontSize: 12, fontFamily: 'var(--font-display)',
+                fontWeight: 700, fontSize: 'var(--fs-tiny)', fontFamily: 'var(--font-display)',
                 background: d.value ? `color-mix(in srgb, var(--brand-500) ${Math.max(5, intensity * 24)}%, transparent)` : 'var(--surface-2)',
                 color: d.value ? 'var(--text)' : 'var(--faint)',
                 border: d.today ? '1.5px solid var(--brand-500)' : '1px solid var(--border)',
