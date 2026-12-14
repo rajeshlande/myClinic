@@ -55,8 +55,8 @@ the number and the habit are now in `tests/type-scale.test.mjs`, which is a ratc
 | the list under 12px is exact | **14 declarations at 1.78.0**, down from 66 at 1.73.0 and 40 at 1.77.0. They are frozen by selector and value, and the list is checked **in both directions**: adding a size fails, and so does leaving a line behind for a size that no longer exists — until 1.77.0 the test took a ceiling, so a retired entry could linger and waive nothing |
 | nothing on screen is under the floor | the 14 that remain are all the document family — a printed footer, stamp, salt line, table header, or the on-screen preview of a sheet whose real size is in points. The test asserts that: every entry is either a `.doc-`/`.rx-`/`.page-foot`/`.invoice-sheet` selector or inside `@media print`, and every reason has to be about the sheet. That rule could not be written at 1.73.0, when 66 sizes were under it and most were screen labels |
 | every font size is a shape the ramp knows | a token, a rem, a px, a pt, a `max()` or a `clamp()`, optionally `!important`. Written after a scripted edit turned 24 declarations into `var(--fs-tiny)m` and the suite stayed green, because the sub-12px scan only looked for rem literals — a browser drops a declaration it cannot parse, so those rules would have rendered at their inherited size with nothing to say so |
-| everything within a pixel of the floor is on it | the 26 declarations at `0.72rem` (11.52px) and `0.74rem` (11.84px) are `var(--fs-tiny)` (12px) since 1.77.0: a 0.16–0.48px change, the same kind of move as 1.73.0's 41 conversions. What remains is 11.2px and below, which is a different question — each sits in a box (a 15px badge, a seven-column header, a printed table) whose fit is a rendered judgement |
-| sizes written in JSX are on record too | 33 `fontSize` props, each with a sentence in `tests/type-scale-jsx.test.mjs` saying what it is for; two that were exactly `--fs-tiny` written as `12` are the token now. An inline size equal to a step fails, a size under 12px has to name the measurement that forces it, and the count may only shrink. Until 1.77.0 the contract read `src/styles.css` and nothing else — which is why the app's only `!important` font-size exists |
+| everything within a pixel of the floor is on it | the 26 declarations at `0.72rem` (11.52px) and `0.74rem` (11.84px) are `var(--fs-tiny)` (12px) since 1.77.0: a 0.16–0.48px change, the same kind of move as 1.73.0's 41 conversions. What remains is 11.2px and below, which is a different question — each sits in a box (a seven-column header, a printed table) whose fit is a rendered judgement; the 15px badge was measured in 1.79.0 and became an 18px pill holding 12px type |
+| sizes written in JSX are on record too | 31 `fontSize` props, each with a sentence in `tests/type-scale-jsx.test.mjs` saying what it is for; two that were exactly `--fs-tiny` written as `12` are the token, and 1.79.0 converted the last two that were under 12px outright (the donut centre label and the tab-bar badge — the second by making the pill 18px, which is what its own waiver said to do). An inline size equal to a step fails, a size under 12px has to name the measurement that forces it, and the count may only shrink (31). Until 1.77.0 the contract read `src/styles.css` and nothing else — which is why the app's only `!important` font-size exists |
 | no clamp floor under 12px | there was exactly one — the mobile tab bar at `clamp(0.56rem, 2.7vw, 0.66rem)`, which is 8.96px at its floor. It is `var(--fs-tiny)` now, and the test computes the label widths: five tabs at 320px are 63px each and `Patients` is 52px at 12px |
 
 **1rem is 16px.** `html` declares no `font-size`, so the browser default holds and the ramp's `0.75rem` is
@@ -129,7 +129,7 @@ shared with documents: 9 PDFs, page counts 1/1/1/3/2/3/2/1/3 — unchanged.
 | `<img>` width/height | 7 images, none dimensional. The clinic logo and branding previews have unknown aspect ratios — wrong fixed dimensions would distort a real clinic's logo, so the containment is CSS. Recorded, not silently "fixed" |
 | `name` on every input | not added wholesale: this app submits through handlers, not form posts, and the auth screens already carry correct `autoComplete` (`email`, `current-password`, `new-password`, `name`, `organization`) |
 
-### 5.1 The phone layer, as contract (1.70.0)
+### 5.1 The phone layer, as contract (1.70.0, held at 1.79.0)
 
 The app is installed on a reception tablet and its front door — `/book/<clinic>`, `/board/<clinic>` — is opened on a
 patient's phone. These are not suggestions; each is enforced by `tests/phone-layer.test.mjs`, and the audit that found
@@ -145,10 +145,39 @@ them is [`INTERACTION-AUDIT.md`](INTERACTION-AUDIT.md).
 | Safe areas | `env(safe-area-inset-*, 0px)` in every `calc()` | a bare `env()` zeroes the whole expression on a device without insets |
 | Scroll | `overscroll-behavior: none` on `html`, `contain` on inner scrollers | pull-to-refresh drags the shell out from under the tab bar |
 | Selection | `user-select: none` on controls only, never on `body` | people copy numbers and addresses out of this app |
-| Targets | 40px minimum; 44px for menu rows under `(pointer: coarse)` | thumbs, gloves, a queue at 9 a.m. |
-| `theme-color` | `--surface`, per scheme — **not** the brand colour | it paints the status bar above the topbar, and a mismatched bar is the loudest web-app tell |
+| Targets | 40px minimum; 44px for menu rows under `(pointer: coarse)` — **measured, not assumed, since 1.79.0** | thumbs, gloves, a queue at 9 a.m. |
+| `theme-color` | `--surface`, per scheme — **not** the brand colour. Since 1.79.0 both `<meta>`s are painted with the surface the app is actually showing, because the theme is the user's choice and not the phone's | it paints the status bar above the topbar, and a mismatched bar is the loudest web-app tell |
 | Status-bar/keyboard | `viewport-fit=cover`, `interactive-widget=resizes-content` | paint under the notch, and let the keyboard move the layout instead of covering it |
 | Reduced motion | as above: dial, not hammer | the setting means less movement, not less feedback |
+
+#### 5.1b The floor was stated, not kept (1.79.0)
+
+The two rows above were written in 1.70.0 and tested by reading files. The first *rendered* pass — a real layout in
+Chromium at 390 × 844, every control measured — found **125 controls under the 40px floor** on the phone, and the
+status bar painted brand teal in the light scheme. Neither could have come from a broken rule: every one was an
+exception someone wrote while looking at a wider screen.
+
+| what the pass found | why it survived the tests | what it is now |
+|---|---|---|
+| `.btn.sm` 38px (58 controls), `.icon-btn.sm` 36×36 (30), `.recent-chips > .btn` 36 — all inside the block whose own comment says "nothing interactive smaller than a thumb" | the compact sizes were deliberate and each was declared in the phone layer, so a file-level check had nothing to object to | 40px each |
+| `.segmented button` 30px (17 controls) | the base rule is the mouse size; the phone layer never restated it | 40px |
+| `.settings-rail-item` 36.2px (10 pill tabs) | the pill padding was written for a mouse-width screen | 44px — a menu row, so the higher floor |
+| `.mk-menu-btn` 38, `.mk-nav .btn` 38, `.mk-nav .brand` 36, `.skip-link` 39.5 | the public screens were never in the phone layer's scope | 40px each |
+| the brand-colour swatch (26×26) and the day-off chips (52×34) | both are **inline styles in JSX**, where no stylesheet check can see them | a 40px button around a 26px swatch; chips 52×40 |
+
+The guard is now behavioural where it can be: `tests/touch-targets.test.mjs` reads every rule inside a phone or touch
+block whose selector is a known target and fails on any `min-height`/`min-width`/`height`/`width` under 40, requires a
+declaration at the floor for the ten controls named above, and reads the two JSX sizes out of the source. The rendered
+pass is still the proof — it is what found this — but it is no longer the only thing that could.
+
+The status bar is the same story with a sharper edge: `index.html` and the manifest had said `--surface` since 1.71.0,
+and `applyTheme` overwrote the meta with `accent.light[500]` on every boot. `tests/phone-layer.test.mjs` read those
+files as text and stayed green while every phone showed the teal. `applyTheme` is now executed under a stubbed
+`document` in `tests/theme.test.mjs`, which is the only kind of test that could have caught it.
+
+**What a rendered pass still cannot do** — and why this section was written from one: it is Chromium, not Chrome, not
+Safari on a reception iPad; `env(safe-area-inset-*)` is zero in an emulator, a keyboard does not resize the layout, and
+no screen reader is attached. The harness is `audit/rendered-audit.js`; press **Ctrl/Cmd + Shift + A** on any screen.
 
 ### 5.2 What the words say about themselves (1.74.0)
 

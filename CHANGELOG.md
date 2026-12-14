@@ -3,6 +3,43 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.79.0] — 2026-12-14 · schema 46 (no migration)
+
+**Two things a rendered pass could see and no file-level test could.** Every previous release checked the phone layer
+by reading `index.html`, the manifest and the stylesheet as text. This one was written from a pass that measured the
+real layout in Chromium at 390 × 844 — every control on 17 routes, both viewports — and it found **125 controls under
+the app's own 40px floor** and a **status bar painted brand teal** in the light scheme, on an app that had said
+otherwise in writing since 1.71.0. Both are fixed, and both now fail a test that runs the code instead of grepping it.
+No schema change, no dependency, no new word on screen.
+
+- **The status bar was the accent again.** `applyTheme` resolved the scheme, set the palette, and then overwrote
+  `<meta name="theme-color">` with `accent.light[500]` — solid teal above a white topbar, which is the one thing
+  1.71.0's release note promised it had stopped doing. `tests/phone-layer.test.mjs` read `index.html` and the manifest
+  as text and stayed green throughout, because the write happened at runtime and neither file was ever wrong. The
+  meta now takes `--surface` from the stylesheet, and **both** metas are painted — one per `prefers-color-scheme` is
+  right only until a person picks a theme: choose dark on a light phone and the light meta would light the bar.
+  `tests/theme.test.mjs` executes `applyTheme` against a stubbed `document` and asserts what it wrote, in both
+  schemes; putting the old line back fails two of its tests.
+- **The floor was stated, not kept.** `.btn.sm` at 38px (58 controls), `.icon-btn.sm` at 36×36 (30), the
+  Day/Week/List row at 30px (17), ten settings-rail pills at 36.2px, and the public nav at 36–38px — every one was an
+  exception written while looking at a wider screen, and every one sat inside the block whose own comment says
+  "nothing interactive smaller than a thumb". The brand-colour swatch (26×26) and the day-off chips (52×34) were not
+  even in the stylesheet: they are inline styles in JSX. All are at 40px now, the rail at 44 because §5.1 puts menu
+  rows a step above ordinary targets, and the swatch keeps its 26px look inside a 40px button — the floor is on what
+  the thumb hits.
+- **`tests/touch-targets.test.mjs` (3 tests)** makes that a rule rather than a release: every rule inside a phone or
+  touch block whose selector is a known target must declare 40px or more, the ten controls this release fixed each
+  need a declaration at the floor, and the two JSX sizes are read from the source. Reverting `.btn.sm` to 38px fails
+  it.
+- **The last two sub-12px screen texts went with it.** Both were inline `9.5` and both carried a waiver: the tab-bar
+  badge ("the honest fix is a bigger pill") and the donut centre label ("16 characters inside a 114px diameter"). The
+  rendering disagreed with the second — 92 units in a 113.8-unit chord — so both are `var(--fs-tiny)`, the badge lives
+  in an 18px pill now, and the hand-written inline size count ratcheted 33 → 31.
+- **Measured after, not asserted.** The same pass, against the same pipeline: **0 defects** on the phone across all
+  17 routes (was 140 — 125 tap-target, 15 type-floor) and **0** on the laptop, 0 px page overflow at both, and
+  `theme-color` equal to `--surface` in all four combinations of system scheme and user choice. What it cannot see is
+  unchanged: a real phone, Safari, the installed PWA's status bar, and a screen reader.
+
 ## [1.78.0] — 2026-12-14 · schema 46 (no migration)
 
 **No screen label in the app is under 12px.** 1.73.0 froze 66 of them; 1.77.0 took the 26 within half a pixel of the

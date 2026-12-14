@@ -341,7 +341,7 @@ export default function AppLayout() {
               <span style={{ position: 'relative', display: 'grid', placeItems: 'center' }}>
                 <tab.icon size={20} strokeWidth={2.1} />
                 {tab.badgeKey && counts[tab.badgeKey] ? (
-                  <span style={{ position: 'absolute', top: -4, right: -9, minWidth: 15, height: 15, padding: '0 4px', borderRadius: 99, background: 'var(--brand-500)', color: '#fff', fontSize: 9.5, fontWeight: 800, display: 'grid', placeItems: 'center' }}>{counts[tab.badgeKey]}</span>
+                  <span style={{ position: 'absolute', top: -4, right: -9, minWidth: 18, height: 18, padding: '0 4px', borderRadius: 99, background: 'var(--brand-500)', color: '#fff', fontSize: 'var(--fs-tiny)', fontWeight: 800, display: 'grid', placeItems: 'center' }}>{counts[tab.badgeKey]}</span>
                 ) : null}
               </span>
               <span>{tab.label}</span>

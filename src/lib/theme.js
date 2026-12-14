@@ -100,10 +100,34 @@ export function applyTheme(pref, accentId = readAccent()) {
   // switch for the user and one source of truth for the palette (spike branch).
   document.documentElement.classList.toggle('dark', resolved === 'dark');
   applyAccent(accentId, resolved);
-  const meta = document.querySelector('meta[name="theme-color"]');
-  const accent = ACCENTS.find((a) => a.id === accentId) ?? ACCENTS[0];
-  if (meta) meta.setAttribute('content', resolved === 'dark' ? accent.dark[50] : accent.light[500]);
+  paintThemeColor();
   return resolved;
+}
+
+/**
+ * The status bar is painted by the browser from `<meta name="theme-color">`, and it sits
+ * directly above the `.topbar`, so it has to be the *surface* — not the accent.
+ *
+ * 1.71.0 changed the markup and the manifest to `--surface` per scheme and said so in the
+ * release note, but this function went on writing `accent.light[500]` on every boot, which
+ * put the brand teal back above a white header. `tests/phone-layer.test.mjs` reads
+ * `index.html` and the manifest as text and never runs the code, so the suite stayed green
+ * while every phone showed the thing 1.71.0 called "the loudest web-app tell".
+ *
+ * Both metas are set, deliberately. The markup carries one per `prefers-color-scheme`, which
+ * is right before JavaScript runs — but the app's theme is the *user's* choice, and a person
+ * who picks dark on a light phone would otherwise get the light meta. Writing the resolved
+ * surface into both makes the bar follow the page in every combination, and it stays the
+ * surface because that is the only value this function writes.
+ */
+export function paintThemeColor() {
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  if (!metas.length) return;
+  const surface = (globalThis.window?.getComputedStyle
+    ? window.getComputedStyle(document.documentElement).getPropertyValue('--surface')
+    : '')?.trim();
+  if (!surface) return;   // stylesheet not loaded yet: the markup's own defaults still hold
+  for (const meta of metas) meta.setAttribute('content', surface);
 }
 
 export function saveTheme(pref) {

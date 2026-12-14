@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
  * `tests/type-scale.test.mjs` reads `src/styles.css` and nothing else, so the ramp it calls "the only way in" was
  * only the only way in *from CSS*. Thirty-five `fontSize` props are written in JSX, where the stylesheet cannot see
  * them, cannot override them without `!important`, and cannot move them when a step changes — the stylesheet already
- * carries the app's only `!important` font-size for exactly that reason. Two of the thirty-five are 9.5px.
+ * carries the app's only `!important` font-size for exactly that reason. 1.79.0 cleared the last two that were under the floor — see the two waivers this file used to carry.
  *
  * This file does not resize anything either. It makes the JSX sizes a list with a reason each, so that:
  *   - a new inline size fails until someone writes a sentence about why it exists;
@@ -95,13 +95,15 @@ const INLINE_SIZES = [
 
   // Drawn into an SVG, where the app already writes px (`.chart .axis-label` is 12px for the same reason).
   { file: 'src/components/Charts.jsx', value: "17", count: 1, svg: true, why: "the donut centre value, drawn as SVG text and sized against the ring, not against the page" },
-  { file: 'src/components/Charts.jsx', value: "9.5", count: 1, svg: true, small: true, why: "the donut centre label: 16 characters inside a 114px inner diameter, which is 100px of text at 12px with no margin for the ring" },
 
   // Computed, so there is no number to put on a ramp.
   { file: 'src/components/Branding.jsx', value: "Math.round(size * 0.4)", count: 1, computed: true, why: "the avatar initial is 40% of the avatar: a function of size rather than a step" },
 
-  // A mark in a box too small for the floor, which has to name the box.
-  { file: 'src/components/AppLayout.jsx', value: "9.5", count: 1, small: true, why: "a count in a 15px badge on the phone tab bar: two digits are about 13px at 12px type and the pill is 15px, so the honest fix is a bigger pill, not smaller type" },
+  // 1.79.0 removed the last two sub-12px inline sizes rather than re-waiving them. The donut label was
+  // waived as "16 characters inside a 114px inner diameter"; the rendered pass measured it at 92 units in
+  // a 113.8-unit chord, so the box was never the constraint and it is `var(--fs-tiny)` now. The tab-bar
+  // badge was waived with the fix already written down — "the honest fix is a bigger pill" — so the pill
+  // is 18px instead of 15px and the count is 12px type. Both are tokens, so both left this list.
 ];
 
 const sizeOf = (value) => {
@@ -154,9 +156,9 @@ test('nothing inline is under 12px without naming the box that bound it', () => 
 
 test('the count of hand-written sizes may only shrink', () => {
   // The ramp is the answer; this number is the size of the question that is left. 1.77.0 converted the two that were
-  // exactly `--fs-tiny` (12px) written as a number, and recorded the other thirty-three, each with the reason it is
-  // not a step. Lowering this number means converting; raising it needs a sentence in INLINE_SIZES and this line.
+  // exactly `--fs-tiny` (12px) written as a number, recorded the other thirty-three, and 1.79.0 converted the last
+  // two that were under 12px outright. Lowering this number means converting; raising it needs a sentence in INLINE_SIZES and this line.
   const byHand = found.filter((size) => !size.value.startsWith("'var(--fs-"));
-  assert.ok(byHand.length <= 33, `${byHand.length} inline sizes written by hand — this may only shrink`);
-  assert.ok(found.length - byHand.length >= 2, 'the two ramp-valued inline sizes stay converted');
+  assert.ok(byHand.length <= 31, `${byHand.length} inline sizes written by hand — this may only shrink`);
+  assert.ok(found.length - byHand.length >= 4, 'the four ramp-valued inline sizes stay converted');
 });

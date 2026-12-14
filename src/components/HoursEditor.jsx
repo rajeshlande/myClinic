@@ -117,7 +117,7 @@ export function DayOffEditor({
               title={on ? `${d.label} is a day off` : `Mark ${d.label} as a day off`}
               onClick={() => toggle(d.id)}
               style={{
-                minWidth: 52, padding: '7px 10px', borderRadius: 999, cursor: disabled ? 'not-allowed' : 'pointer',
+                minWidth: 52, minHeight: 40, padding: '7px 10px', borderRadius: 999, cursor: disabled ? 'not-allowed' : 'pointer',
                 border: `1px solid ${on ? 'var(--danger)' : 'var(--border)'}`,
                 background: on ? 'color-mix(in srgb, var(--danger) 12%, transparent)' : 'var(--surface)',
                 color: on ? 'var(--danger)' : 'var(--text)', fontWeight: on ? 600 : 400, fontSize: 'var(--fs-tiny)',

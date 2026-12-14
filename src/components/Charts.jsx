@@ -106,7 +106,7 @@ export function Donut({ items, size = 150, thickness = 18, centerLabel, centerVa
           })}
         </g>
         {centerValue ? <text x={size / 2} y={size / 2 - 2} textAnchor="middle" style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, fill: 'var(--text)' }}>{centerValue}</text> : null}
-        {centerLabel ? <text x={size / 2} y={size / 2 + 14} textAnchor="middle" style={{ fontSize: 9.5, fill: 'var(--faint)', fontWeight: 600 }}>{centerLabel}</text> : null}
+        {centerLabel ? <text x={size / 2} y={size / 2 + 14} textAnchor="middle" style={{ fontSize: 'var(--fs-tiny)', fill: 'var(--faint)', fontWeight: 600 }}>{centerLabel}</text> : null}
       </svg>
       <div className="stack" style={{ gap: 7, flex: 1, minWidth: 130 }}>
         {items.map((item, i) => (

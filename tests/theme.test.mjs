@@ -78,3 +78,78 @@ test('status text remains legible against its status surface', async () => {
     }
   }
 });
+
+// ---------------------------------------------------------------------------------------
+// The status bar. 1.71.0 moved `theme-color` to the surface in index.html and the manifest
+// and said so in its release note, but applyTheme went on overwriting the meta with the
+// brand teal on every boot. The old guard could not see it: it reads index.html and the
+// manifest as text, and the bug lived in the code that runs afterwards. This test runs
+// applyTheme with a stubbed document and looks at what it actually wrote.
+// ---------------------------------------------------------------------------------------
+
+function stubThemeDom({ surface }) {
+  const written = {};
+  const metas = [
+    { media: 'light', getAttribute: () => '#ffffff', setAttribute: (name, value) => { metas[0].content = value; } },
+    { media: 'dark', getAttribute: () => '#171d20', setAttribute: (name, value) => { metas[1].content = value; } },
+  ];
+  const classList = { classes: new Set(), toggle(name, on) { on ? this.classes.add(name) : this.classes.delete(name); } };
+  globalThis.document = {
+    documentElement: { dataset: {}, classList, style: { setProperty: (name, value) => { written[name] = value; } } },
+    querySelectorAll: (selector) => (selector === 'meta[name="theme-color"]' ? metas : []),
+  };
+  globalThis.window = {
+    getComputedStyle: () => ({
+      // The real stylesheet resolves --surface from the theme the document declares.
+      getPropertyValue: (name) => (name === '--surface' ? surface[document.documentElement.dataset.theme] ?? '' : ''),
+    }),
+  };
+  return { metas, written, classList };
+}
+
+test('the status bar follows --surface per scheme and never the accent', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { applyTheme } = await import('../src/lib/theme.js');
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const [lightSection, rest] = css.split(":root[data-theme='dark']");
+  const surface = (section) => {
+    const match = section.match(/--surface:\s*(#[0-9a-f]{6})\s*;/i);
+    assert.ok(match, 'missing --surface');
+    return match[1];
+  };
+  const expected = { light: surface(lightSection), dark: surface(rest) };
+  const accentFill = new Set(ACCENTS.flatMap((a) => [a.light[500], a.dark[50]]));
+
+  for (const scheme of ['light', 'dark']) {
+    const { metas } = stubThemeDom({ surface: expected });
+    try {
+      assert.equal(applyTheme(scheme), scheme);
+      for (const meta of metas) {
+        assert.equal(meta.content, expected[scheme], `${scheme}: meta must be --surface`);
+        assert.ok(!accentFill.has(meta.content), `${scheme}: meta must not be an accent colour`);
+      }
+    } finally { delete globalThis.document; delete globalThis.window; }
+  }
+});
+
+test('both theme-color metas are painted, so a manual dark theme lights the right bar', async () => {
+  const { applyTheme } = await import('../src/lib/theme.js');
+  const surface = { light: '#ffffff', dark: '#171d20' };
+  const { metas } = stubThemeDom({ surface });
+  try {
+    applyTheme('dark');   // user chose dark on a phone whose OS preference is light
+    assert.deepEqual(metas.map((m) => m.content), [surface.dark, surface.dark]);
+    applyTheme('light');  // and back again
+    assert.deepEqual(metas.map((m) => m.content), [surface.light, surface.light]);
+  } finally { delete globalThis.document; delete globalThis.window; }
+});
+
+test('no stylesheet yet means no write, rather than a wrong one', async () => {
+  const { paintThemeColor } = await import('../src/lib/theme.js');
+  const { metas } = stubThemeDom({ surface: { light: '', dark: '' } });
+  try {
+    metas[0].content = '#ffffff'; metas[1].content = '#171d20';
+    paintThemeColor();
+    assert.deepEqual(metas.map((m) => m.content), ['#ffffff', '#171d20'], 'markup defaults untouched');
+  } finally { delete globalThis.document; delete globalThis.window; }
+});

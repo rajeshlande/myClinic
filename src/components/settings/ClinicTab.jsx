@@ -50,8 +50,11 @@ export default function ClinicTab({ clinic, setClinic, saveClinic, saving, follo
               <Field label="Brand colour">
                 <div className="row" style={{ gap: 6 }}>
                   {['#0f766e', '#2e37a4', '#3d7fb8', '#7c5cd6', '#c0455a', '#c2872b'].map((c) => (
-                    <button key={c} type="button" aria-label={`Brand colour ${c}`} onClick={() => setClinic((x) => ({ ...x, brand_color: c }))}
-                      style={{ width: 26, height: 26, borderRadius: 4, background: c, border: clinic.brand_color === c ? '2px solid var(--text)' : '1px solid var(--border)', cursor: 'pointer' }} />
+                    // 40px button, 26px swatch inside: the floor is on what the thumb hits.
+                    <button key={c} type="button" aria-label={`Brand colour ${c}`} aria-pressed={clinic.brand_color === c} onClick={() => setClinic((x) => ({ ...x, brand_color: c }))}
+                      style={{ width: 40, height: 40, padding: 0, display: 'grid', placeItems: 'center', background: 'transparent', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
+                      <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 4, background: c, border: clinic.brand_color === c ? '2px solid var(--text)' : '1px solid var(--border)' }} />
+                    </button>
                   ))}
                 </div>
               </Field>

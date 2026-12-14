@@ -359,7 +359,8 @@ button, [role='button'], [role='tab'], summary, .tab, .chip, .waitboard-chip {
   position: fixed; top: 10px; left: 10px; z-index: 120;
   transform: translateY(-160%); transition: transform 0.12s ease-out;
   background: var(--surface); color: var(--text); font-size: var(--fs-small); font-weight: 600;
-  padding: 9px 14px; border-radius: var(--radius); border: 1px solid var(--border);
+  padding: 9px 14px; min-height: 40px; display: inline-flex; align-items: center;
+  border-radius: var(--radius); border: 1px solid var(--border);
   box-shadow: 0 6px 20px rgba(18, 49, 42, 0.18); text-decoration: none;
 }
 .skip-link:focus-visible, .skip-link:focus { transform: translateY(0); outline: 2px solid var(--brand-500); outline-offset: 2px; }
@@ -1077,7 +1078,8 @@ body[data-modal='true'] .toasts { top: 16px; bottom: auto; }
   .mk-nav { gap: 8px; padding: 10px 12px; }
   .mk-nav .mk-signin { display: none; }
   .mk-nav .brand-sub { display: none; }
-  .mk-nav .btn { padding: 8px 11px; font-size: 0.82rem; min-height: 38px; }
+  .mk-nav .btn { padding: 8px 11px; font-size: 0.82rem; min-height: 40px; }
+  .mk-nav .brand { min-height: 40px; }
 }
 .mk-links a { color: var(--text-2); font-size: var(--fs-body); font-weight: 500; padding: 7px 10px; border-radius: var(--radius); }
 @media (hover: hover) and (pointer: fine) { .mk-links a:hover { background: var(--surface-2); text-decoration: none; } }
@@ -1106,7 +1108,7 @@ body[data-modal='true'] .toasts { top: 16px; bottom: auto; }
 .price-amount { font-family: var(--font-display); font-size: 2rem; font-weight: 800; letter-spacing: -0.03em; }
 /* --- nav menu (folds the section links away below 900px) ------------------ */
 .mk-menu-btn {
-  display: none; width: 38px; height: 38px; border-radius: var(--radius); place-items: center;
+  display: none; width: 40px; height: 40px; border-radius: var(--radius); place-items: center;
   border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
 }
 @media (hover: hover) and (pointer: fine) { .mk-menu-btn:hover { background: var(--surface-2); color: var(--text); } }
@@ -2022,6 +2024,9 @@ body[data-modal='true'] .syncbar { display: none; }
   .settings-rail-label { display: none; }
   .settings-rail-item {
     flex: none; width: auto; white-space: nowrap; padding: 7px 11px;
+    /* 36.2px measured on a 390px phone: ten tabs in the settings rail. 44, not 40, because
+       this rail is the settings menu — §5.1 puts menu rows a step above ordinary targets. */
+    min-height: 44px;
     border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
     scroll-snap-align: center;
   }
@@ -2473,9 +2478,18 @@ body[data-modal='true'] .syncbar { display: none; }
 
   /* -- touch: nothing interactive smaller than a thumb -------------------- */
   .btn { min-height: 44px; padding-inline: 16px; }
-  .btn.sm { min-height: 38px; padding-inline: 12px; }
+  /* 40px is the floor docs/UI-STANDARDS.md §5.1 states, and the small variants were two
+     and four pixels under it: `.btn.sm` at 38 and `.icon-btn.sm` at 36, in the block whose
+     own comment says "nothing interactive smaller than a thumb". Measured on a 390px phone
+     these were 58 and 30 controls. The compact sizes still exist — they are just no longer
+     below the line the standard draws. */
+  .btn.sm { min-height: 40px; padding-inline: 12px; }
   .icon-btn { min-width: 42px; min-height: 42px; }
-  .icon-btn.sm { min-width: 36px; min-height: 36px; }
+  .icon-btn.sm { min-width: 40px; min-height: 40px; }
+  /* A segmented control is a row of thumb targets, not one control with padding: 30px was
+     the mouse size, and on the appointments screen the Day/Week/List row is the only way
+     to change the view. */
+  .segmented button { min-height: 40px; }
   /* 16px keeps iOS from zooming the page when a field is focused. */
   .input, .select, textarea, input[type='text'], input[type='search'], input[type='number'], input[type='date'], input[type='time'] {
     font-size: 16px; min-height: 44px;
@@ -2551,7 +2565,7 @@ body[data-modal='true'] .syncbar { display: none; }
     padding-bottom: 2px; margin-inline: -2px;
   }
   .recent-chips::-webkit-scrollbar { display: none; }
-  .recent-chips > .btn { flex: 0 0 auto; min-height: 36px; font-size: 0.78rem; }
+  .recent-chips > .btn { flex: 0 0 auto; min-height: 40px; font-size: 0.78rem; }
 
   .rx-salt-line { font-size: var(--fs-tiny); }
   .rx-safety-item { padding: 10px 11px; }
