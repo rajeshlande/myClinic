@@ -11,8 +11,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>myClinic — OPD Clinic Management Software</title>
     <meta name="description" content="myClinic is OPD management software for clinics: appointments, patient records, consultations, billing and follow-ups in one platform. Works on desktop, tablet and phone." />
-    <meta name="theme-color" content="#0f766e" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#101416" media="(prefers-color-scheme: dark)" />
+    <!-- The status bar takes its colour from here, so it matches the colour at the very top of the
+         page — the `.topbar`, which is `--surface` — and not the brand teal. A teal bar over a white
+         header is the tell that a web app is not an app. The same pair is in manifest.webmanifest;
+         `background_color` there stays `--bg`, because that one paints the splash screen. -->
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#171d20" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="myClinic" />
     <meta name="mobile-web-app-capable" content="yes" />

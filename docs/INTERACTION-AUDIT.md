@@ -44,16 +44,18 @@ the mobile modal; and the record menu already had 44px targets under `(pointer: 
 
 ### Decisions for you, not for me
 
-- **The status bar does not match the top of the page.** `mobile-native` §10: match `theme-color` to the colour at the
-  very top of the page, not the brand colour. Ours is `#0f766e` (brand teal); the top of the workspace is the white
-  `.topbar`. Setting it to `#ffffff` fixes the tell and changes where the brand colour appears in the installed app —
-  that is a clinic-branding call, so it stays unfixed until you say otherwise. (`manifest.webmanifest` carries the same
-  pair.)
-- **Reduced motion is a hammer, not a dial.** Our rule is `* { animation-duration: 0.01ms; transition-duration: 0.01ms }`
-  for `prefers-reduced-motion`. The skill's standard is *gentler, not zero — keep opacity and colour, drop movement*.
-  Kept as a hammer on purpose: nothing in this app animates only to convey state by opacity, every animation here is
-  decoration over a state that is also written in words, and eleven per-rule exceptions to keep a fade would be more
-  code than the thing it protects. Recorded as a refusal, not an oversight.
+- ~~**The status bar does not match the top of the page.**~~ **Fixed in 1.71.0, on your instruction.** `mobile-native`
+  §10: match `theme-color` to the colour at the very top of the page, not the brand colour. It was `#0f766e` (brand
+  teal) against a white `.topbar`. It is now `--surface` per scheme — `#ffffff` light, `#171d20` dark — in `index.html`
+  and in `manifest.webmanifest`, whose `background_color` stays `--bg` because that one paints the splash screen.
+  Pinned by `tests/phone-layer.test.mjs`. The brand colour has not moved anywhere else; this was only ever about the
+  twelve pixels above the header.
+- ~~**Reduced motion is a hammer, not a dial.**~~ **Fixed in 1.71.0, on your instruction.** The rule was
+  `* { animation-duration: 0.01ms; transition-duration: 0.01ms }`. It is now three declarations: keep the colour and
+  opacity transitions (they are how a control says it heard the press), snap everything that moves to its end state,
+  and stop any animation after one frame. The earlier refusal argued eleven per-rule exceptions would be more code than
+  the thing it protects — it was right about that and wrong about this: three declarations do it without the
+  exceptions. Pinned by `tests/phone-layer.test.mjs`.
 
 ---
 
@@ -87,9 +89,14 @@ tight that a Devanagari vowel sign clips.
 
 ### Decided, not changed
 
-- **`.record-menu-hint` is 11px.** It is inside a workspace menu, not on a wall, and the first pass's 12.8px floor was
-  scoped to the board on purpose. The rendered detector pass (§5) is where `tiny-text` gets a vote; a rule firing there
-  would move this.
+- ~~**`.record-menu-hint` is 11px.**~~ **Fixed in 1.71.0.** It is `var(--fs-tiny)` — 12px — now, with the sidebar's
+  `.brand-sub`, which used the same off-scale 0.6875rem. Pinned by `tests/break-ui.test.mjs`.
+- **The rest of the workspace's micro-type is measured, and deliberately not swept.** 67 declarations sit below
+  12px, across 45 selectors — `.doc-eyebrow`, `.kpi-meta`, `.page-cont`, table headers, badges, the tab bar's labels —
+  and the smallest is 9.28px. That is a density idiom, not an accident, and 67 sizes across four densities cannot be
+  checked from source: raising them blind is how a dashboard stops fitting its own cards. It waits for the rendered
+  pass (§5), which is where the detector's `tiny-text` rule gets its vote. The number is written down here so nobody
+  has to rediscover it.
 
 ---
 
@@ -114,8 +121,8 @@ not "from nothing".
   not a state a user can reverse mid-flight. No toggle, no drawer, nothing gesture-driven.
 - **`spin` (900ms) and the skeleton sheen (1.4s)** — both loop `infinite` for as long as a wait lasts. Indicators, not
   UI transitions; the budget does not apply.
-- **`prefers-reduced-motion`** — honoured, and it reaches the one animation whose whole job is motion (the skeleton
-  stops). See §1 for why the hammer stays a hammer.
+- **`prefers-reduced-motion`** — honoured as a dial since 1.71.0: fades survive, movement does not, nothing loops
+  (`@media (prefers-reduced-motion: reduce)`, three declarations). See §1.
 - **Frequency** — the highest-frequency surfaces (the queue rows, the token table, the board) have no motion at all
   beyond `:hover`/`:active`, which is the correct answer for a screen looked at a hundred times a day.
 

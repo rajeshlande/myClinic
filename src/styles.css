@@ -247,7 +247,19 @@ button, [role='button'], [role='tab'], summary, .tab, .chip, .waitboard-chip {
    fails on any `:hover` outside the gate. */
 :focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; border-radius: 4px; }
 ::selection { background: color-mix(in srgb, var(--brand-500) 24%, transparent); }
-@media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+/* Reduced motion is a dial here, not a hammer. Colour and opacity still change — and still fade,
+   because a control that changes instantly the moment you press it is harder to follow, not easier —
+   while everything that moves snaps to its end state and nothing loops. The one animation whose whole
+   job is movement (the skeleton sheen) is switched off outright further down.
+   This used to be `* { transition-duration: 0.01ms }`, which also killed the colour fades: the
+   difference between "less motion" and "no feedback" is the point of the setting. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-property: color, background-color, border-color, outline-color, fill, stroke, opacity !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
 
 /* --------------------------------------------------------------- layout */
 .shell { display: flex; min-height: 100dvh; }
@@ -306,7 +318,7 @@ button, [role='button'], [role='tab'], summary, .tab, .chip, .waitboard-chip {
 .branch-switcher select:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; border-radius: 4px; }
 .branch-switcher .branch-static { flex: 1 1 auto; font-weight: 700; color: var(--text); }
 .branch-switcher.compact { margin: 0; padding: 8px 10px; max-width: 215px; }
-.brand-sub { font-size: 0.6875rem; color: var(--faint); letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; }
+.brand-sub { font-size: var(--fs-tiny); color: var(--faint); letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; }
 
 .nav-group { display: flex; flex-direction: column; gap: 2px; }
 .nav-label { font-size: 0.75rem; letter-spacing: 0; color: var(--faint); font-weight: 600; padding: 16px 12px 6px; }
@@ -809,7 +821,13 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 }
 @media (hover: hover) and (pointer: fine) { .record-menu-item:hover { background: var(--surface-2); } }
 .record-menu-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; text-align: left; }
-.record-menu-hint { font-size: 0.6875rem; line-height: 1.35; color: var(--muted); white-space: normal; text-align: left; }
+/* 11px was a size the workspace used twice and the type scale did not have (`--fs-tiny` is 12px):
+   the second line inside a menu item — the sentence a person reads before deleting something — and
+   the clinic's own name in the sidebar. Both are on the scale now. The rest of the workspace's micro-type (badges, KPI
+   labels, table eyebrows — 67 declarations, the smallest 9.28px) is measured and recorded in
+   docs/INTERACTION-AUDIT.md §2: a fleet-wide raise cannot be checked from code, so it waits for
+   the rendered pass rather than being swept blind. */
+.record-menu-hint { font-size: var(--fs-tiny); line-height: 1.35; color: var(--muted); white-space: normal; text-align: left; }
 
 .record-menu-item:disabled { color: var(--faint); cursor: not-allowed; }
 @media (hover: hover) and (pointer: fine) { .record-menu-item:disabled:hover { background: none; } }
@@ -2853,14 +2871,12 @@ body[data-modal='true'] .syncbar { display: none; }
     font-size: 15px;
   }
   body[data-density='compact'] { font-size: 14px; }
-  :root[data-theme='dark'] body {
-    --bg: #060e0d;
-    --surface: #0c1716; --surface-2: #111f1d; --surface-3: #162825;
-    --border: #1d312e; --border-strong: #2a423e;
-    --text: #e9f2ef; --text-2: #c3d4cf; --muted: #8ba09a; --faint: #6c827c;
-    --success: #4ecfa8; --success-bg: #0f2b26; --warn: #e2b25f; --warn-bg: #2a2214;
-    --danger: #f08093; --danger-bg: #2b1219; --info: #86b9e6; --info-bg: #10202e;
-  }
+  /* There is no dark print palette, on purpose. Paper is white; the screen's theme stops at the
+     print dialog. This block used to re-declare the dark tokens inside `@media print`, which meant
+     that printing from a dark screen put `--muted` (#8ba09a) and `--text-2` (#c3d4cf) on white
+     sheets — a prescription's "How to take" column at about 2.6:1, and its footers at 1.4:1. The
+     documents themselves are drawn in fixed hex, so nothing about their appearance on paper changes
+     by deleting it, except that the parts which read the tokens become readable again. */
   h1, h2, h3, h4 { letter-spacing: -0.02em; font-weight: 700; line-height: 1.2; }
   h1 { font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem); }
   h2 { font-size: 1.32rem; }
@@ -2869,7 +2885,6 @@ body[data-modal='true'] .syncbar { display: none; }
   .small { font-size: 0.83rem; }
   .eyebrow { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.11em; font-weight: 700; color: var(--faint); }
 }
-@media print and (prefers-color-scheme: dark) { html { background: #060e0d; } }
 
 /* Prescription sections are screen groupings, not physical page boundaries.
    Printing uses normal browser fragmentation with a repeating identity header.
@@ -3144,10 +3159,16 @@ body[data-modal='true'] .syncbar { display: none; }
   .waitboard-grid[class*="cols-"] { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* The card is also the query container for its own token, so the number is sized by the space it
+   has rather than by the width of the screen it happens to be on. Measured, not guessed: at 1440px
+   — an ordinary clinic laptop — with four doctors on the board, a `7vw` clamp reaches its 96px
+   ceiling while the card's content box is 293px, and `T-100` at 96px is about 312px wide. The token
+   overflowed its card. `tests/board-contrast.test.mjs` recomputes that fit at five widths. */
 .waitboard-col {
   display: grid; grid-template-rows: auto 1fr auto auto; gap: clamp(8px, 1vw, 14px);
   background: var(--wb-card); border: 1px solid var(--wb-line);
   border-radius: var(--radius-lg); padding: clamp(12px, 1.4vw, 20px); min-width: 0;
+  container-type: inline-size;
 }
 .waitboard-doc { min-width: 0; }
 /* A doctor's name is the thing that lets somebody recognise their token on the wall, so it wraps
@@ -3164,7 +3185,13 @@ body[data-modal='true'] .syncbar { display: none; }
 .waitboard-eyebrow { display: block; text-transform: uppercase; letter-spacing: 0.12em; font-size: clamp(0.8rem, 0.8vw, 0.85rem); color: var(--wb-dim); font-weight: 600; }
 .waitboard-token {
   font-family: var(--font-display); font-weight: 800; letter-spacing: -0.04em; line-height: 0.95;
-  font-variant-numeric: tabular-nums; font-size: clamp(2.6rem, 7vw, 6rem);
+  font-variant-numeric: tabular-nums;
+  /* Fallback for a browser without container queries: still readable, may overflow a narrow card. */
+  font-size: clamp(2.6rem, 7vw, 6rem);
+  /* 20% of the card's own width: the number fills the card it is in — 90px in each of four columns
+     on a 1920 television, 67px in each of four on a 1440 laptop — and still caps at 96px when a
+     clinic has one doctor and the card is most of the screen. */
+  font-size: clamp(2.6rem, 20cqw, 6rem);
 }
 /* An idle card's token used to be `--wb-dim` at 50% opacity: 2.64:1 against the card, under the
    3:1 floor for large text, on the largest thing in the column. `--wb-dim` at full strength is

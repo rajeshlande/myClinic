@@ -81,6 +81,26 @@ test('a field is 16px on a touch screen, because iOS zooms the page otherwise', 
   assert.equal(/maximum-scale|user-scalable/.test(HTML), false, 'zoom is not disabled in the viewport meta');
 });
 
+test('the status bar is the colour of the top of the page, not the brand', () => {
+  // `--surface` is what `.topbar` is painted with, so it is what the status bar must be. A brand
+  // teal bar above a white header is the loudest remaining "this is a website" tell, and it is
+  // only visible in the installed app — which is why it is pinned here rather than remembered.
+  const root = CSS.slice(CSS.indexOf(':root {'), CSS.indexOf(":root[data-theme='dark']"));
+  const dark = CSS.slice(CSS.indexOf(":root[data-theme='dark']"));
+  const surface = (block) => block.match(/--surface:\s*(#[0-9a-fA-F]{3,8})/)[1].toLowerCase();
+  const light = surface(root);
+  const night = surface(dark);
+
+  const metas = [...HTML.matchAll(/<meta name="theme-color" content="([^"]+)" media="\(prefers-color-scheme: (light|dark)\)"/g)]
+    .map((m) => [m[2], m[1].toLowerCase()]);
+  assert.deepEqual(metas, [['light', light], ['dark', night]], 'the two theme-color values are the two top-of-page surfaces');
+
+  const manifest = JSON.parse(read('public/manifest.webmanifest'));
+  assert.equal(manifest.theme_color.toLowerCase(), light, 'the manifest agrees with the meta tag');
+  assert.equal(manifest.background_color.toLowerCase(), '#f5f6f8', 'the splash background stays the app background');
+  assert.notEqual(manifest.theme_color.toLowerCase(), '#0f766e', 'and it is no longer the brand colour');
+});
+
 test('the viewport meta covers the notch and the keyboard', () => {
   const meta = HTML.match(/<meta name="viewport" content="([^"]+)"/)?.[1] ?? '';
   assert.match(meta, /width=device-width/);
@@ -121,6 +141,14 @@ test('no UI animation sits over the 300ms budget without being an indicator', ()
 
 test('reduced motion is honoured, and the ease is out, not in', () => {
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/, 'motion is turned off for people who ask');
+  // Gentler, not zero: the colour and opacity fades survive, the movement does not.
+  const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+  const block = reduced.slice(0, reduced.indexOf('}') + 1);
+  assert.match(block, /transition-property: color/, 'a control may still fade as it acknowledges a press');
+  assert.match(block, /opacity/, 'and so may an overlay');
+  assert.equal(/transition-duration: 0\.01ms/.test(block), false, 'but not by snapping everything to nothing');
+  assert.match(block, /animation-iteration-count: 1/, 'and no animation loops for ever');
+  assert.match(block, /animation-duration: 0\.01ms/, 'entrances land immediately instead of sliding in');
   assert.match(css, /\.record-skeleton \{ animation: none; \}/, 'the looping skeleton stops too');
   assert.equal(/(^|[^-\w])ease-in(?![-\w])/.test(css), false, '`ease-in` delays the first frames, which is the part people watch');
   assert.equal(/transition:\s*all\b/.test(css), false, '`transition: all` animates properties nobody meant to animate');

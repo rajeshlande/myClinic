@@ -39,6 +39,10 @@ spike; the only dark surface in the product is the waiting-room board (§6).
 
 - **Body face: Inter Variable** (`--font`, loaded from `@fontsource-variable/inter` in `src/main.jsx`). `--font-display`
   is `var(--font)` in the app.
+  **This is decided** (owner's answer to `IMPECCABLE-PLAN.md` Q2, 1.71.0): Inter stays. It is a brand decision about a
+  clinic's product, not a lint result, and the detector has never flagged it — so there is nothing to waive and no
+  argument to reopen. If a future tool dislikes it, that is a finding to answer with this paragraph and a written
+  waiver on the line the detector reads, not a reason to restyle the workspace.
 - **Display face: Manrope Variable**, *only* on `.marketing`, `.auth-shell` and `.pub` — the landing page, the sign-in
   shell and the public booking/board surfaces. That override is one line in `src/styles.css` and is deliberate: the app
   is a tool, those three are the front door.

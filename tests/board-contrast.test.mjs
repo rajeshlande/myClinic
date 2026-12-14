@@ -109,7 +109,7 @@ test('nothing on the board is set below 12.8px, and no clamp is a lie about its 
     const hiRem = hi.endsWith('rem') ? Number(hi.replace('rem', '')) : NaN;
     assert.ok(loRem >= 0.8, `a board clamp starts at ${loRem * 16}px (${whole}) — a 390px phone takes the floor`);
     assert.ok(loRem <= hiRem, `clamp(${inside}) has a floor above its ceiling, so the floor always wins`);
-    assert.ok(mid.includes('vw'), `clamp(${inside}) still scales with the screen`);
+    assert.ok(/\d(vw|cqw)/.test(mid), `clamp(${inside}) still scales with the screen, or with its card`);
   }
 });
 
@@ -136,4 +136,75 @@ test('the workspace text the booking page leans on clears 4.5:1 on its surface',
   }
   const tiny = CSS.match(/^\.tiny \{ font-size: ([0-9.]+)rem; \}/m)?.[1];
   assert.ok(Number(tiny) >= 0.75, `.tiny is ${Number(tiny) * 16}px`);
+});
+
+/* ---------------------------------------------------- does the number actually fit the card?
+ *
+ * This is the arithmetic version of the question `DESIGN-REVIEW.md` §7 left to a browser: "whether
+ * four doctors at 1920x1080 keep the token above roughly 90px". The token's size is a `vw` clamp and
+ * the column's width is a fraction of the same viewport, so both sides can be computed exactly — no
+ * browser needed, and no guessing about a fourth column.
+ *
+ * It is written as a fit check rather than a "keep it above N px" check, because the number is only
+ * useful if it is legible *and* inside the card. `T-1000` is the worst case this product can print.
+ */
+
+const px = (token, viewport, container = 0) => {
+  const value = token.trim();
+  const num = Number.parseFloat(value);
+  if (value.endsWith('rem')) return num * 16;
+  if (value.endsWith('vw')) return (num / 100) * viewport;
+  if (value.endsWith('cqw')) return (num / 100) * container;
+  return num;
+};
+const clampAt = (clamp, viewport, container = 0) => {
+  const [lo, mid, hi] = clamp.replace(/^clamp\(|\)$/g, '').split(',').map((part) => px(part, viewport, container));
+  return Math.min(Math.max(lo, mid), hi);
+};
+const declaration = (selector, property) => {
+  const body = BOARD.slice(BOARD.indexOf(`${selector} {`));
+  const found = body.slice(0, body.indexOf('}')).match(new RegExp(`${property}:\\s*([^;]+);`));
+  assert.ok(found, `${selector} declares ${property}`);
+  return found[1];
+};
+/** The last declaration wins in the cascade — that is the one a modern browser applies. */
+const lastDeclaration = (selector, property) => {
+  const body = BOARD.slice(BOARD.indexOf(`${selector} {`));
+  const all = [...body.slice(0, body.indexOf('}')).matchAll(new RegExp(`${property}:\\s*([^;]+);`, 'g'))];
+  assert.ok(all.length, `${selector} declares ${property}`);
+  return all[all.length - 1][1];
+};
+
+test('the biggest number on the board fits its card at every width a clinic uses', () => {
+  const layout = declaration('.waitboard', 'padding');
+  const gap = declaration('.waitboard-grid', 'gap');
+  const cardPadding = declaration('.waitboard-col', 'padding');
+  const tokenSize = lastDeclaration('.waitboard-token', 'font-size');
+  assert.match(lastDeclaration('.waitboard-col', 'container-type'), /inline-size/,
+    'the card is the query container the token is sized against');
+  // Six glyphs — `T-1000` — at 0.65em each in a tabular 800-weight face, padded a little for the
+  // letter-spacing and the two digits either side of a thin space.
+  const WIDEST = 6 * 0.65;
+
+  const screens = [
+    // viewport width, columns the grid falls back to at that width (560 and 900 are its breakpoints)
+    [1920, 4], [1440, 4], [1024, 3], [768, 2], [390, 1],
+  ];
+  for (const [viewport, columns] of screens) {
+    const shell = clampAt(layout, viewport) * 2;
+    const between = clampAt(gap, viewport) * (columns - 1);
+    const card = (viewport - shell - between) / columns;
+    const content = card - clampAt(cardPadding, viewport) * 2;
+    // The query container is the card; using its border box (bigger than its content box) keeps the
+    // estimate on the generous side, so a pass here is a real pass.
+    const type = clampAt(tokenSize, viewport, card);
+    const width = type * WIDEST;
+    assert.ok(width <= content,
+      `at ${viewport}px with ${columns} doctor${columns === 1 ? '' : 's'} the token would be ${width.toFixed(0)}px wide in ${content.toFixed(0)}px of card`);
+    // A television is looked at from four metres; a laptop from sixty centimetres.
+    if (viewport >= 1920) {
+      assert.ok(type >= 90, `on a television the token is ${type.toFixed(0)}px — it is the point of the screen`);
+    }
+    assert.ok(type >= 41, `at ${viewport}px the token is ${type.toFixed(0)}px`);
+  }
 });

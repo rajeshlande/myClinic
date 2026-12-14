@@ -3,6 +3,40 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.71.0] — 2026-12-02 · schema 46 (no migration)
+
+**The seven recommendations the audits left behind, done lowest complexity first, each pinned by a test that fails
+without it.** `theme-color` now matches the top of the page instead of the brand; the board's token is sized by its own
+card after the arithmetic showed it overflowing a 1440px laptop at four doctors; reduced motion became a dial instead of
+a hammer; the phone layer became contract in `docs/UI-STANDARDS.md`; and the print surface turned out to be broken from
+a dark screen — near-white text on white paper, in the column of a prescription a pharmacist reads most carefully. No
+schema change, no new dependency, and nothing any screen says has changed.
+
+- **The status bar is the colour of the top of the page.** `theme-color` was the brand teal above a white `.topbar`;
+  it is `--surface` per scheme (`#ffffff` / `#171d20`) in `index.html` and `manifest.webmanifest`, whose
+  `background_color` stays `--bg` because it paints the splash. `tests/phone-layer.test.mjs` reads both `--surface`
+  values out of the stylesheet and requires the meta tags and the manifest to agree with them.
+- **The board's token fits its card.** `clamp(2.6rem, 7vw, 6rem)` hit its 96px ceiling while a four-column card's
+  content box was 293px at 1440×900 — `T-100` at 96px is about 312px, so the number overflowed its card. The card is
+  now the query container (`container-type: inline-size`) and the token is `clamp(2.6rem, 20cqw, 6rem)`, with the
+  `vw` clamp kept as the fallback. Nine digits at 1920 are 90px; a lone doctor's card still reaches 96px.
+  `tests/board-contrast.test.mjs` recomputes the fit at five widths from the four parsed clamps.
+- **Reduced motion is a dial.** One global rule became three declarations: colour and opacity still fade, everything
+  that moves snaps to its end state, no animation loops past one frame.
+- **Print has one palette.** `@media print` re-declared the dark tokens, so printing from a dark screen set `--muted`
+  (#8ba09a) and `--text-2` (#c3d4cf) on white paper — 2.6:1 and 1.4:1 in the prescription's *how to take* column, its
+  signature line and its footers — plus a black page canvas when the operating system was dark. Both are gone.
+  `tests/print-theme.test.mjs` measures the contrast of every text token a printed document reads.
+- **Two 11px literals joined the type scale.** `.record-menu-hint` (the sentence under "Delete patient") and
+  `.brand-sub` (the clinic's own name) used `0.6875rem`, a size `--fs-*` did not have; both are `var(--fs-tiny)`.
+  The workspace's remaining micro-type — 67 declarations, smallest 9.28px — is measured in
+  `docs/INTERACTION-AUDIT.md` §2 and deliberately left for the rendered pass rather than swept blind.
+- **Written down, not just done.** `DESIGN.md` §3 records that Inter stays and why; `docs/UI-STANDARDS.md` §5.1 is the
+  phone layer as a twelve-row contract with the test that enforces each row; `docs/DESIGN-REVIEW.md` §7 and
+  `docs/REDESIGN-QA.md` carry the print verdict and the annotation that supersedes their earlier dark-theme claim.
+- **Still owed, and named:** the long-name fit at 390px, the rendered detector pass, a real screen reader, and paper
+  for the two layout defects a printer is needed to judge.
+
 ## [1.70.0] — 2026-12-14 · schema 46 (no migration)
 
 **The phone layer, the worst case, and the motion — audited against three of Emil Kowalski's design-engineering

@@ -117,12 +117,21 @@ Nothing in §2–§4 needed one; these still do, and they are the whole of what 
    `--viewport 390x844`, against `/#/board/sunrise-opd`, `/#/board` and `/#/book/<slug>` in the dev server. The
    arithmetic above covers flat tokens; it cannot see an inherited colour, an opacity on a parent, a background
    image, or a label sitting on a gradient's midpoint.
-2. **Two things that are only visible once laid out**: whether a long doctor name plus a specialty fits one line at
-   390px (`.waitboard-doc-name` ellipsises, but the specialty under it does not), and whether four doctors at
-   1920×1080 keep the token above roughly 90px — the grid is `cols-4` with `minmax(0, 1fr)` and no min-height, so a
-   fourth column is the first thing to get short.
-3. **Print.** Unchanged by this pass, and still the one surface where the typeface choice is a correctness decision
-   (the `Arial` waiver in `src/styles.css`) rather than a taste one.
+2. ~~**Two things that are only visible once laid out**~~ — **one answered in 1.71.0 without a browser.** The token
+   question was arithmetic all along: the size was a `vw` clamp and the column is a fraction of the same viewport, so
+   both sides compute. At 1440×900 — an ordinary clinic laptop — with four doctors, the `7vw` clamp reaches its 96px
+   ceiling while the card's content box is 293px wide, and `T-100` at 96px is about 312px: **the token overflowed its
+   card**, which is a worse answer than the 90px one this note was worried about. Fixed by sizing the token against
+   its own card (`container-type: inline-size` on `.waitboard-col`, `20cqw`, with the `vw` clamp left as the fallback),
+   and `tests/board-contrast.test.mjs` now recomputes the fit at five widths. The long-name question is still owed to
+   a browser; it is a text-fitting judgement, not a computation — the specialty line wraps, and whether wrapping at
+   390px looks acceptable is a matter of looking.
+3. **Print** — **audited in 1.71.0, and wrong.** The typeface waiver stands, but `@media print` re-declared the *dark*
+   tokens, so printing from a dark screen set `--muted` (#8ba09a) and `--text-2` (#c3d4cf) on white paper: the
+   prescription's dose column at 2.6:1 and its footers at 1.4:1. There was also a black page canvas for a dark
+   operating system. Both are gone; paper has one palette. `tests/print-theme.test.mjs` measures the contrast of every
+   text token a printed document reads. The *layout* defects listed in `REDESIGN-QA.md` (token-slip header overlap with
+   a long clinic name, crowded invoice totals) are untouched and still owed a printed sheet.
 
 ## 8. Running the next pass
 

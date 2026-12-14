@@ -90,7 +90,8 @@ shared with documents: 9 PDFs, page counts 1/1/1/3/2/3/2/1/3 — unchanged.
 | Visible focus, `:focus-visible` over `:focus` | **changed**: `.input/.select/.textarea` ring now on `:focus-visible`; a global 2px ring already existed |
 | No `outline: none` without replacement | the two occurrences both have a ring replacement (`.input`, recharts wrapper is decorative) |
 | `transition: all` | none in the app |
-| `prefers-reduced-motion` | honoured globally, plus 14 component cases |
+| `prefers-reduced-motion` | honoured as a **dial**: colour and opacity fades survive, movement snaps, nothing loops (1.71.0 — it used to be a `*` hammer that killed the fades too) |
+| Ungated `:hover` | **all 36** rules gated behind `@media (hover: hover) and (pointer: fine)` (1.70.0) |
 | `touch-action: manipulation` | **added** to buttons, inputs, labels, links, tabs |
 | `scroll-margin-top` on anchors | **added**, keyed to `--header` |
 | Tabular numerals for compared numbers | **added** `.money/.count/.num/.metric`; `.data td.num` already had it |
@@ -100,6 +101,27 @@ shared with documents: 9 PDFs, page counts 1/1/1/3/2/3/2/1/3 — unchanged.
 | Virtualise lists over 50 rows | not done: lists are paged (`Show N more`) rather than virtualised; Billing renders 283 focusables by design |
 | `<img>` width/height | 7 images, none dimensional. The clinic logo and branding previews have unknown aspect ratios — wrong fixed dimensions would distort a real clinic's logo, so the containment is CSS. Recorded, not silently "fixed" |
 | `name` on every input | not added wholesale: this app submits through handlers, not form posts, and the auth screens already carry correct `autoComplete` (`email`, `current-password`, `new-password`, `name`, `organization`) |
+
+### 5.1 The phone layer, as contract (1.70.0)
+
+The app is installed on a reception tablet and its front door — `/book/<clinic>`, `/board/<clinic>` — is opened on a
+patient's phone. These are not suggestions; each is enforced by `tests/phone-layer.test.mjs`, and the audit that found
+them is [`INTERACTION-AUDIT.md`](INTERACTION-AUDIT.md).
+
+| rule | the value here | why |
+|---|---|---|
+| Fields on a touch screen | `font-size: max(16px, var(--fs-body))` under `(pointer: coarse)` | iOS zooms the page on focus below 16px and never zooms back. The fix is the size, **never** `maximum-scale` |
+| Hover | every `:hover` inside `(hover: hover) and (pointer: fine)` | touch fakes hover and leaves it on after the tap |
+| Tap highlight | `-webkit-tap-highlight-color: transparent` on `html`, once | the grey flash fights the app's own `:active` state |
+| Press feedback | `:active`, every control | release feedback is what reads as lag, even at 0ms |
+| Height | `dvh`, never `vh` | `100vh` is the viewport with the URL bar hidden — it overflows on load |
+| Safe areas | `env(safe-area-inset-*, 0px)` in every `calc()` | a bare `env()` zeroes the whole expression on a device without insets |
+| Scroll | `overscroll-behavior: none` on `html`, `contain` on inner scrollers | pull-to-refresh drags the shell out from under the tab bar |
+| Selection | `user-select: none` on controls only, never on `body` | people copy numbers and addresses out of this app |
+| Targets | 40px minimum; 44px for menu rows under `(pointer: coarse)` | thumbs, gloves, a queue at 9 a.m. |
+| `theme-color` | `--surface`, per scheme — **not** the brand colour | it paints the status bar above the topbar, and a mismatched bar is the loudest web-app tell |
+| Status-bar/keyboard | `viewport-fit=cover`, `interactive-widget=resizes-content` | paint under the notch, and let the keyboard move the layout instead of covering it |
+| Reduced motion | as above: dial, not hammer | the setting means less movement, not less feedback |
 
 ## 6. Open, and honestly open
 

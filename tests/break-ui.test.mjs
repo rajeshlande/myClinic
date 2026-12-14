@@ -109,6 +109,14 @@ test('every place that prints a count handles one of them', () => {
   assert.equal(/\$\{?\w+\}? (members|doctors|patients)\b/.test(board), false, 'no bare plural on the board');
 });
 
+test('the menu hint is on the type scale, not invented beside it', () => {
+  // 11px was the one size in the workspace that was not a step in `--fs-*`. It is the sentence
+  // under "Delete patient", which somebody reads before pressing it.
+  assert.match(css, /\.record-menu-hint \{ font-size: var\(--fs-tiny\)/, 'the hint uses the scale, not a literal');
+  assert.equal(/0\.6875rem/.test(css), false, 'and the off-scale literal is gone from both places that used it');
+  assert.match(css, /--fs-tiny: 0\.75rem/, 'which is still 12px');
+});
+
 test('nothing renders raw markup from data', () => {
   for (const file of ['src/components/WaitingBoardView.jsx', 'src/pages/PublicBooking.jsx', 'src/pages/WaitingBoard.jsx']) {
     assert.equal(/dangerouslySetInnerHTML/.test(read(file)), false, `${file} renders data as text`);
