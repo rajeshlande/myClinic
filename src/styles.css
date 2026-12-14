@@ -1223,12 +1223,42 @@ body[data-modal='true'] .toasts { top: 16px; bottom: auto; }
 }
 @media (min-width: 1000px) { #security .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
-/* landing app preview (pure CSS mock) */
-.preview-frame {
-  border-radius: var(--radius-xl); border: 1px solid var(--border); background: var(--surface);
-  box-shadow: var(--shadow-lg); overflow: hidden; position: relative;
+/* Landing hero: the document the page is about, clipped by its frame.
+   Direction B, chosen 2026-12-14. The sheet is real markup laid out like the printed
+   prescription, tilted a little and bled past the frame on three sides, so the eye reads paper
+   under glass rather than a screenshot. The fade at the bottom is what says "there is more of
+   this sheet" without inventing any. */
+.rx-crop-fig { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.rx-crop {
+  position: relative; overflow: hidden; border-radius: var(--radius-xl);
+  border: 1px solid var(--border); background: var(--surface-2); box-shadow: var(--shadow-lg);
 }
-.preview-bar { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.rx-crop-sheet {
+  display: flex; flex-direction: column; gap: 11px;
+  margin: 10px -10px -16px; padding: 20px 22px 34px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  transform: rotate(-0.9deg); transform-origin: 50% 0;
+}
+.rx-crop::after {
+  content: ''; position: absolute; inset: auto 0 0 0; height: 16px; pointer-events: none;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0), var(--surface-2) 96%);
+}
+.rx-crop-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 9px; border-bottom: 1px solid var(--border); }
+.rx-crop-clinic { font-family: var(--font-display); font-weight: 700; font-size: 1.02rem; letter-spacing: -0.01em; color: var(--text); }
+.rx-crop-kind { font-size: var(--fs-small); color: var(--brand-600); }
+.rx-crop-token { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.rx-crop-token > .mono { font-size: 1.32rem; font-weight: 700; line-height: 1.1; color: var(--brand-600); }
+.rx-crop-doctor { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.rx-crop-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.rx-crop-meta > div, .rx-crop-complaint { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.rx-crop-rx { display: flex; flex-direction: column; gap: 9px; }
+.rx-crop-mark { font-family: var(--font-display); font-size: 1.15rem; color: var(--brand-600); line-height: 1; }
+.rx-crop-line { display: flex; gap: 9px; align-items: flex-start; }
+.rx-crop-line > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.rx-crop-n { color: var(--muted); font-size: var(--fs-small); line-height: 1.4; }
+.rx-crop-sign { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.rx-crop-name { font-family: var(--font-display); font-style: italic; font-weight: 600; color: var(--text); }
+.rx-crop-cap { padding-left: 2px; }
 
 /* ==========================================================================
    Documents — invoice & prescription
@@ -2871,17 +2901,6 @@ body[data-modal='true'] .syncbar { display: none; }
 }
 
 /* A calm clinic agenda: real information, with the current token as the focus. */
-.preview-bar strong { font-size: var(--fs-body); }
-.preview-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--brand-600); background: var(--brand-50); border-radius: var(--radius); }
-.preview-agenda { padding: 20px; display: flex; flex-direction: column; gap: 12px; }
-.preview-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px; background: var(--brand-50); border: 1px solid var(--brand-100); border-radius: var(--radius); }
-.preview-summary > div, .preview-person > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.preview-summary > div:nth-child(2), .preview-person > div { flex: 1; }
-.preview-token { color: var(--brand-600); font-size: 1.7rem; }
-.preview-next { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; font-size: var(--fs-body); }
-.preview-person { display: flex; align-items: center; gap: 16px; border-top: 1px solid var(--border); padding-top: 12px; font-size: var(--fs-small); }
-.preview-person > .mono { color: var(--brand-600); white-space: nowrap; }
-.preview-note { padding-top: 4px; }
 .mk-feature-label { color: var(--text-2); font-size: var(--fs-small); padding: 6px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .kpi.quiet { gap: 8px; padding: 16px; }
 .kpi.quiet .kpi-meta { flex-wrap: wrap; }

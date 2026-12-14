@@ -125,11 +125,11 @@ export default function Landing({ anchor }) {
 
       <header className="mk-hero">
         <div className="stack" style={{ gap: 20 }}>
-          <span className="eyebrow">For single- and multi-doctor OPDs</span>
-          <h1 className="mk-h1">Your clinic day, from first token to final bill</h1>
+          <span className="eyebrow">OPD, end to end</span>
+          <h1 className="mk-h1">Your clinic day, from first token to signed prescription</h1>
           <p className="mk-sub">
-            Manage appointments, walk-in queues, consultations and billing in one workspace
-            for the front desk and the doctor.
+            Appointments, walk-in queues, consultations, prescriptions and billing in one workspace
+            for the front desk and the doctor. The prescription on this page is one it printed.
           </p>
           <div className="mk-cta">
             <Button variant="primary" size="lg" icon={ArrowRight} onClick={startFree}>
@@ -138,7 +138,7 @@ export default function Landing({ anchor }) {
           </div>
         </div>
 
-        <ProductPreview />
+        <PrescriptionCrop />
       </header>
 
       {/* Five labels, not ten. The strip used to list every module, which is what the six cards
@@ -363,20 +363,71 @@ function FeatureCard({ feature, compact }) {
   );
 }
 
-function ProductPreview() {
+/* Direction B, chosen 2026-12-14. The hero shows the product rather than a drawing of it: a
+   prescription laid out exactly as the app prints one, and clipped by the frame so it reads as a
+   document on a desk rather than a screenshot of software. It is real markup, not an image, so it
+   stays sharp at any width, follows the theme, and can be read by a test. The patient is
+   fictional and the sheet is marked aria-hidden, because a screen reader announcing invented
+   clinical data is the one thing a decorative mock must not do. */
+function PrescriptionCrop() {
+  const LINES = [
+    ['Tab. Paracetamol 650 mg', 'after food', '1-1-1', '3 d'],
+    ['Syr. Dextromethorphan', 'at night', '0-0-1', '5 d'],
+    ['Steam inhalation', 'twice daily', '', '5 d'],
+  ];
   return (
-    <div className="preview-frame" aria-label="Example clinic queue with fictional patients">
-      <div className="preview-bar"><span className="preview-mark"><Ticket size={16} /></span><strong>Today's token queue</strong><span className="spacer" /><span className="tiny muted">Example</span></div>
-      <div className="preview-agenda">
-        <div className="preview-summary"><div><span className="tiny muted">Now in the room</span><strong className="preview-token mono">T-03</strong></div><div><b>Neha Desai</b><span className="tiny muted">Dr Anita Rao · consultation</span></div><Badge tone="accent">In room</Badge></div>
-        <div className="preview-next"><strong>Up next</strong><span className="tiny muted">2 waiting</span></div>
-        {[['T-04', 'Karan Chopra', 'Follow-up'], ['T-05', 'Aditya Iyer', 'Consultation']].map(([token, patient, kind]) => (
-          <div className="preview-person" key={token}>
-            <span className="mono strong">{token}</span><div><b>{patient}</b><span className="tiny muted">{kind}</span></div><Badge tone="warn">Waiting</Badge>
+    <figure className="rx-crop-fig">
+      <div className="rx-crop" role="img" aria-label="A prescription printed by myClinic: three medicines with directions, signed by the doctor">
+        <div className="rx-crop-sheet" aria-hidden="true">
+          <div className="rx-crop-head">
+            <div>
+              <div className="rx-crop-clinic">Sunrise Clinic</div>
+              <div className="rx-crop-kind">OPD · consultation</div>
+            </div>
+            <div className="rx-crop-token">
+              <span className="tiny muted">Token</span>
+              <b className="mono">17</b>
+            </div>
           </div>
-        ))}
-        <div className="preview-note tiny muted">Sample data · token numbers stay with the patient</div>
+
+          <div className="rx-crop-doctor">
+            <b>Dr. A. Kulkarni</b>
+            <span className="tiny muted">MBBS, MD · Reg. 2011/44821</span>
+          </div>
+
+          <div className="rx-crop-meta">
+            {[['Name', 'M. J.'], ['Age / Sex', '34 / F'], ['Date', '14 Dec 2026']].map(([k, v]) => (
+              <div key={k}><span className="tiny muted">{k}</span><b className="small">{v}</b></div>
+            ))}
+          </div>
+
+          <div className="rx-crop-complaint">
+            <span className="tiny muted">Complaint</span>
+            <b className="small">Fever 3 days, dry cough</b>
+          </div>
+
+          <div className="rx-crop-rx">
+            <span className="rx-crop-mark">℞</span>
+            {LINES.map(([drug, when, dose, days], i) => (
+              <div className="rx-crop-line" key={drug}>
+                <span className="rx-crop-n mono">{i + 1}</span>
+                <div>
+                  <b className="small">{drug}</b>
+                  <span className="tiny muted">{[when, dose, days].filter(Boolean).join(' · ')}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rx-crop-sign">
+            <span className="rx-crop-name">A. Kulkarni</span>
+            <span className="tiny muted">Signed · 10:41</span>
+          </div>
+        </div>
       </div>
-    </div>
+      <figcaption className="rx-crop-cap tiny muted">
+        The sheet myClinic prints · sample data, fictional patient
+      </figcaption>
+    </figure>
   );
 }

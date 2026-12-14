@@ -1,21 +1,21 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:4bb8b449-e063-5a94-86e0-cd0ed7f16154",
+  "serialNumber": "urn:uuid:5c4d97fa-06f5-57bb-87cc-c4218a46ed58",
   "version": 1,
   "metadata": {
     "tools": [
       {
         "vendor": "myClinic",
         "name": "scripts/qa/sbom.mjs",
-        "version": "1.81.0"
+        "version": "1.82.0"
       }
     ],
     "component": {
       "type": "application",
-      "bom-ref": "myclinic@1.81.0",
+      "bom-ref": "myclinic@1.82.0",
       "name": "myclinic",
-      "version": "1.81.0",
+      "version": "1.82.0",
       "description": "myClinic — OPD clinic management SaaS: appointments, public booking, token queue, patient records, consultations with a typo-tolerant Indian drug directory, offline-first sync, multi-language prescriptions, billing and follow-ups.",
       "licenses": [
         {

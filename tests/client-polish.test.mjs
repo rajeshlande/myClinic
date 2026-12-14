@@ -89,16 +89,18 @@ test('there is no gradient surface left on a card', () => {
   //   .mk-final        — the closing band on the marketing page, white text on dark;
   //   .logo-preview    — the transparency checkerboard, which is a pattern, not a fade;
   //   .settings-rail   — 55% tonal step between two surfaces, no colour involved;
-  //   .waitboard       — the board's stage light, kept on purpose (DESIGN.md §6).
+  //   .waitboard       — the board's stage light, kept on purpose (DESIGN.md §6);
+  //   .rx-crop::after  — the landing hero's crop, which is the whole point of the frame: it says
+  //                      the sheet continues past the edge. Direction B, 2026-12-14.
   const gradientRules = [...CSS.matchAll(/^([^@\n][^\n{]*)\{([^}]*)\}/gm)]
     .filter(([, , body]) => /(?:linear|radial|conic)-gradient\(/.test(body))
     .map(([rule]) => rule.trim().split('{')[0].trim().split(',')[0].trim());
   assert.deepEqual(
     [...new Set(gradientRules)].sort(),
-    ['\.logo-preview', '\.mk-final', '\.record-skeleton', '\.settings-rail', '\.waitboard']
+    ['\.logo-preview', '\.mk-final', '\.record-skeleton', '\.rx-crop::after', '\.settings-rail', '\.waitboard']
       .sort()
       .map((s) => s.replaceAll('\\.', '.')),
-    'a new gradient rule appeared, or one of the five left',
+    'a new gradient rule appeared, or one of the six left',
   );
 });
 

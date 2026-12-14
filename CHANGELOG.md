@@ -3,6 +3,41 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.82.0] — 2026-12-14 · schema 47 (no schema change)
+
+**The landing page now shows the thing it is selling, and the audit finishes with three checks that can fail.**
+Direction B of the two design attempts, chosen on 2026-12-14: the hero's right-hand column used to be a CSS mock of
+the token queue, which is a drawing of the product; it is now a prescription laid out exactly as the app prints one,
+tilted a little and clipped by its frame so it reads as paper under glass rather than a screenshot. The two audit
+passes, meanwhile, left a measurement with nowhere to fail, so the three facts they established about the database are
+now tests over `supabase/schema.sql` itself.
+
+| | before | after |
+|---|---|---|
+| the hero's right-hand column | a mock of the token queue, fictional patients, CSS only | the printed prescription: clinic, doctor and registration, token, complaint, three ℞ lines, signature |
+| the hero's headline | `Your clinic day, from first token to final bill` | `Your clinic day, from first token to signed prescription`, under `OPD, end to end` |
+| the gradient allowlist in `client-polish.test.mjs` | five rules, each named | six: the crop's own fade, which is what says the sheet continues past the edge |
+| `security definer` functions pinned to a `search_path` | true, measured once, in prose | true, and `tests/database-surface.test.mjs` fails if a new one arrives unpinned |
+| functions executable by `anon` | 8, counted by hand in an audit | 8, named one by one in a test; a ninth fails the build |
+| tables with row-level security | 25 of 25, measured once | 25 of 25, asserted |
+
+- **The crop is markup, not an image.** It was drawn from the app's own tokens (surface, border, brand 600, radii,
+  Manrope for the clinic name and the signature, Inter for everything else) so it follows the theme, stays sharp at
+  any width, and can be read by a test instead of described in a comment. The sheet carries invented data, so it is
+  `aria-hidden` inside a `role="img"` frame whose label says what it is: a screen reader announcing fictional clinical
+  detail would be the one thing a decorative mock must not do.
+- **It is not a screenshot and it is not a stock photograph.** Both were the obvious shortcuts and both were rejected
+  for the same reason: the page's claim is that the clinic's prescription comes out of this software, and the only
+  honest way to show that is with the software's own sheet.
+- **The three new tests are the audit's residue, and each one is proven to fail.** `tests/database-surface.test.mjs`
+  was run against a mutated copy of `schema.sql` three times: unpinning one `security definer` function's
+  `search_path` fails the first, granting `audit_trail` to `anon` fails the third, and the second counts 25 tables
+  rather than trusting a number in a document. S-3 and S-4 were both raised by counting call sites and drawing a
+  conclusion; these assert over the file as it stands.
+- **Nothing about the app changed.** No schema change, no dependency, no new route, no new component: the landing page
+  copy changed on two lines and the hero's right-hand column was replaced. The gate is 1,378 tests across 136 test files
+  (`find tests -name '*.test.mjs' | wc -l`, which is what the runner actually reads).
+
 ## [1.81.0] — 2026-12-14 · schema 47 (amended before it was ever applied)
 
 **The public booking surface is broken on the deployed project, and this release fixes the cause.** Found by doing the
