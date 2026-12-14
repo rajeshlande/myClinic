@@ -37,7 +37,8 @@ function fontSizeDeclarations(source) {
       buffer += character;
       if (character === ';' && stack.length) {
         const match = buffer.match(/\s*font-size:\s*([^;]+);/);
-        if (match) out.push({ selector: stack[stack.length - 1], value: match[1].trim() });
+        // The whole stack, so a rule can be told apart from the same rule inside `@media print`.
+        if (match) out.push({ selector: stack[stack.length - 1], value: match[1].trim(), context: stack.slice(0, -1) });
         buffer = '';
       }
     }
@@ -74,51 +75,51 @@ const EXCEPTIONS = [
  * selectors (1.77.0: was 66 across 44, smallest 9.28px). Nothing may be added; removing one means
  * deleting its line here, which is the point — and the test now checks that too.
  */
-const UNDER_TWELVE = new Map([
-  // 40 declarations at 1.77.0, down from 66. The 26 that left were 0.72rem (11.52px) and 0.74rem (11.84px):
-  // within half a pixel of the 12px floor, so they took the floor, which is `var(--fs-tiny)`. What is left is
-  // 11.2px and below, and each of those sits in a box — a 15px badge, a seven-column header, a printed table —
-  // whose fit can only be judged rendered. That is the next tranche's work, not this one's.
-  ['.nav-item .nav-badge', ['0.7']],
-  ['.searchbox kbd', ['0.68']],
-  ['.avatar.sm', ['0.7']],
-  ['.mk-footer-col h3', ['0.7']],
-  ['.page-foot', ['0.7']],
-  ['.doc-kind', ['0.68']],
-  ['.doc-stamp', ['0.68']],
-  ['.doc-eyebrow', ['0.64']],
-  ['.doc-foot', ['0.7']],
-  ['.med-option-tag', ['0.58']],
-  ['.med-schedule', ['0.6']],
-  ['.rx-chip', ['0.68']],
-  ['.rx-line-flag', ['0.68']],
-  ['.rx-abbrev', ['0.66']],
-  ['.settings-rail-label', ['0.62']],
-  ['.settings-rail-foot-blurb', ['0.68']],
-  ['.rx-patient b', ['0.68']],
-  ['.rx-table th', ['0.68']],
-  ['.rx-lang', ['0.7']],
-  ['.rx-salt', ['0.68']],
-  ['.rx-eyebrow', ['0.66']],
-  ['.lang-label', ['0.62']],
-  ['.week-grid th', ['0.7']],
-  ['.wk-day', ['0.64']],
-  ['.slot-group-label', ['0.68']],
-  ['.pick-note', ['0.58']],
-  ['.logo-drop', ['0.7']],
-  ['.logo-note, .logo-error', ['0.68']],
-  ['.history-key', ['0.68']],
-  ['.history-line .tag', ['0.7']],
-  ['.cons-kpis .kpi .kpi-label', ['0.7', '0.66']],
-  ['.kpi .kpi-label', ['0.7']],
-  ['.kpi .kpi-meta', ['0.66']],
-  ['.grid.kpi-compactable .kpi-label', ['0.68']],
-  ['.grid.kpi-compactable .kpi-meta', ['0.63']],
-  ['.sched-kpis .kpi-label, .sched-kpis .kpi-tile > span:last-child', ['0.64']],
-  ['.eyebrow', ['0.7']],
-  ['.rx-template-copy span', ['.69']],
-  ['.invoice-sheet .doc-table th', ['.66']],
-]);
+/**
+ * Every declaration still under 12px, at 1.78.0 — 14 of them, and every one is ink on a sheet of paper or the
+ * on-screen preview of that sheet. 1.77.0 took the half-pixel band; 1.78.0 raised the 26 that were left, so what
+ * remains is a different kind of size: the document family, where the type belongs to the sheet rather than to the
+ * screen. Seven of these have a pt twin for paper (`@media print`), which makes the rem value the *preview*; the
+ * other seven are the paper size itself, between 7.7pt and 8.4pt — the range a printed footnote, stamp or table
+ * header lives in.
+ *
+ * The list is exact in both directions, each entry says which of the two it is, and every selector here has to be a
+ * document selector: screen text may not go under the floor at all. That last rule is the one 1.73.0 could not
+ * state, because 66 sizes were under it.
+ */
+const SUBFLOOR = [
+  // The preview of a sheet whose real size is in points.
+  { selector: '.page-foot', value: '0.7', why: 'the printed page footer: its paper size is 7.2pt, and this is the preview of it' },
+  { selector: '.doc-foot', value: '0.7', why: 'a document footer line: 7.4pt on paper, so the screen shows the preview at the same rank' },
+  { selector: '.doc-kind', value: '0.68', why: 'the document kind label: 8pt on paper, the largest of the document set' },
+  { selector: '.rx-salt', value: '0.68', why: 'the salt line under a drug: 7pt on paper, where a prescription keeps its detail small' },
+  { selector: '.rx-table th', value: '0.68', why: 'the prescription table header: 6.8pt on paper, and the column widths are the paper\'s arithmetic' },
+  { selector: '.rx-eyebrow', value: '0.66', why: 'the prescription section eyebrow: 7pt on paper, drawn from the same size as its header' },
+  { selector: '.rx-lang', value: '0.7', why: 'the language mark on a prescription: 7pt on paper, and it must not compete with the drug line' },
+  // The paper size itself, because the rule is not inside `@media print`.
+  { selector: '.doc-stamp', value: '0.68', why: 'a document stamp: no pt twin, so this is the paper size too — 10.9px is 8.2pt, a stamp does not shout' },
+  { selector: '.doc-eyebrow', value: '0.64', why: 'the document eyebrow: 10.2px on paper as well, 7.7pt, inside the range a printed label lives in' },
+  { selector: '.rx-line-flag', value: '0.68', why: 'a flag on one prescription line: paper size, and it must fit beside the drug it flags' },
+  { selector: '.rx-abbrev', value: '0.66', why: 'a dosing abbreviation: paper size, read with the line above it rather than on its own' },
+  { selector: '.rx-patient b', value: '0.68', why: 'the patient name on a prescription header: paper size, set against a 12px line by rank, not by size' },
+  { selector: '.invoice-sheet .doc-table th', value: '.66', why: 'the printed invoice table header: twelve columns across the 186mm box, where a wider header adds a line to every print' },
+  { selector: '.eyebrow', value: '0.7', why: 'the printed eyebrow, declared inside @media print: 8.4pt on paper, untouched by the screen floor' },
+];
+
+/** A size under the floor is allowed only here: the document family, never a screen label. */
+const DOCUMENT = /^\.(?:doc-|rx-|page-foot|invoice-sheet)/;
+
+test('every font size is a shape the ramp knows', () => {
+  // Written after a scripted edit turned 24 declarations into `var(--fs-tiny)m` and the suite stayed green: the
+  // sub-12px scan only looked for rem literals, so a broken value simply fell out of it. A browser drops a
+  // declaration it cannot parse, so those 23 rules would have rendered at their inherited size with nothing to say
+  // so. Any value here that is not one of these five shapes is a typo, and a typo in the only property this file
+  // is about is worth a test.
+  const SHAPES = /^(?:var\(--[a-z0-9-]+\)|[\d.]+rem|[\d.]+px|[\d.]+pt|max\(.*\)|clamp\(.*\)|inherit)(?: !important)?$/;
+  const odd = declarations.filter((d) => !SHAPES.test(d.value));
+  assert.deepEqual(odd.map((d) => `${d.selector} { font-size: ${d.value} }`), [],
+    'these font sizes are not a token, a rem, a px, a pt, a max() or a clamp()');
+});
 
 test('the ramp is declared once, and nothing writes its numbers by hand', () => {
   for (const [token, value] of Object.entries(STEPS)) {
@@ -167,22 +168,30 @@ test('the sizes under 12px are the ones we know about, and no others', () => {
     return match && Number.parseFloat(match[1]) < 0.75;
   });
   for (const declaration of found) {
-    const allowed = UNDER_TWELVE.get(declaration.selector) ?? [];
-    assert.ok(allowed.includes(declaration.value.replace('rem', '')),
-      `${declaration.selector} is ${declaration.value} — under the 12px floor and not in the frozen list. `
-      + 'If this is a new label, size it with var(--fs-tiny); if it is a deliberate exception, add it to UNDER_TWELVE with its reason.');
+    const named = SUBFLOOR.some((e) => e.selector === declaration.selector && e.value === declaration.value.replace('rem', ''));
+    assert.ok(named,
+      `${declaration.selector} is ${declaration.value} — under the 12px floor and not on the list. `
+      + 'Screen text takes var(--fs-tiny); only a sheet of paper may be smaller, and then it gets a reason.');
   }
-  // The list is exact in both directions. Until 1.77.0 this was `found.length <= 66`, which let a retired entry stay
-  // behind and waive nothing — the same failure the design gate's `--report-unused-ignores` exists to catch, missing
-  // from the one ledger in this repository that is written by hand.
-  assert.equal(found.length, 40, `${found.length} sizes under 12px — the list is the count, not a ceiling`);
-  for (const [selector, values] of UNDER_TWELVE) {
-    for (const value of values) {
-      assert.ok(found.some((d) => d.selector === selector && d.value.replace('rem', '') === value),
-        `${selector} ${value}rem is on the frozen list but no longer in the stylesheet — delete the line, the list does not keep history`);
-    }
-    const present = found.filter((d) => d.selector === selector).map((d) => d.value.replace('rem', ''));
-    assert.deepEqual(present.sort(), [...values].sort(), `${selector} has ${present.join(', ')} under 12px and the list says ${values.join(', ')}`);
+  // Exact in both directions: a line for a size that no longer exists waives nothing.
+  assert.equal(found.length, SUBFLOOR.length, `${found.length} sizes under 12px and ${SUBFLOOR.length} on the list`);
+  for (const entry of SUBFLOOR) {
+    assert.ok(found.some((d) => d.selector === entry.selector && d.value.replace('rem', '') === entry.value),
+      `${entry.selector} ${entry.value}rem is on the list but no longer in the stylesheet — delete the line, the list does not keep history`);
+  }
+});
+
+test('nothing on screen is under the floor: what is left is paper', () => {
+  // 1.73.0 could not state this rule, because 66 sizes were under it — labels, badges and eyebrows included.
+  // 1.77.0 took the band within a pixel of the floor and 1.78.0 took the other 26; what is left is the document
+  // family, so the rule can be written down: a size under 12px has to belong to a sheet.
+  for (const entry of SUBFLOOR) {
+    const declaration = declarations.find((d) => d.selector === entry.selector && d.value.replace('rem', '') === entry.value);
+    const onPaper = declaration?.context?.some((c) => c.startsWith('@media print')) ?? false;
+    assert.ok(DOCUMENT.test(entry.selector) || onPaper,
+      `${entry.selector} is below the floor, is not a document selector, and is not inside @media print — screen text cannot go under 12px`);
+    assert.ok(entry.why.length > 60, `${entry.selector}: say whether this is a paper size or a preview of one`);
+    assert.match(entry.why, /paper|pt\b|preview|print/i, `${entry.selector}: the reason has to be about the sheet`);
   }
 });
 

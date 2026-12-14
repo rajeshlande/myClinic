@@ -3,6 +3,27 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.78.0] — 2026-12-14 · schema 46 (no migration)
+
+**No screen label in the app is under 12px.** 1.73.0 froze 66 of them; 1.77.0 took the 26 within half a pixel of the
+floor and the panel written in JSX; this release raised the last 26 screen sizes — including `.pick-note` at 9.28px,
+`.med-option-tag` at 9.28px and `.settings-rail-label` at 9.92px — and left the **14 that belong to a sheet of
+paper**. No schema change, no dependency, no new word on screen.
+
+- **A rule that could not be written until now.** What is below the floor is all the document family: a printed
+  footer (7.2pt on paper), a document kind (8pt), a prescription salt line (7pt), a table header (6.8pt), a stamp —
+  or the on-screen *preview* of one of those, since seven of the fourteen declare their paper size in `@media print`
+  and the rem value is the preview. `tests/type-scale.test.mjs` now asserts that: every entry under 12px is either a
+  `.doc-`/`.rx-`/`.page-foot`/`.invoice-sheet` selector or inside `@media print`, and its reason has to be about the
+  mounting, not the looks. **Paper is untouched by this release.**
+- **Every font size is now a shape the gate knows** — a token, a rem, a px, a pt, a `max()` or a `clamp()`,
+  optionally `!important`. This one is written from a mistake made in this release: the scripted edit that raised
+  the 24 screen declarations left `var(--fs-tiny)m` on 24 of them, and the whole suite stayed green, because the
+  sub-12px scan looks for rem literals and a broken value simply falls out of it. A browser drops a declaration it
+  cannot parse, so 24 rules would have rendered at their inherited size. The new test fails on exactly that string.
+- **The ledger is 14, all of it paper.** 66 → 40 → 14 in three releases, each step decided by arithmetic: half a
+  pixel, then a box, now the sheet.
+
 ## [1.77.0] — 2026-12-14 · schema 46 (no migration)
 
 **The ramp reaches into JSX, and everything within a pixel of the floor is on it.** 1.73.0 made the type scale a
