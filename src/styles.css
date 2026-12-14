@@ -349,6 +349,23 @@ button, [role='button'], [role='tab'], summary, .tab, .chip, .waitboard-chip {
 @media (hover: hover) and (pointer: fine) { .user-chip:hover { background: var(--surface-2); border-color: var(--border); } }
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* The page's content is a landmark now (1.75.0), and this mirrors `.main` so that wrapping the routed
+   page in `<main>` changes nothing about how it lays out: same flex column, same min-width. */
+.app-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* The skip link: off the top of the screen until it has focus, then a real control sitting over the
+   sidebar. Above the topbar's z-index (30) because it has to be readable the moment it appears. The
+   `:focus-visible` ring is the app's own, so it does not look like a different product's. */
+.skip-link {
+  position: fixed; top: 10px; left: 10px; z-index: 120;
+  transform: translateY(-160%); transition: transform 0.12s ease-out;
+  background: var(--surface); color: var(--text); font-size: var(--fs-small); font-weight: 600;
+  padding: 9px 14px; border-radius: var(--radius); border: 1px solid var(--border);
+  box-shadow: 0 6px 20px rgba(18, 49, 42, 0.18); text-decoration: none;
+}
+.skip-link:focus-visible, .skip-link:focus { transform: translateY(0); outline: 2px solid var(--brand-500); outline-offset: 2px; }
+/* A focused `<main>` is a focus target, not a control: no ring around the whole page. */
+.app-main:focus { outline: none; }
+.app-main:focus-visible { outline: none; }
 .topbar {
   position: sticky; top: 0; z-index: 30; height: var(--header);
   display: flex; align-items: center; gap: 12px; padding: 0 clamp(14px, 2.4vw, 30px);

@@ -154,6 +154,23 @@ screen — which is exactly why they lasted this long.
 The document's root language is the reason the language chips above it already carried `lang={l.code}`: that part was
 done in the first pass, and the printed sheet was the part that was missed.
 
+### 5.3 Getting there without a mouse (1.75.0)
+
+The public booking page has moved focus to its new heading since 1.69.0. The workspace — the part of the product
+staff live in — had none of this, and the gaps were invisible on any screenshot.
+
+| what | here | why it matters | pinned by |
+|---|---|---|---|
+| A skip link | `<a class="skip-link" href="#main">Skip to content</a>`, the first thing in the shell, off the top of the screen until focused, `z-index: 120` (above the topbar's 30) | twelve sidebar links, a branch switcher and three header controls sit in front of the page: without it a keyboard user pressed Tab about twenty times to reach the first row of the queue, on every page, all day | `tests/keyboard-shell.test.mjs` |
+| A `main` landmark | `<main id="main" class="app-main" tabIndex={-1}>` around the routed page — the `tabIndex` is `-1`, never `0`, so Tab lands on the page's first control and not on the wrapper | the workspace had **no** `main` at all; a screen reader's landmark list showed one region, the phone tab bar | same |
+| Focus carried to the new page | on a change of `location.pathname` — not on first render, and with `preventScroll` because `ScrollToTop` owns scrolling | pressing "Patients" left focus on that sidebar link, so the next Tab walked through the sidebar again and a screen reader had no signal that the page had changed | same |
+| Two named navigation landmarks | the sidebar is `<nav aria-label="Sections">`; the phone tab bar keeps `aria-label="Primary"` | the sidebar was a `div` of links, so the only navigation landmark on a desktop screen was the one at the bottom of a phone layout | same |
+
+`.app-main` mirrors `.main`'s `display: flex; flex-direction: column; min-width: 0` so that wrapping the routed page in a
+landmark changes nothing about the layout. Nothing in the stylesheet keys off `.main >`, and no page changed height —
+but that last sentence is arithmetic, not a screenshot: **the rendered pass should confirm it**, because a wrapper is
+exactly the kind of change that only a browser settles.
+
 ## 6. Open, and honestly open
 
 - A screen-reader reading-order pass by a person (see `BOARDUI-EVALUATION-AND-PLAN.md` §15).

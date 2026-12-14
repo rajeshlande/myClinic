@@ -51,17 +51,19 @@ test('the plan card and the account row are pinned, not scrolled away', () => {
   assert.match(at, /margin-top: auto/);
   assert.match(at, /flex: 0 0 auto/, 'the foot must not shrink when the links do');
 
-  // structure: the scroll region opens before the nav groups and closes before the foot
-  const scrollOpen = LAYOUT.indexOf('<div className="sidebar-scroll">');
+  // structure: the scroll region opens before the nav groups and closes before the foot. It is a
+  // `nav` since 1.75.0 — the sidebar was the one navigation region in the workspace a screen reader
+  // could not jump to — so this asserts the element as well as the class.
+  const scrollOpen = LAYOUT.indexOf('<nav className="sidebar-scroll" aria-label="Sections">');
   const foot = LAYOUT.indexOf('<div className="sidebar-foot">');
-  const scrollClose = LAYOUT.lastIndexOf('</div>', foot);
+  const scrollClose = LAYOUT.lastIndexOf('</nav>', foot);
   assert.ok(scrollOpen !== -1, 'the link region is not marked as the scroll container');
   assert.ok(foot > scrollOpen, 'the foot must come after the scroll region');
   assert.ok(scrollClose > scrollOpen && scrollClose < foot, 'the foot is inside the scroller');
 });
 
 test('every nav item is inside the scroll region — the wrapper did not drop links', () => {
-  const scrollOpen = LAYOUT.indexOf('<div className="sidebar-scroll">');
+  const scrollOpen = LAYOUT.indexOf('<nav className="sidebar-scroll" aria-label="Sections">');
   const foot = LAYOUT.indexOf('<div className="sidebar-foot">');
   const region = LAYOUT.slice(scrollOpen, foot);
   assert.match(region, /NAV\.map/, 'the groups must be rendered inside the scroller');

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import {
   CalendarDays, ClipboardList, CreditCard, LayoutDashboard, Menu, MoonStar,
@@ -76,6 +76,27 @@ export default function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [title, sub] = pageTitle(location.pathname);
+
+  /**
+   * A route change is a change of place, and focus has to be carried to the new place.
+   *
+   * Pressing "Patients" in the sidebar left focus on that link, so the next Tab walked on through the
+   * rest of the sidebar and a screen reader had no reason to announce anything: the document title
+   * changes (1.74.0), but the focus ring was still pointing at a link on the previous page. Moving focus
+   * to `<main>` means the next Tab reaches the first thing on the new page, and a screen reader reads
+   * its landmark and its heading.
+   *
+   * Two guards, both on purpose: it does not run on the first render (arriving is not a transition, and
+   * stealing focus on load would skip the skip-link), and it takes `preventScroll` because `ScrollToTop`
+   * owns scrolling — a focus that also jumps the viewport fights it.
+   */
+  const mainRef = useRef(null);
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (!arrived.current) { arrived.current = true; return; }
+    mainRef.current?.focus({ preventScroll: true });
+  }, [location.pathname]);
+
   // These actions can change data/session context without router navigation.
   // Leave the editor first so its unsaved-changes guard can run.
   const consultationWorkspace = location.pathname === '/app/consultations/new' || location.pathname === '/app/queue/issue' || /^\/app\/(?:patients|billing|appointments)\/(?:new|[^/]+\/edit)$/.test(location.pathname);
@@ -188,7 +209,11 @@ export default function AppLayout() {
       {/* Only the links scroll. The brand above and the plan card + account row
           below stay put, so on a short screen the last link is reachable and the
           way out is always on screen. */}
-      <div className="sidebar-scroll">
+      {/* A navigation landmark, not a div of links: until 1.75.0 the sidebar was the one place in the
+          workspace a screen reader could not jump to, because it was not a `nav` at all — the only
+          navigation landmark on the page was the phone tab bar. Two navs need two names, so this one is
+          "Sections" and the tab bar keeps "Primary". */}
+      <nav className="sidebar-scroll" aria-label="Sections">
       {NAV.map((section) => ({ ...section, items: section.items.filter((i) => !i.capability || can(role, i.capability)) }))
         .filter((section) => section.items.length)
         .map((section) => (
@@ -203,7 +228,7 @@ export default function AppLayout() {
           ))}
         </div>
       ))}
-      </div>
+      </nav>
 
       <div className="sidebar-foot">
         {/* The plan panel belongs to whoever can act on it. A doctor or a front-desk
@@ -259,6 +284,10 @@ export default function AppLayout() {
         the lock is up; the CSS blurs it as well, so a half-painted overlay cannot leave a
         patient list readable from across the counter. */}
     <div className="shell" inert={locked || mfaRequired || undefined} aria-hidden={locked || mfaRequired ? 'true' : undefined}>
+      {/* The first thing in the tab order, and invisible until it has focus. Twelve sidebar links, a
+          brand switcher and three header controls sit in front of the page; without this a keyboard user
+          pressed Tab twenty times to reach the first row of the queue, on every page, all day. */}
+      <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">{nav}</aside>
 
       <div className="main">
@@ -298,7 +327,13 @@ export default function AppLayout() {
 
         </div>
 
-        <Outlet />
+        {/* The page's content, as a landmark and as the focus target for a route change. Both are what
+            the public booking page has done since 1.69.0 — `role`/`main` for the landmark list, and focus
+            moved to the new heading so the next Tab starts where the new page starts. The workspace, which
+            staff use all day, had neither. */}
+        <main id="main" className="app-main" tabIndex={-1} ref={mainRef}>
+          <Outlet />
+        </main>
 
         <nav className="tabbar" aria-label="Primary">
           {TABS.filter((tab) => !tab.capability || can(role, tab.capability)).map((tab) => (

@@ -3,6 +3,32 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.75.0] — 2026-12-02 · schema 46 (no migration)
+
+**Getting there without a mouse.** The public booking page has moved focus to its new heading since 1.69.0; the
+workspace — 22 staff screens, used all day — had none of it, and none of the gaps show on a screenshot. No schema
+change, no dependency, no change to what any screen says.
+
+- **The workspace has a `main` landmark.** It had none: `AppLayout.jsx` rendered `<Outlet />` bare, so a screen
+  reader's landmark list on the queue showed exactly one region — the phone tab bar's nav. The routed page is now
+  wrapped in `<main id="main" tabIndex={-1}>`; `-1` and never `0`, so Tab lands on the page's first control rather
+  than on the wrapper. `.app-main` mirrors `.main`'s flex column so nothing about the layout moves.
+- **There is a skip link.** Twelve sidebar links, a branch switcher, the plan card, the account row and three header
+  controls sit in front of the page; without one, a keyboard user pressed Tab about twenty times to reach the first
+  row of the queue, on every page, all day. It is the first thing in the shell, off the top of the screen until
+  focused, above the topbar's `z-index` — both numbers read out of the stylesheet by the test, which compares them.
+- **A route change carries focus.** Pressing "Patients" left focus on that sidebar link: the next Tab walked through
+  the sidebar of the new page, and a screen reader had no signal beyond the document title. Focus now moves to
+  `<main>` on a change of path — not on the first render, and with `preventScroll`, because `ScrollToTop` owns the
+  viewport.
+- **The sidebar is a navigation landmark.** It was a `<div>` of links; the only `nav` in the workspace was the tab bar
+  labelled "Primary". It is `<nav aria-label="Sections">` now, so there are two navigation landmarks with two distinct
+  names — and `tests/sidebar-nav.test.mjs` asserts the element as well as the class, which is the stronger check it
+  had been missing.
+- **Recorded, with its limit:** `docs/UI-STANDARDS.md` §5.3 says plainly that `.app-main` mirroring `.main` is
+  arithmetic and not a screenshot, and that a wrapper is exactly the change only a browser settles. The rendered pass
+  should confirm no page changed height.
+
 ## [1.74.0] — 2026-12-02 · schema 46 (no migration)
 
 **Two things the browser knew nothing about: where it was, and what language the paper is in.** Neither is visible on a
