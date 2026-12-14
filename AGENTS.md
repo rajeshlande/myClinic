@@ -4,6 +4,13 @@ Instructions and context for AI coding agents working on **myClinic** — an off
 
 This file is the agent-facing companion to [`CONTRIBUTING.md`](CONTRIBUTING.md). `CONTRIBUTING.md` is the human standard and `scripts/check-contributing.mjs` is its machine copy; where they disagree, those two win.
 
+Two documents sit beside this one and answer the questions this file does not: **what the product is and what a change
+may not do** ([`PRODUCT.md`](PRODUCT.md)), and **the visual system the app already has**
+([`DESIGN.md`](DESIGN.md) — a map of the tokens in `src/styles.css`, with [`docs/UI-STANDARDS.md`](docs/UI-STANDARDS.md)
+as the contract behind it). Read them before writing UI. `tests/design-docs.test.mjs` checks them against the code:
+every token and colour either document names must still exist in the stylesheet, every file it points at must exist,
+and the counts it asserts are counted again.
+
 ## Non-Negotiable Invariants
 
 Two rules outrank all style or feature preferences:

@@ -3,6 +3,30 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.67.2] — 2026-12-14 · schema 46 (no migration, no app change)
+
+**Two documents, so the next change starts from this app's intent instead of a plausible one.** `AGENTS.md` tells an
+agent how to build here; it never said what the product *is* or what the visuals *are*, so both were reconstructed from
+the code each time — sometimes getting a second visual language for their trouble.
+
+- **[`PRODUCT.md`](PRODUCT.md)** — the product in one page: who uses it (owner, doctor, front desk, and a patient with
+  no account at all), what each of them is doing, and the ten invariants a change may not break, each naming where it is
+  pinned (server-confirmed writes, nothing clinical queued offline, numbers-never-identity on public screens, one live
+  appointment a day, paise, tenant isolation, the UI never offering what the server refuses, secrets, the refusal
+  sentence, additive schema blocks). Plus what the product deliberately is not, and the voice — with its examples
+  quoted from the code rather than invented for the page.
+- **[`DESIGN.md`](DESIGN.md)** — the visual system as declared in `src/styles.css`: the colour tables (brand ramp, field,
+  lines, text, status, chart), the type steps and the one place Manrope is allowed, space/shape/density, the four card
+  surfaces, the primitive kit and its variants, the icon rule, motion, print as a second language, and the waiting-room
+  board's own dark scale with the reason it is dark. It also records the detector policy: fix, delete, or waive **in the
+  code, on the line the detector reads** — and no design pass may change what a screen *says*.
+- **Neither can drift.** `tests/design-docs.test.mjs` checks the documents against the code they describe: every token
+  and every colour named must still exist in the stylesheet, every file referenced must exist, the roles must be the
+  ones `permissions.js` allows, and the counts the documents assert ("exactly two waivers") are counted again. A design
+  document that drifts is a confident second source of truth, which is worse than none.
+
+Documentation only: no schema change, no behaviour change, no new dependency, no new tests of behaviour.
+
 ## [1.67.1] — 2026-12-14 · schema 46 (no migration)
 
 **One visual fix, one deletion, two waivers you can read.** The waiting-room board shipped in 1.67.0 with a thin

@@ -1,21 +1,21 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:249f3db1-01c0-5a6b-8d55-3a48784db3ab",
+  "serialNumber": "urn:uuid:180cb1bd-587c-50de-8d6a-025d2e7fe074",
   "version": 1,
   "metadata": {
     "tools": [
       {
         "vendor": "myClinic",
         "name": "scripts/qa/sbom.mjs",
-        "version": "1.67.1"
+        "version": "1.67.2"
       }
     ],
     "component": {
       "type": "application",
-      "bom-ref": "myclinic@1.67.1",
+      "bom-ref": "myclinic@1.67.2",
       "name": "myclinic",
-      "version": "1.67.1",
+      "version": "1.67.2",
       "description": "myClinic — OPD clinic management SaaS: appointments, public booking, token queue, patient records, consultations with a typo-tolerant Indian drug directory, offline-first sync, multi-language prescriptions, billing and follow-ups.",
       "licenses": [
         {
@@ -52,7 +52,7 @@
       },
       {
         "name": "myclinic:treeDigest",
-        "value": "04fd429cdeab694919f338516c3c7d549726156ed49ca0ce1bbe6c22b6e0bcb5"
+        "value": "24bf8a750dc6a75ef69e0170a4a272a698d6c6f878a026a0c8ca235fa6335c61"
       }
     ]
   },
@@ -4854,10 +4854,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/lucide-react@1.67.1",
+      "bom-ref": "pkg:npm/lucide-react@1.67.2",
       "name": "lucide-react",
-      "version": "1.67.1",
-      "purl": "pkg:npm/lucide-react@1.67.1",
+      "version": "1.67.2",
+      "purl": "pkg:npm/lucide-react@1.67.2",
       "licenses": [
         {
           "license": {
