@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useToast, Button, Field, Input, Spinner, Textarea } from '../components/ui.jsx';
 import QueueToken from '../components/QueueToken.jsx';
-import { formatMoney } from '../lib/logic.mjs';
+import { formatMoney, initials } from '../lib/logic.mjs';
 import {
   availabilityByDay, BOOKING_HORIZON_DAYS, BOOKING_SLUG_FALLBACK, bookingApi, bookingDays, cleanRef, dayLabel, groupedSlots, isBookingRef, rememberBookingPhone, slotLabel, slotsForDay, validateBooking, whatsappShare,
 } from '../lib/public-booking.mjs';
@@ -310,8 +310,12 @@ export default function PublicBooking() {
                 onClick={() => setDoctorId(d.id)}
                 aria-pressed={doctor?.id === d.id}
               >
-                <span className="pub-doc-avatar" style={{ background: d.color || 'var(--brand-500)' }}>
-                  {d.full_name.replace(/^Dr\.?\s*/i, '').split(' ').map((p) => p[0]).slice(0, 2).join('')}
+                {/* `initials()` from the library, not a fourth inline copy: this one stripped "Dr"
+                    and then took UTF-16 units, so an emoji-first name rendered half a glyph and the
+                    rest of the app (every Avatar) computed a different pair for the same person.
+                    aria-hidden because the doctor's name is the line directly under it. */}
+                <span className="pub-doc-avatar" aria-hidden="true" style={{ background: d.color || 'var(--brand-500)' }}>
+                  {initials(d.full_name)}
                 </span>
                 <span className="pub-doc-main">
                   <strong className="small">{d.full_name}</strong>

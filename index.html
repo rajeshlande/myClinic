@@ -2,7 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- `viewport-fit=cover` lets the app paint under the notch and the home indicator, which is
+         what makes the safe-area insets in styles.css non-zero. `interactive-widget=resizes-content`
+         makes the Android keyboard shrink the layout viewport instead of sliding over it, so a
+         bottom-pinned field or the tab bar move up with the keyboard rather than hide behind it.
+         No `maximum-scale` and no `user-scalable=no`: the fields are 16px on a coarse pointer
+         instead, which is the fix that does not take zoom away from the people who need it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>myClinic — OPD Clinic Management Software</title>
     <meta name="description" content="myClinic is OPD management software for clinics: appointments, patient records, consultations, billing and follow-ups in one platform. Works on desktop, tablet and phone." />
     <meta name="theme-color" content="#0f766e" media="(prefers-color-scheme: light)" />

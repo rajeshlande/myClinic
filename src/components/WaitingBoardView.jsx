@@ -120,7 +120,11 @@ export default function WaitingBoardView({
                       link hears "T-12" once when it becomes true — not the whole card every 15 s
                       and not the clock. */}
                   <div className={`waitboard-token ${col.serving == null ? 'is-idle' : ''}`} aria-live="polite">
-                    {col.serving == null ? tokenLabel(null) : tokenLabel(col.serving)}
+                    {/* A bare dash, not `tokenLabel(null)`'s "T-—": the prefix promises a number
+                        and the largest text on the card would be delivering the absence of one.
+                        The library keeps its shape (a token label always reads T-nn) because
+                        rows need it; this card is the one place a dash stands alone. */}
+                    {col.serving == null ? '—' : tokenLabel(col.serving)}
                   </div>
                 </div>
                 <div className="waitboard-strip">

@@ -15,7 +15,10 @@ A **design pass** — critique, audit, adapt, harden — is a further act with i
 [`docs/DESIGN-REVIEW.md`](docs/DESIGN-REVIEW.md). One surface at a time, no `bolder`/`overdrive`/`delight`, no design
 hook and no live mode near `dist/` or the deployed site's CSP, every finding dispositioned in writing, and never a
 change to what a screen *says* — on the waiting-room board that is a machine-checked veto
-(`tests/queue-room.test.mjs` renders the board and fails on a word nobody agreed to).
+(`tests/queue-room.test.mjs` renders the board and fails on a word nobody agreed to). The second record,
+[`docs/INTERACTION-AUDIT.md`](docs/INTERACTION-AUDIT.md), covers the platform layer: `tests/phone-layer.test.mjs`
+fails on an ungated `:hover`, a 14px field on a touch screen, a `100vh`, an `env()` without a fallback, and a UI
+animation over 300ms — read it before touching `src/styles.css` or `index.html`.
 
 ## Non-Negotiable Invariants
 
@@ -58,7 +61,7 @@ Additional domain invariants:
 - `tests/` — Node native test runner suites (`tests/<area>.test.mjs`): 743 tests across 46 files at v1.43.0.
 - `scripts/` — `run-tests.mjs`, `check-pages.mjs`, `check-contributing.mjs`, `security-check.mjs`, `design-check.mjs` (the pinned design detector, `npm run design:check`), `deploy-licence-function.mjs`, plus import and RxNorm helpers. `scripts/lib/platform.mjs` is how the scripts reach `npm`, `npx` and `deno` on Windows.
 - `contract/tier-contract.json` — the vendored Central tier contract; `tests/tier-contract.test.mjs` pins its sha256.
-- `docs/` — architecture, security, sync conflicts, schema-apply safety, subscription, setup and format guides, and `DESIGN-REVIEW.md` (the record of each design pass: what it fixed, what it refused and why, what a browser still has to look at).
+- `docs/` — architecture, security, sync conflicts, schema-apply safety, subscription, setup and format guides, plus the two records of the design passes: `DESIGN-REVIEW.md` (screens) and `INTERACTION-AUDIT.md` (the phone layer, worst-case data, motion) — each says what it fixed, what it refused and why, and what hardware still has to confirm.
 - `.claude/skills/security-audit/` — the vendored Cloudflare `security-audit` skill. Do not edit these files.
 
 ## Coding & Architecture Conventions

@@ -3,6 +3,61 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.70.0] — 2026-12-14 · schema 46 (no migration)
+
+**The phone layer, the worst case, and the motion — audited against three of Emil Kowalski's design-engineering
+skills.** `mobile-native`, `break-ui`, `review-animations`: the skills were read from source (nothing installed, no
+hook), and the record is [`docs/INTERACTION-AUDIT.md`](docs/INTERACTION-AUDIT.md), including the two things refused
+and the three that need real hardware. This is the second design pass on the product; the first
+([`docs/DESIGN-REVIEW.md`](docs/DESIGN-REVIEW.md)) asked whether a screen does its job, this one asks whether it
+behaves like software on the device it actually runs on.
+
+The two that mattered, because neither is visible in a desktop browser or in device emulation:
+
+- **36 `:hover` rules and not one gated.** Touch has no hover, so a browser fakes one and leaves it on after the tap:
+  a tapped queue row stayed highlighted, a tapped card stayed pressed, two controls stayed nudged up 1px forever. All
+  36 are now inside `@media (hover: hover) and (pointer: fine)`, written inline where each rule lives so the cascade
+  order did not move.
+- **Every field was 14px (13px in compact density).** iOS zooms the page when focus lands on a field under 16px and
+  never zooms back, which for a receptionist means a cropped layout with the keyboard over it. Fields are 16px on a
+  coarse pointer now, and desktop keeps its 14px. The fix is the font size, never `maximum-scale` — this app is read by
+  people who need zoom.
+
+Seven more on the platform layer: `-webkit-tap-highlight-color` was set on one selector and is now global (safe only
+because every control has real press feedback); `user-select: none` was missing on controls, so a long-press selected a
+button's label; the board's full-screen height used the one `100vh` left in the stylesheet; 13 `env(safe-area-inset-*)`
+uses had no `0px` fallback, which inside a `calc()` turns the whole padding into zero; `overscroll-behavior` was on
+`body` only; the viewport meta had no `interactive-widget=resizes-content`, so on Android the keyboard covered a
+bottom-pinned field instead of moving it; and there was no `-webkit-text-size-adjust`, so iOS inflated text in
+landscape.
+
+**Worst-case data broke three things.** `initials()` took one UTF-16 unit per word, so an emoji-first name rendered as a
+replacement glyph and a Devanagari vowel sign detached from its consonant; the honorific was treated as a first name, so
+every doctor's avatar read `DA` for *Dr Anita Rao*; and the public booking page carried a fourth, inline copy of the
+same code, so one person could be initialled differently on two screens. The library function now segments by grapheme
+cluster, drops titles and suffixes, and the booking page imports it. On the board, a long doctor's name was cut with an
+ellipsis nobody at four metres can ask about — it wraps to two lines now — and an empty room printed `T-—`, a token
+prefix promising a number that was not there; it prints a bare dash.
+
+**The motion earned its approval rather than needing one.** No `transition: all`, no `ease-in`, no `scale(0)`, no
+animation of layout properties; the one animation over the 300ms budget (`.topbar`, 340ms, on every app open) is 260ms.
+Toasts and modals use `opacity + translateY(10px) scale(0.985)` and are exempt from the scale-from-trigger rule; spinners
+and the skeleton sheen are indicators, not transitions.
+
+Two refusals, in writing: `theme-color` stays the brand colour rather than the white topbar behind the status bar, and
+`prefers-reduced-motion` stays a global hammer rather than "gentler, not zero" — nothing here animates opacity to mean
+something, so snapping is honest and per-rule exceptions would be more code than the thing they protect. Both are
+yours to overrule.
+
+New pins: `tests/phone-layer.test.mjs` (10) walks the stylesheet and fails on an ungated `:hover`, a `100vh`, an
+`env()` without a fallback, `user-select` on `body`, a UI animation over 300ms, `ease-in`, `transition: all`, and any
+route back to a 14px field. `tests/break-ui.test.mjs` (6) holds the worst-case table. Each was checked by reintroducing
+the defect and watching it fail. No schema change, no new dependency.
+
+Still owed to hardware: a real phone (does the page zoom on focus? does the highlight stick? does the tab bar move up
+for the keyboard?), an installed PWA on the reception tablet, and the rendered detector pass listed in
+`DESIGN-REVIEW.md` §7.
+
 ## [1.69.0] — 2026-12-14 · schema 46 (no migration)
 
 **Stage D: three surfaces read the way a person reads them, and one sentence that was not true.** The first half of

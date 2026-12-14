@@ -154,6 +154,10 @@ workspace text the booking page leans on clearing 4.5:1. It was written after a 
 
 ### 8a. A design pass is not a finding, and has its own record
 
+Two have run: [`docs/DESIGN-REVIEW.md`](docs/DESIGN-REVIEW.md) (do these screens do their job) and
+[`docs/INTERACTION-AUDIT.md`](docs/INTERACTION-AUDIT.md) (does this behave like software on the device it runs on, and
+with the data it will really hold — the phone layer, worst-case data, and the motion).
+
 A detector run answers "is this shape one of the tells". A **pass** — critique, audit, adapt, harden — answers "is
 this screen doing its job", and a rule cannot answer that because a rule knows a shape and not a sentence. Passes run
 one surface at a time, under the rules in [`docs/DESIGN-REVIEW.md`](docs/DESIGN-REVIEW.md) §1: no `bolder`, no
