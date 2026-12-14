@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { useAuth } from './lib/auth-context.jsx';
 import { StoreProvider, useStore } from './lib/store.jsx';
+import { tabTitleFor } from './lib/page-title.mjs';
 import { Spinner } from './components/ui.jsx';
 import { RequireCapability } from './components/RequireCapability.jsx';
 
@@ -54,6 +55,30 @@ function ScrollToTop() {
   return null;
 }
 
+/**
+ * What the tab says. Every screen used to be called "myClinic — OPD Clinic Management Software", which
+ * made a desk with six tabs open unreadable and made a screen reader announce the same sentence on every
+ * navigation. `tabTitleFor` is the one place that decides; this effect is the one place that sets it.
+ *
+ * It runs on the pathname, not on render, so a poll or a save cannot rename the tab — and the comparison
+ * before the assignment keeps it from touching `document.title` when nothing changed, which is what a
+ * screen reader would otherwise re-announce.
+ */
+function DocumentTitle({ clinicName = '' }) {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const next = tabTitleFor(pathname, clinicName);
+    if (document.title !== next) document.title = next;
+  }, [pathname, clinicName]);
+  return null;
+}
+
+/** Inside the store, so the tab can name the clinic. Outside it, the page name alone. */
+function WorkspaceTitle() {
+  const store = useStore();
+  return <DocumentTitle clinicName={store?.clinic?.name ?? ''} />;
+}
+
 function Loading({ label = 'Opening your clinic…' }) {
   return (
     <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', gap: 10, color: 'var(--muted)' }}>
@@ -89,6 +114,7 @@ function PublicScreen() {
   return (
     <>
       <ScrollToTop />
+      <DocumentTitle />
       <Suspense fallback={<Loading label="Opening the booking page…" />}>
         <Routes>
           <Route path="/book" element={<PublicBooking />} />
@@ -119,6 +145,7 @@ function ClinicApp() {
   return (
     <StoreProvider session={session}>
       <ScrollToTop />
+      <WorkspaceTitle />
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/pricing" element={<Landing anchor="pricing" />} />

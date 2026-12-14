@@ -4,7 +4,7 @@ import { ArrowLeft, Printer, Stethoscope, ShieldAlert, Languages, Pill, Calendar
 import { useStore } from '../lib/store.jsx';
 import { Badge, Button, Card, EmptyState } from '../components/ui.jsx';
 import { ageLabel, formatDate } from '../lib/logic.mjs';
-import { RX_LANGUAGES, dosePattern, patientInstruction, quantityToDispense, rxSheet, fontStackFor } from '../lib/rx-language.js';
+import { RX_LANGUAGES, dosePattern, documentLang, patientInstruction, quantityToDispense, rxSheet, fontStackFor } from '../lib/rx-language.js';
 import { DocumentHeader } from '../components/Branding.jsx';
 import { DocumentFooter } from '../components/DocumentChrome.jsx';
 import { logoFor, logoOnDocuments } from '../lib/branding.mjs';
@@ -72,7 +72,16 @@ export default function PrescriptionView() {
   });
 
   return (
-    <div className={`doc-page rx-document ${printSupported ? '' : 'rx-print-unsupported'}`} style={{ '--rx-pad-accent': safeColor(clinic.brand_color), '--document-accent': safeColor(clinic.brand_color) }} data-rx-template={template}>
+    <div
+      className={`doc-page rx-document ${printSupported ? '' : 'rx-print-unsupported'}`}
+      style={{ '--rx-pad-accent': safeColor(clinic.brand_color), '--document-accent': safeColor(clinic.brand_color) }}
+      data-rx-template={template}
+      /* The document's own language, for the screen reader and for the shaper. English words inside it —
+         the medicine names, the column headings, the English copy printed under a translated direction —
+         are marked `lang="en"` where they appear, because a Tamil document read as Tamil should not make
+         `Paracetamol` sound like a Tamil word. */
+      lang={documentLang(lang)}
+    >
       <div className="no-print" style={{ maxWidth: '210mm', margin: '0 auto 14px' }}>
         <div className="row wrap" style={{ gap: 8 }}>
           <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => navigate(`/app/patients/${visit.patient_id}`)}>Patient chart</Button>
@@ -249,11 +258,11 @@ export default function PrescriptionView() {
                 <table className="rx-table">
                   <thead>
                     <tr>
-                      <th style={{ width: 20 }}>#</th>
-                      <th style={{ width: '30%' }}>Medicine</th>
+                      <th style={{ width: 20 }} lang="en">#</th>
+                      <th style={{ width: '30%' }} lang="en">Medicine</th>
                       <th style={{ width: 80 }}>{sheet.columns.dose}</th>
-                      <th>{lang === 'en' ? 'How to take' : 'Directions'}</th>
-                      <th style={{ width: 74 }}>Qty</th>
+                      <th lang="en">{lang === 'en' ? 'How to take' : 'Directions'}</th>
+                      <th style={{ width: 74 }} lang="en">Qty</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -261,9 +270,9 @@ export default function PrescriptionView() {
                       <tr key={`${pageIndex}-${i}`}>
                         <td>{offset + i + 1}</td>
                         <td>
-                          <div className="rx-drug">{rx.drug}</div>
+                          <div className="rx-drug" lang="en">{rx.drug}</div>
                           {rx.salt ? (
-                            <div className="rx-salt rx-generic">
+                            <div className="rx-salt rx-generic" lang="en">
                               {rx.salt}
                               {rx.form ? ` · ${rx.form}` : ''}
                               {rx.schedule === 'H1' ? ' · Schedule H1' : rx.schedule === 'X' ? ' · Schedule X' : ''}
@@ -277,7 +286,7 @@ export default function PrescriptionView() {
                         </td>
                         <td>
                           <div className="rx-directions">{patientInstruction(rx, lang)}</div>
-                          {localised ? <div className="rx-lang">{patientInstruction(rx, 'en')}</div> : null}
+                          {localised ? <div className="rx-lang" lang="en">{patientInstruction(rx, 'en')}</div> : null}
                         </td>
                         <td className="rx-qty">{quantityToDispense(rx)?.label ?? '—'}</td>
                       </tr>

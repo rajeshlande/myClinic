@@ -141,6 +141,19 @@ them is [`INTERACTION-AUDIT.md`](INTERACTION-AUDIT.md).
 | Status-bar/keyboard | `viewport-fit=cover`, `interactive-widget=resizes-content` | paint under the notch, and let the keyboard move the layout instead of covering it |
 | Reduced motion | as above: dial, not hammer | the setting means less movement, not less feedback |
 
+### 5.2 What the words say about themselves (1.74.0)
+
+Two attributes, no copy changed. Both are enforced by tests, and both were missing in a way nobody could see on a
+screen — which is exactly why they lasted this long.
+
+| rule | what it is here | pinned by |
+|---|---|---|
+| The tab names the screen | `document.title` is set from one map that the topbar also reads: `Patients · Sunrise OPD`, `Book an appointment · Sunrise OPD`. Before 1.74.0 every route was called *"myClinic — OPD Clinic Management Software"*; a desk with six tabs open had six identical labels, and a screen reader announced that same sentence on every navigation | `tests/page-title.test.mjs` — the map is frozen word for word, every route the router can reach must be nameable, exactly one assignment to `document.title`, and it only writes when the value changed |
+| The document says what language it is in | `.doc-page` carries `lang={documentLang(lang)}` — one of `en · hi · mr · gu · bn · ta · te · kn · ml · pa` — and the English words that legitimately live inside a translated prescription (medicine names, `Medicine`/`Qty`/`#` headings, the English copy printed under a translated direction) carry `lang="en"` where they occur. Without it a Tamil directions column was announced with English phonetics and shaped as Latin | `tests/rx-document-lang.test.mjs` — every code is its own tag, anything unrecognised prints as `en`, and each marked cell is marked for the reason it is marked |
+
+The document's root language is the reason the language chips above it already carried `lang={l.code}`: that part was
+done in the first pass, and the printed sheet was the part that was missed.
+
 ## 6. Open, and honestly open
 
 - A screen-reader reading-order pass by a person (see `BOARDUI-EVALUATION-AND-PLAN.md` §15).

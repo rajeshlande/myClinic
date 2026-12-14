@@ -30,6 +30,19 @@ export const RX_LANGUAGES = [
   { code: 'pa', label: 'Punjabi', native: 'ਪੰਜਾਬੀ', script: 'Gurmukhi' },
 ];
 
+/**
+ * The BCP-47 tag the printed document is written in.
+ *
+ * The prescription is printed in one of ten languages, and until 1.74.0 the document said `lang="en"`
+ * by omission: a screen reader pronounced Tamil directions with English phonetics, and the browser
+ * shaped the text as if it were Latin. The codes in `RX_LANGUAGES` are already BCP-47 (`hi`, `mr`, `ta` …),
+ * so the tag is the code — anything unrecognised prints as English, which is what it would have been.
+ */
+export function documentLang(lang) {
+  const code = String(lang ?? '').trim().toLowerCase();
+  return RX_LANGUAGES.some((entry) => entry.code === code) ? code : 'en';
+}
+
 /** Canonical frequency options — the English label is what gets stored. */
 export const FREQUENCIES = [
   { value: 'Once a day', key: 'od' },

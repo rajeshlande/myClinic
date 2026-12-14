@@ -6,6 +6,7 @@ import {
   ArrowRightLeft, BarChart3, X, BellRing, LogOut, ShieldCheck, CircleUser, Ticket, Sunset, Lock as LockIcon,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
+import { pageTitleFor } from '../lib/page-title.mjs';
 import { useAuth } from '../lib/auth-context.jsx';
 import { readTheme, saveTheme } from '../lib/theme.js';
 import { appointmentMatchesQuery, formatMoney, patientSearch, relativeDay, today } from '../lib/logic.mjs';
@@ -55,23 +56,12 @@ const TABS = [
   { to: '/app/billing', label: 'Billing', icon: CreditCard, capability: 'invoice:read' },
 ];
 
+// The page names live in `src/lib/page-title.mjs`, because the browser tab needs the same map and the two
+// must not drift: the topbar says "Token queue", and if the tab said something else the desk would be
+// reading two names for one screen.
 function pageTitle(pathname) {
-  const map = [
-    ['/app/dashboard', 'Dashboard', 'How the clinic is running today'],
-    ['/app/queue', 'Token queue', 'Issue tokens and call the next patient'],
-    ['/app/appointments', 'Appointments', 'Book, check in and manage the OPD queue'],
-    ['/app/patients', 'Patients', 'Registration and clinical records'],
-    ['/app/consultations', 'Consultations', 'Notes, vitals and prescriptions'],
-    ['/app/billing', 'Billing', 'Invoices, payments and outstanding dues'],
-    ['/app/day-close', 'Day close', 'Count the drawer, catch missed charges, close the day'],
-    ['/app/follow-ups', 'Follow-ups', 'Recalls and reminders due'],
-    ['/app/reports', 'Reports', 'Revenue, footfall and doctor performance'],
-    ['/app/team', 'Doctors & staff', 'Who can access this clinic'],
-    ['/app/subscription', 'Subscription', 'Plan, seats, billing and renewal'],
-    ['/app/settings', 'Settings', 'Clinic profile, billing and preferences'],
-  ];
-  const hit = map.find(([p]) => pathname === p || pathname.startsWith(`${p}/`));
-  return hit ? [hit[1], hit[2]] : ['myClinic', 'OPD management'];
+  const page = pageTitleFor(pathname);
+  return [page.title, page.subtitle];
 }
 
 export default function AppLayout() {

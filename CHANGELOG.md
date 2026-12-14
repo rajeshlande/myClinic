@@ -3,6 +3,31 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.74.0] — 2026-12-02 · schema 46 (no migration)
+
+**Two things the browser knew nothing about: where it was, and what language the paper is in.** Neither is visible on a
+screenshot, which is why both survived every pass so far. No copy changed, no schema change, no dependency.
+
+- **The tab names the screen.** `document.title` was never assigned in `src/` — every route in the product, including
+  the booking link a patient is sent on WhatsApp, rendered a tab called *"myClinic — OPD Clinic Management Software"*.
+  A desk with six tabs open had six identical labels, and a screen reader announces the document title on a view
+  change, so arriving at Billing sounded exactly like arriving at Patients. The topbar already had the twelve page
+  names; they now live in `src/lib/page-title.mjs` and the tab reads the same map: `Patients · Sunrise OPD`,
+  `Book an appointment · Sunrise OPD`. The effect runs on the pathname and only writes when the value changed, so a
+  poll or a save cannot rename the tab or re-announce it. `tests/page-title.test.mjs` freezes the words, walks every
+  route the router can reach — which is how `/pricing` and the board spike were found — and asserts there is exactly
+  one assignment to `document.title`.
+- **The prescription says what language it is written in.** `.doc-page` carried no `lang`, so a Tamil directions
+  column was announced by a screen reader with English phonetics and shaped as if it were Latin. It is
+  `lang={documentLang(lang)}` now — one of `en · hi · mr · gu · bn · ta · te · kn · ml · pa`, which are already
+  BCP-47 codes, and `en` for anything unrecognised. The English words that legitimately live inside a translated
+  document say so where they appear: medicine names and the salt line (the screen has always said "Medicine names
+  always stay in English"), the `#`/`Medicine`/`Qty` headings, and the English copy printed under a translated
+  direction. The dose heading comes from the sheet and inherits. `tests/rx-document-lang.test.mjs` pins all of it.
+- **Recorded:** `docs/UI-STANDARDS.md` §5.2 — the two rules, the test that enforces each, and the note that the
+  language *chips* already carried `lang` while the printed sheet did not: the screen was thought about, the paper
+  was not.
+
 ## [1.73.0] — 2026-12-02 · schema 46 (no migration)
 
 **The type scale stopped being a suggestion.** Six steps were declared in `:root` and used by 15 declarations while
