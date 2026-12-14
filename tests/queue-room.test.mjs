@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ROOM_LIMIT, canCallNext, roomFullMessage, roomSeats, queueBoard, queueState, tokenLabel,
 } from '../src/lib/queue.mjs';
+import { ageText, boardSummary, clockText, deskColumns, isStale, publicColumns, BOARD_REFRESH_MS } from '../src/lib/waiting-board.mjs';
 import * as barrel from '../src/lib/logic.mjs';
 
 /*
@@ -232,17 +233,123 @@ test('every control that calls a patient in goes through the guarded callIn', ()
   assert.match(q, /disabled=\{!row\.canCallNext \|\| !isToday\}/, 'Call next is disabled when full');
 });
 
-test('the display and the dashboard read the whole room', () => {
+test('the display is a room-sized board, not a card, and it is the same board the public link serves', () => {
   const q = code('src/pages/Queue.jsx');
-  assert.match(q, /board\.rows\.flatMap\(\(row\) => row\.seats\.map/, 'the display keeps every called seat');
-  assert.match(q, /seat\.appt\.token_no/, 'the display prints every token in the room');
-  assert.match(q, /Please wait for staff/, 'never direct a waiting patient into the room before a call');
   const display = q.slice(q.indexOf('export function WaitingDisplay('));
-  assert.doesNotMatch(display, /patientOf|full_name|specialty/, 'public display excludes patient and doctor details');
-  assert.match(display, /Token numbers can be shared/, 'colliding numbers cannot be treated as a personal call');
+  // One component, two readers: the desk feeds it deskColumns(board), the public page feeds it
+  // publicColumns(payload) of public_waiting_board. If they ever fork, the wall and the desk
+  // can disagree — which is exactly what a waiting room cannot afford.
+  assert.match(display, /WaitingBoardView/, 'the display renders the shared board');
+  assert.match(display, /deskColumns\(board\)/, 'from the queue the desk is already holding');
+  assert.match(display, /publicHref/, 'and it offers the link to put on the television');
+  assert.doesNotMatch(display, /patientOf|patient_id|full_name/, 'the display never reaches for a patient');
+  assert.doesNotMatch(display, /Token numbers can be shared/, 'the old three-line card is gone');
+
+  const view = code('src/components/WaitingBoardView.jsx');
+  assert.match(view, /Please wait in the lounge until staff call you by name/, 'never direct a waiting patient in before a call');
+  assert.match(view, /Now serving/, 'the token in the room is the largest thing on the board');
+  assert.match(view, /requestFullscreen/, 'a tablet or television can take the whole screen');
+  assert.match(view, /isStale|stopped updating/, 'a board that has gone quiet says so');
+  assert.doesNotMatch(view, /patientOf|full_name|phone|booking_ref|reason/, 'nothing but numbers and doctor names');
+  assert.match(view, /Called next/, 'the waiting strip is part of the same board');
+
+  // The numbers the board prints come from one reducer, tested directly below.
+  const lib = read('src/lib/waiting-board.mjs');
+  assert.match(lib, /export function deskColumns/);
+  assert.match(lib, /export function publicColumns/);
+  assert.doesNotMatch(lib, /patient_id/, 'the reducer never carries a patient forward');
+  assert.doesNotMatch(lib, /patientOf|reason|booking_ref/, 'nor a reason or a reference');
+
   const d = code('src/pages/Dashboard.jsx');
   assert.match(d, /board\.totals\.serving/, 'the "N in the room" count reads the total');
   assert.match(d, /r\.inRoom\.length \? r\.inRoom\.map/, 'the strip lists both tokens');
+});
+
+test('the public board is a route of its own: read-only, and it cannot book', () => {
+  const app = code('src/App.jsx');
+  assert.match(app, /path="\/board" element=\{<WaitingBoard \/>\}/, 'the bare link is a route, not a crash');
+  assert.match(app, /path="\/board\/:slug"/, 'the clinic link is a route');
+  assert.match(app, /const PUBLIC_SCREEN =/, 'the public screen is one list');
+  assert.ok(app.includes('|board(\\/|$)'), 'and that list knows about /board');
+
+  const page = code('src/pages/WaitingBoard.jsx');
+  assert.match(page, /bookingApi\.board\(slug\)/, 'it reads public_waiting_board');
+  assert.match(page, /publicColumns/, 'and renders the shared board');
+  assert.match(page, /BOARD_REFRESH_MS/, 'it updates itself');
+  assert.doesNotMatch(page, /navigate\(|useNavigate|Button|bookingApi\.book\(|bookingApi\.token\(/,
+    'no book, no create-token, no button that writes');
+
+  const api = code('src/lib/public-booking.mjs');
+  assert.match(api, /public_waiting_board/, 'the api calls the RPC by name');
+  assert.match(api, /async board\(slug\)/, 'and it is one method');
+
+  // The booking page may point at the board, and only at the board.
+  const booking = code('src/pages/PublicBooking.jsx');
+  assert.match(booking, /\/board\/\$\{encodeURIComponent\(profile\.clinic\.slug\)\}/, 'the booking link shows the board');
+  assert.doesNotMatch(booking, /board.*(Book now|Confirm appointment)/, 'without becoming a second way to book');
+});
+
+test('one patient, one appointment a day — said in the words the desk reads', async () => {
+  const { sameDayClash, explainSameDayClash } = await import('../src/lib/schedule.mjs');
+  const appts = [
+    { id: 'a1', patient_id: 'p1', scheduled_on: ISO, scheduled_at: '10:00', status: 'booked', token_no: 5 },
+    { id: 'a2', patient_id: 'p2', scheduled_on: ISO, scheduled_at: '10:15', status: 'booked', token_no: 6 },
+  ];
+  assert.equal(sameDayClash(appts, { patient_id: 'p1', scheduled_on: ISO })?.id, 'a1', 'the second booking is found');
+  assert.equal(sameDayClash(appts, { patient_id: 'p1', scheduled_on: ISO, id: 'a1' }), null, 'a reschedule of the same row is not a clash');
+  assert.equal(sameDayClash(appts, { patient_id: 'p3', scheduled_on: ISO }), null, 'another patient is not a clash');
+  assert.equal(sameDayClash(appts, { patient_id: 'p1', scheduled_on: '2026-11-11' }), null, 'another day is not a clash');
+  assert.equal(sameDayClash([{ ...appts[0], status: 'cancelled' }], { patient_id: 'p1', scheduled_on: ISO }), null,
+    'a cancelled booking is not a queue: cancel, then book');
+  assert.match(explainSameDayClash(appts[0]), /token 05 at 10:00/, 'the sentence names the booking in the way');
+  assert.match(explainSameDayClash(appts[0]), /One visit a day/, 'and the rule');
+
+  // The database's refusal is translated too, not printed raw (schema 46, errcode 53400).
+  const { describeAppointmentWriteError } = await import('../src/lib/appointment-write.mjs');
+  const { describeTokenWriteError } = await import('../src/lib/token-write.mjs');
+  const refusal = { code: '53400', message: 'one-visit-per-day: this patient already has token 05 at 10:00 on 14 Dec — cancel that booking before making another' };
+  assert.match(describeAppointmentWriteError(refusal), /token 05 at 10:00/, 'the booking is named');
+  assert.match(describeAppointmentWriteError(refusal), /Nothing was booked/, 'and the outcome is stated');
+  assert.doesNotMatch(describeAppointmentWriteError(refusal), /one-visit-per-day/, 'the token is not shown to a person');
+  assert.match(describeTokenWriteError(refusal), /No second token was issued/);
+
+  // The desk is never made to wait for the round trip to hear it.
+  const form = code('src/components/AppointmentForm.jsx');
+  assert.match(form, /sameDayClash\(fresh\.appointments/, 'the form checks before it writes');
+});
+
+test('the board reducer: two readers, one shape, and only numbers come out of the second', () => {
+  const desk = deskColumns(boardOf(twoInRoom));
+  assert.equal(desk.length, 1, 'one doctor, one column');
+  assert.equal(desk[0].name, 'Dr One', 'the doctor is named: a token belongs to somebody');
+  assert.equal(desk[0].serving, 9, 'the first in the room is now serving');
+  assert.deepEqual(desk[0].next, [11], 'checked-in tokens are the ones called next');
+  assert.equal(desk[0].expected, 1, 'a booked token is counted, never printed');
+  assert.equal(JSON.stringify(desk).includes('Patient'), false, 'no patient name reaches the board');
+
+  const pub = publicColumns({
+    doctors: [{ id: 'd1', name: 'Dr One', specialty: 'General Physician', serving: 7, called: [8, 9], waiting: [10], done: 3, issued: 6 }],
+  });
+  assert.deepEqual(pub[0], {
+    id: 'd1', name: 'Dr One', specialty: 'General Physician', color: '', serving: 7,
+    next: [8, 9], expected: 1, done: 3, issued: 6,
+  });
+  assert.deepEqual(publicColumns(null), [], 'no payload is an empty board, not a crash');
+  assert.deepEqual(publicColumns({ found: false }), [], 'a closed clinic renders nothing');
+
+  const sum = boardSummary(pub);
+  assert.equal(sum.waiting, 2);
+  assert.equal(sum.done, 3);
+
+  // The clock and the honesty line are data, so they can be pinned without a browser.
+  assert.equal(clockText(new Date(2026, 11, 14, 9, 5)), '09:05');
+  assert.equal(ageText(1_000, 1_000), 'just now');
+  assert.equal(ageText(1_000, 1_000 + 12_000), '12 s ago');
+  assert.equal(ageText(1_000, 1_000 + 300_000), '5 min ago');
+  assert.equal(isStale(1_000, 1_000 + 30_000), false, 'a fresh board is not stale');
+  assert.equal(isStale(1_000, 1_000 + 120_000), true, 'two minutes of silence is stale');
+  assert.equal(isStale(null), false, 'no timestamp is not a claim of staleness');
+  assert.ok(BOARD_REFRESH_MS >= 10_000 && BOARD_REFRESH_MS <= 60_000, 'the poll interval is a television interval');
 });
 
 test('the limit is one constant, not a number repeated in the screens', () => {

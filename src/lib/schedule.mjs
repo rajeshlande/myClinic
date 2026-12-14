@@ -51,6 +51,31 @@ export function detectClashes(appointments, draft, fallback = 15) {
   );
 }
 
+/**
+ * The other clash: the same patient twice in one day.
+ *
+ * Schema 46 refuses this in the database (`appointments_one_per_day`), and the desk should
+ * not have to make a round trip to be told. A cancelled row is not a place in the queue, so
+ * it never blocks: "cancel the wrong booking, then book the right one" is the intended flow.
+ */
+export function sameDayClash(appointments, { patient_id, scheduled_on, id = null } = {}) {
+  if (!patient_id || !scheduled_on) return null;
+  return (appointments || []).find((a) =>
+    a.patient_id === patient_id
+    && a.scheduled_on === scheduled_on
+    && !RELEASED_SLOT_STATUSES.includes(a.status)
+    && (id == null || a.id !== id),
+  ) ?? null;
+}
+
+/** The sentence the desk reads when it has booked one patient twice. */
+export function explainSameDayClash(row) {
+  const token = row?.token_no ? `token ${String(row.token_no).padStart(2, '0')}` : 'an appointment';
+  const at = String(row?.scheduled_at ?? '').slice(0, 5);
+  const day = row?.scheduled_on === today() ? 'today' : `on ${row?.scheduled_on ?? 'that day'}`;
+  return `This patient already has ${token}${at ? ` at ${at}` : ''} ${day}. One visit a day — cancel that booking first, or open it in the queue.`;
+}
+
 /** Clip a doctor's own sessions to the clinic's currently configured sessions. */
 export function bookableSessions(doctor, clinic, supplied = null) {
   const own = supplied?.length ? normaliseSessions(supplied) : doctorSessions(doctor, clinic);

@@ -7,7 +7,7 @@ import { useKit } from './uikit/KitContext.jsx';
 import {
   APPOINTMENT_TYPES, addDays, formatMoney, formatSlotRange, relativeDay, today, validateAppointment,
 } from '../lib/logic.mjs';
-import { appointmentHoursError, availableSlots, detectClashes, explainConflict, groupSlots, nowMinutes, suggestNext } from '../lib/schedule.mjs';
+import { appointmentHoursError, availableSlots, detectClashes, explainConflict, explainSameDayClash, groupSlots, nowMinutes, sameDayClash, suggestNext } from '../lib/schedule.mjs';
 import { doctorSessions } from '../lib/hours.mjs';
 
 export default function AppointmentForm({ onClose, appointment, defaults = {}, onCreated, onRegister, baseline }) {
@@ -85,6 +85,10 @@ export default function AppointmentForm({ onClose, appointment, defaults = {}, o
       if (hoursError) found.scheduled_at = hoursError;
       const conflicts = detectClashes(fresh.appointments, draft);
       if (conflicts.length) found.scheduled_at = explainConflict(conflicts[0]);
+      // One live appointment per patient per day (schema 46). The database refuses it; saying
+      // so here costs nothing and names the booking that is in the way.
+      const twice = sameDayClash(fresh.appointments, { patient_id: draft.patient_id, scheduled_on: draft.scheduled_on, id: appointment?.id });
+      if (twice) found.patient_id = explainSameDayClash(twice);
     }
     setErrors(found);
     if (Object.keys(found).length) return;

@@ -56,6 +56,12 @@ export function describeTokenWriteError(error) {
   if (/licence is read-only|license is read-only/i.test(message)) {
     return 'This clinic’s licence is read-only, so no token can be issued. Renew the subscription first — no token was issued.';
   }
+  // Schema 46: one live appointment per patient per day. The RPC hands back the number a
+  // patient already holds, so this is the belt-and-braces branch for a row it could not see.
+  if (/one-visit-per-day/i.test(message)) {
+    const detail = message.replace(/^.*one-visit-per-day:\s*/i, '').trim();
+    return `${detail.charAt(0).toUpperCase()}${detail.slice(1)}. No second token was issued.`;
+  }
   if (/patient does not belong to this clinic/i.test(message)) {
     return 'That patient is not in this clinic any more. Search for them again — no token was issued.';
   }

@@ -3075,3 +3075,99 @@ button.slot:hover { border-color: var(--brand-400); background: var(--brand-50);
   html { color-scheme: light !important; }
   html:has(.workspace-print-document), html:has(.invoice-sheet), html:has(.rx-document), html:has(body[data-token-print='true']) { background: #fff !important; }
 }
+
+/* ---------------------------------------------------------------- the waiting-room board (schema 46)
+   One component, two places: the desk's "Waiting-room display" and the public /board/<slug>.
+   Sized to be read across a lounge — the token is the largest thing on the screen and the
+   clock is next, because those are the two things a person waiting looks up for. Dark on
+   purpose: a television in a waiting room is usually looked at from a distance in daylight,
+   and white-on-dark holds contrast better than the workspace's own light surfaces.
+   Nothing here renders a patient's name — see src/lib/waiting-board.mjs. */
+.waitboard {
+  --wb-bg: #0b1524;
+  --wb-card: rgba(255, 255, 255, 0.06);
+  --wb-line: rgba(255, 255, 255, 0.12);
+  --wb-ink: #f7fafc;
+  --wb-dim: #9fb0c6;
+  --wb-accent: var(--brand-400);
+  display: grid; grid-template-rows: auto 1fr auto; gap: clamp(10px, 1.4vw, 20px);
+  background: radial-gradient(120% 120% at 15% 0%, #14243c 0%, var(--wb-bg) 60%);
+  color: var(--wb-ink); border-radius: var(--radius-xl);
+  padding: clamp(14px, 2vw, 28px);
+  min-height: min(66vh, 620px);
+}
+.waitboard:fullscreen { border-radius: 0; min-height: 100vh; padding: clamp(20px, 3vw, 48px); }
+.waitboard-head { display: flex; align-items: center; gap: 14px; }
+.waitboard-id { flex: 1; min-width: 0; }
+.waitboard-clinic { font-family: var(--font-display); font-weight: 700; font-size: clamp(1.05rem, 1.9vw, 1.7rem); letter-spacing: -0.02em; }
+.waitboard-day { color: var(--wb-dim); font-size: clamp(0.72rem, 1.1vw, 0.95rem); }
+.waitboard-clock { font-family: var(--font-display); font-weight: 300; font-variant-numeric: tabular-nums; font-size: clamp(1.6rem, 4vw, 3.4rem); letter-spacing: -0.02em; line-height: 1; }
+.waitboard-full {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--radius);
+  border: 1px solid var(--wb-line); background: transparent; color: var(--wb-dim); cursor: pointer; flex: none;
+}
+.waitboard-full:hover { color: var(--wb-ink); border-color: var(--wb-ink); }
+
+.waitboard-grid { display: grid; gap: clamp(10px, 1.2vw, 18px); align-content: stretch; }
+.waitboard-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
+.waitboard-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.waitboard-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.waitboard-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 900px) {
+  .waitboard-grid.cols-3, .waitboard-grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .waitboard-grid[class*="cols-"] { grid-template-columns: minmax(0, 1fr); }
+}
+
+.waitboard-col {
+  display: grid; grid-template-rows: auto 1fr auto auto; gap: clamp(8px, 1vw, 14px);
+  background: var(--wb-card); border: 1px solid var(--wb-line); border-top: 3px solid var(--col-accent, var(--wb-accent));
+  border-radius: var(--radius-lg); padding: clamp(12px, 1.4vw, 20px); min-width: 0;
+}
+.waitboard-doc { min-width: 0; }
+.waitboard-doc b { display: block; font-size: clamp(0.95rem, 1.5vw, 1.35rem); letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.waitboard-doc span { color: var(--wb-dim); font-size: clamp(0.7rem, 0.95vw, 0.85rem); }
+.waitboard-now { display: grid; align-content: center; gap: 4px; }
+.waitboard-eyebrow { display: block; text-transform: uppercase; letter-spacing: 0.12em; font-size: clamp(0.6rem, 0.8vw, 0.75rem); color: var(--wb-dim); font-weight: 600; }
+.waitboard-token {
+  font-family: var(--font-display); font-weight: 800; letter-spacing: -0.04em; line-height: 0.95;
+  font-variant-numeric: tabular-nums; font-size: clamp(2.6rem, 7vw, 6rem);
+}
+.waitboard-token.is-idle { color: var(--wb-dim); opacity: 0.5; }
+.waitboard-strip { display: grid; gap: 6px; }
+.waitboard-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.waitboard-chip {
+  border: 1px solid var(--wb-line); border-radius: 999px; padding: 2px 10px;
+  font-variant-numeric: tabular-nums; font-weight: 700; font-size: clamp(0.85rem, 1.5vw, 1.35rem);
+}
+.waitboard-chip.more { color: var(--wb-dim); font-weight: 600; }
+.waitboard-none { color: var(--wb-dim); font-size: clamp(0.78rem, 1.1vw, 0.95rem); }
+.waitboard-col-foot {
+  display: flex; justify-content: space-between; gap: 8px; color: var(--wb-dim);
+  font-size: clamp(0.68rem, 0.95vw, 0.85rem); border-top: 1px solid var(--wb-line); padding-top: 6px;
+}
+
+.waitboard-empty {
+  display: grid; place-content: center; text-align: center; gap: 6px; padding: clamp(24px, 8vh, 90px) 12px;
+  border: 1px dashed var(--wb-line); border-radius: var(--radius-lg);
+}
+.waitboard-empty b { font-size: clamp(1.1rem, 2.4vw, 2rem); font-weight: 700; }
+.waitboard-empty span { color: var(--wb-dim); font-size: clamp(0.8rem, 1.2vw, 1rem); }
+
+.waitboard-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--wb-dim); font-size: clamp(0.7rem, 1vw, 0.9rem); }
+.waitboard-wait { color: var(--wb-ink); opacity: 0.85; }
+.waitboard-age.is-stale { color: #f0b45a; font-weight: 600; }
+
+/* The desk opens the board in a dialog sized for a television, not for a form. */
+.overlay.waiting-display-overlay .modal { width: min(1500px, 97vw); max-height: 94dvh; }
+@media (max-width: 640px) { .overlay.waiting-display-overlay .modal { width: 100%; } }
+
+/* The public board is its own page: no app shell, no cards, no way to book from it. */
+.pub-board { padding-bottom: 20px; }
+.pub-board-main { max-width: 1600px; margin: 0 auto; padding-top: clamp(10px, 2vw, 20px); }
+.pub-board-foot {
+  max-width: 1600px; margin: 10px auto 0; padding: 0 4px;
+  display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap;
+  color: var(--muted); font-size: 0.75rem;
+}

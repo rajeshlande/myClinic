@@ -48,6 +48,13 @@ export function describeAppointmentWriteError(error) {
   if (code === 'PGRST202' || /could not find the function|function .* does not exist/i.test(message)) {
     return 'This clinic’s database has not been upgraded to schema 31 yet, so appointments cannot be booked. Paste supabase/schema.sql in Supabase → SQL Editor, then try again — nothing was booked.';
   }
+  // Schema 46: one live appointment per patient per day, refused by the trigger. The RPC's
+  // detail names the booking that is in the way, so the desk is told which one to cancel.
+  if (/one-visit-per-day/i.test(message)) {
+    const detail = message.replace(/^.*one-visit-per-day:\s*/i, '').trim();
+    const sentence = detail.charAt(0).toUpperCase() + detail.slice(1);
+    return `${sentence}. Nothing was booked.`;
+  }
   if (code === '23P01' || /already taken for this doctor/i.test(message)) {
     return `That slot is taken — ${message.replace(/^.*already taken for this doctor/i, 'another patient already has this doctor')}. Choose another time; nothing was booked.`;
   }

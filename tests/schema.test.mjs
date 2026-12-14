@@ -77,7 +77,7 @@ test('every security definer function pins search_path', () => {
   assert.deepEqual(unpinned, [], `definer functions without a pinned search_path: ${unpinned.join(', ')}`);
 });
 
-test('the six booking RPCs are executable by anon and nothing else is granted to it', () => {
+test('the seven public RPCs are executable by anon and nothing else is granted to it', () => {
   // A set, not a list: schema 17 drops public_book to change its signature and
   // re-grants it afterwards, so the same function is granted twice by design.
   const granted = [...new Set(
@@ -86,6 +86,9 @@ test('the six booking RPCs are executable by anon and nothing else is granted to
   assert.deepEqual(granted.sort(), [
     'public_book', 'public_booking_busy', 'public_booking_lookup', 'public_booking_token',
     'public_cancel_booking', 'public_clinic_profile',
+    // Schema 46: the waiting-room board is the second public surface, and like the booking
+    // RPCs it publishes numbers only.
+    'public_waiting_board',
   ]);
 });
 

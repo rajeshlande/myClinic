@@ -542,6 +542,39 @@ function demoCancel(ref, last4) {
  * answered: `{found:false}` for a wrong pair, `{token:false,status}` when the
  * booking cannot have a number yet, `{token:true,token_no,already}` when it can.
  */
+/**
+ * The waiting room in the demo workspace: today's tokens per doctor, numbers only — the same
+ * payload `public_waiting_board` returns in a live clinic, so the board cannot tell which one
+ * answered it.
+ */
+function demoBoard(slug) {
+  const ws = readDemoWorkspace();
+  if (!ws.clinic || ws.clinic.slug !== slug) return { found: false };
+  if (ws.clinic.booking_enabled === false) return { found: false, enabled: false };
+  const iso = today();
+  const byNo = (a, b) => a.token_no - b.token_no;
+  const doctors = (ws.staff ?? [])
+    .filter((s) => s.role !== 'frontdesk' && s.active !== false)
+    .map((s) => {
+      const mine = (ws.appointments ?? [])
+        .filter((a) => a.doctor_id === s.id && a.scheduled_on === iso && a.token_no != null && a.status !== 'cancelled')
+        .sort(byNo);
+      return {
+        id: s.id,
+        name: s.full_name,
+        specialty: s.specialty ?? '',
+        color: s.color ?? '',
+        serving: mine.find((a) => a.status === 'in-consult')?.token_no ?? null,
+        called: mine.filter((a) => a.status === 'checked-in').map((a) => a.token_no),
+        waiting: mine.filter((a) => a.status === 'booked').map((a) => a.token_no),
+        done: mine.filter((a) => a.status === 'completed').length,
+        issued: mine.length,
+        not_arrived: mine.filter((a) => a.status === 'booked').length,
+      };
+    });
+  return { found: true, clinic: { name: ws.clinic.name, slug: ws.clinic.slug }, board_date: iso, updated_at: new Date().toISOString(), doctors };
+}
+
 function demoToken(ref, last4) {
   const ws = readDemoWorkspace();
   const wanted = last4Digits(last4);
@@ -690,6 +723,27 @@ export const bookingApi = {
     if (error) {
       if (missingSchema(error)) return { found: false, unmigrated: true };
       throw bookingError(error);
+    }
+    return data ?? { found: false };
+  },
+
+  /**
+   * Today's waiting room as a read-only board (schema 46).
+   *
+   * Numbers only, by construction: the RPC selects no name, phone, reference or reason, so a
+   * link anybody can open publishes nothing about anybody. Called with no session at all —
+   * this is the one public surface the clinic can put on a television.
+   */
+  async board(slug) {
+    anonDeviceId();
+    const live = await client();
+    if (!live) return demoBoard(slug);
+    const { data, error } = await live.rpc('public_waiting_board', { p_slug: slug });
+    if (error) {
+      if (missingSchema(error)) return { found: false, unmigrated: true };
+      // `board:slow` is the RPC's own rate limit, in words the board can show.
+      if (/board:slow/.test(error.message ?? '')) return { found: false, slow: true };
+      throw error;
     }
     return data ?? { found: false };
   },

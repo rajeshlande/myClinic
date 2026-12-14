@@ -44,6 +44,9 @@ const PublicBooking = lazy(() => import('./pages/PublicBooking.jsx'));
 const BoardSpike = lazy(() => import('./pages/BoardSpike.jsx')); // spike branch only
 const ListsPreview = lazy(() => import('./pages/ListsPreview.jsx')); // list redesign review route
 const BookingManage = lazy(() => import('./pages/BookingManage.jsx'));
+// The waiting room on a public link (schema 46): the same board the desk puts on the lounge
+// TV, reduced to token numbers and rendered read-only.
+const WaitingBoard = lazy(() => import('./pages/WaitingBoard.jsx'));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -91,6 +94,8 @@ function PublicScreen() {
           <Route path="/book" element={<PublicBooking />} />
           <Route path="/book/:slug" element={<PublicBooking />} />
           <Route path="/booking/:ref" element={<BookingManage />} />
+          <Route path="/board" element={<WaitingBoard />} />
+          <Route path="/board/:slug" element={<WaitingBoard />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
@@ -99,7 +104,7 @@ function PublicScreen() {
 }
 
 /** Every path a patient, not a member of staff, can open. */
-const PUBLIC_SCREEN = /^\/(book(\/|$)|booking\/)/;
+const PUBLIC_SCREEN = /^\/(book(\/|$)|booking\/|board(\/|$))/;
 
 export default function App() {
   const { pathname } = useLocation();

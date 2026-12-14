@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.66.2';
-export const SCHEMA_VERSION = 45;
+export const APP_VERSION = '1.67.0';
+export const SCHEMA_VERSION = 46;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.67.0', date: '2026-12-14', schema: 46,
+    highlights: [
+      'The waiting-room display is a board now: the token in each doctor’s room in letters you can read across the lounge, the numbers called next, the clock, and it keeps itself up to date on the TV.',
+      'The same board answers on a public link — /board/<clinic> — with token numbers only. No names, no phone numbers, and nothing on it can book or issue a token.',
+      'One patient, one appointment a day: the database refuses a second live booking for the same patient on the same day and names the token already held, so a patient no longer ends up in two queues at once.',
+    ],
+  },
   {
     version: '1.66.2', date: '2026-12-14', schema: 45,
     highlights: [

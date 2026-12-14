@@ -419,6 +419,16 @@ export default function PublicBooking() {
           </form>
         </section>
 
+        {/* The waiting room, read-only: token numbers and nothing else. Deliberately a plain
+            link and not a card with a button — there is nothing to do on that screen but look
+            at it, and nothing here may look like a second way to book. */}
+        {profile.clinic.slug ? (
+          <p className="tiny muted" style={{ margin: 0 }}>
+            Waiting at the clinic now? <Link to={`/board/${encodeURIComponent(profile.clinic.slug)}`}>See today’s token numbers</Link>
+            {' '}— numbers only, nothing to fill in.
+          </p>
+        ) : null}
+
         <div className="pub-foot">
           <span>{profile.clinic.name}</span>
           {profile.clinic.address ? <span className="tiny muted"><MapPin size={11} /> {profile.clinic.address}</span> : null}

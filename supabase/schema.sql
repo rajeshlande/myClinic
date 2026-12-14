@@ -96,6 +96,7 @@
 --    43  an invitation that arrives           v1.62.0
 --    44  an attempt is not a send            v1.64.0
 --    45  a token the patient can ask for      v1.65.0
+--    46  the waiting room, without the names  v1.67.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -12149,5 +12150,210 @@ begin
     notes = 'a token the patient can ask for: today''s queue number, from the same series the desk hands out, claimed by the patient on the public page with their reference and the last four digits of their phone'
    where schema_version < 45;
 end $migration45$;
+
+commit;
+
+-- =====================================================================================================
+-- §46 · THE WAITING ROOM, WITHOUT THE NAMES (schema 46)
+-- =====================================================================================================
+-- The queue has had a waiting-room display since v1.29, and it lived on one screen: a modal on the
+-- desk's Queue page, rendered from the workspace the desk already has in memory. Two things were
+-- missing, and both are the same sentence — the room is not the desk's private view:
+--
+--   1. **A TV at reception had nothing to show.** The modal printed tokens as a 2rem list inside the
+--      app's chrome, and said "refresh clinic data at the desk" because nothing kept it current.
+--   2. **A patient at home had nothing to show either.** The public booking page could take a
+--      booking and hand out a number, but not answer "how far behind is the doctor?" without a
+--      phone call — which is the call the front desk spends its morning on.
+--
+-- This adds the one read they both need, and it is deliberately narrower than the desk's board:
+--
+--   public_waiting_board(p_slug text) -> jsonb
+--
+-- * **Numbers, and only numbers.** No patient id, no name, no phone, no reference, no reason, no
+--   diagnosis, no consultation. A board is a public surface even when it is on the clinic's own TV:
+--   a visitor reading it must not learn who else is in the building. The desk's board may show a
+--   name; this one cannot, and the shape of the payload makes that a property of the database
+--   rather than a promise from a component.
+-- * **No way to book, join or change anything.** One `stable` function, `select` only, no writes,
+--   granted to `anon`. There is nothing here to POST a token to.
+-- * **Read-only clinics still answer.** A lapsed clinic cannot write, but its waiting room is a
+--   fact its patients are already sitting in. The licence governs writes, not truth.
+-- * **Rate-limited per slug and per caller**, because a public endpoint that counts patients is a
+--   cheap thing to poll. A TV polling every twenty seconds is 180 an hour; the budget is 1200.
+--
+-- The same migration adds the rule the clinic asked for in the same breath: **one live appointment
+-- per patient per day**.
+--
+--   appointments_one_per_day  (BEFORE INSERT OR UPDATE OF patient_id, scheduled_on)
+--
+-- * Token issuance has refused a second number for the same patient on the same day since §30
+--   (`issue_token_confirmed` returns the existing row as `existing: true`). Appointments did not:
+--   the desk could book a patient twice, and online booking only stopped a second booking *with the
+--   same doctor*. One patient with two tokens is two places in a queue they occupy once — the exact
+--   double-count a waiting room cannot survive.
+-- * **Applied to new writes only.** A trigger cannot break historical rows: duplicates already in a
+--   database keep working, and an update that does not move the patient or the day (marking a visit
+--   completed, marking a no-show) never fires it. Cancelling is an update of `status`, so the
+--   intended flow — cancel the wrong booking, then book the right one — still works in that order.
+-- * **The operator keeps a way through.** The SQL editor and service-role scripts may set
+--   `myclinic.repeat_visit` for a genuine same-day second visit (a physician and a physiotherapist,
+--   say). A browser cannot: the setting is only honoured when `auth.uid()` is null, which no
+--   signed-in caller is. A clinic that needs the exception asks; it cannot grant it to itself.
+do $migration46$
+begin
+  if public.app_schema_version() >= 46 then
+    return;
+  end if;
+
+  -- ------------------------------------------------------- 1. the waiting room, publicly
+  create or replace function public.public_waiting_board(p_slug text)
+  returns jsonb language plpgsql stable security definer set search_path = public as $fn$
+  declare
+    c public.clinics;
+    doctors jsonb;
+    totals_issued integer;
+    totals_waiting integer;
+    totals_serving integer;
+    totals_done integer;
+  begin
+    select * into c from public.clinics where slug = lower(btrim(coalesce(p_slug, '')));
+    if not found then
+      return jsonb_build_object('found', false);
+    end if;
+
+    -- A clinic that has switched online booking off still has a waiting room; what it does not
+    -- have is a public page. The board follows the page, so a poster with an old link keeps
+    -- answering `found: false` rather than publishing a queue the clinic has taken down.
+    if not c.booking_enabled then
+      return jsonb_build_object('found', false, 'enabled', false);
+    end if;
+
+    if public.anon_rate_hit('board:slug', c.id::text, 1200, 3600)
+       or public.anon_rate_hit('board:caller', public.anon_caller_ip(), 600, 3600) then
+      raise exception 'board:slow' using errcode = '53400';
+    end if;
+
+    select coalesce(jsonb_agg(row ORDER BY row->>'name'), '[]'::jsonb) into doctors
+      from (
+        select jsonb_build_object(
+          'id', s.id,
+          'name', s.full_name,
+          'specialty', coalesce(s.specialty, ''),
+          'color', coalesce(s.color, ''),
+          -- `in-consult` is the token in the room; `checked-in` is arrived and waiting;
+          -- `booked` is not here yet and is counted, never listed.
+          'serving', (select a.token_no from public.appointments a
+                       where a.clinic_id = c.id and a.doctor_id = s.id
+                         and a.scheduled_on = current_date and a.status = 'in-consult'
+                         and a.token_no is not null order by a.token_no limit 1),
+          'called', coalesce((select jsonb_agg(a.token_no order by a.token_no)
+                                from public.appointments a
+                               where a.clinic_id = c.id and a.doctor_id = s.id
+                                 and a.scheduled_on = current_date and a.status = 'checked-in'
+                                 and a.token_no is not null), '[]'::jsonb),
+          'waiting', coalesce((select jsonb_agg(a.token_no order by a.token_no)
+                                 from public.appointments a
+                                where a.clinic_id = c.id and a.doctor_id = s.id
+                                  and a.scheduled_on = current_date and a.status = 'booked'
+                                  and a.token_no is not null), '[]'::jsonb),
+          'done', (select count(*)::int from public.appointments a
+                    where a.clinic_id = c.id and a.doctor_id = s.id
+                      and a.scheduled_on = current_date and a.status = 'completed'
+                      and a.token_no is not null),
+          'issued', (select count(*)::int from public.appointments a
+                      where a.clinic_id = c.id and a.doctor_id = s.id
+                        and a.scheduled_on = current_date and a.token_no is not null
+                        and coalesce(a.status, '') <> 'cancelled'),
+          'not_arrived', (select count(*)::int from public.appointments a
+                           where a.clinic_id = c.id and a.doctor_id = s.id
+                             and a.scheduled_on = current_date and a.status = 'booked'
+                             and a.token_no is not null)
+        ) as row
+          from public.staff s
+         where s.clinic_id = c.id and s.active and s.role <> 'frontdesk'
+      ) d;
+
+    select coalesce(sum((r->>'issued')::int), 0),
+           coalesce(sum(jsonb_array_length(r->'waiting')), 0),
+           coalesce(sum(case when r->>'serving' is null then 0 else 1 end), 0),
+           coalesce(sum((r->>'done')::int), 0)
+      into totals_issued, totals_waiting, totals_serving, totals_done
+      from jsonb_array_elements(doctors) r;
+
+    return jsonb_build_object(
+      'found', true,
+      'clinic', jsonb_build_object('name', c.name, 'slug', c.slug),
+      'board_date', current_date,
+      'updated_at', now(),
+      'totals', jsonb_build_object(
+        'issued', totals_issued, 'waiting', totals_waiting,
+        'serving', totals_serving, 'done', totals_done),
+      'doctors', doctors);
+  end $fn$;
+
+  revoke all on function public.public_waiting_board(text) from public;
+  grant execute on function public.public_waiting_board(text) to anon, authenticated;
+
+  -- ------------------------------------------------------- 2. one live appointment per patient per day
+  create or replace function public.appointment_one_per_day()
+  returns trigger language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_other public.appointments;
+  begin
+    -- A cancelled row is not a place in the queue, so it never blocks a booking.
+    if coalesce(new.status, '') = 'cancelled' then
+      return new;
+    end if;
+    if new.patient_id is null or new.scheduled_on is null then
+      return new;
+    end if;
+
+    -- The operator's way through, for a genuine same-day second visit. Honoured only with no
+    -- signed-in caller, so no browser — and no app screen — can set it.
+    if lower(coalesce(current_setting('myclinic.repeat_visit', true), '')) = 'on' and auth.uid() is null then
+      return new;
+    end if;
+
+    select * into v_other from public.appointments a
+     where a.clinic_id = new.clinic_id
+       and a.patient_id = new.patient_id
+       and a.scheduled_on = new.scheduled_on
+       and coalesce(a.status, '') <> 'cancelled'
+       and (new.id is null or a.id is distinct from new.id)
+     order by a.token_no nulls last, a.scheduled_at
+     limit 1;
+
+    if v_other.id is not null then
+      raise exception 'one-visit-per-day: this patient already has % on % — cancel that booking before making another',
+        case when v_other.token_no is null
+             then 'an appointment at ' || to_char(v_other.scheduled_at, 'HH24:MI')
+             else 'token ' || lpad(v_other.token_no::text, 2, '0') || ' at ' || to_char(v_other.scheduled_at, 'HH24:MI')
+        end,
+        to_char(new.scheduled_on, 'DD Mon')
+        using errcode = '53400';
+    end if;
+
+    return new;
+  end $fn$;
+
+  drop trigger if exists appointments_one_per_day on public.appointments;
+  -- Fires on a new row, and on an edit that moves the patient or the day. A status change — completed,
+  -- no-show, cancelled, checked in — never fires it, which is what keeps a clinic's older duplicate
+  -- rows editable and what makes "cancel, then book again" work in that order.
+  create trigger appointments_one_per_day
+    before insert or update of patient_id, scheduled_on on public.appointments
+    for each row execute function public.appointment_one_per_day();
+
+  -- ------------------------------------------------------- 3. the ledger
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (46, 'waiting-room', '1.67.0',
+          'public_waiting_board(slug) publishes today''s queue as numbers and nothing else - now serving, waiting and done per doctor, no patient identity of any kind, read-only clinics included, rate-limited per slug and per caller - and appointments_one_per_day refuses a second live appointment for the same patient on the same day at the door, on new writes only, with an operator-only escape for a genuine second visit')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 46, applied_at = now(),
+    notes = 'the waiting room, without the names: a public board of today''s tokens from a link, and one live appointment per patient per day'
+   where schema_version < 46;
+end $migration46$;
 
 commit;

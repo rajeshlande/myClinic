@@ -1405,12 +1405,20 @@ check('a seat cannot read the idempotency log', /permission denied/.test(request
 const qaDoctorA = (await operatorRows('select id from public.staff where clinic_id = $1 and role = $2 limit 1',
   [clinicA, 'doctor']))[0].id;
 // One start time per token: `appointments_slot_unique` is (doctor, day, time), so the seeds step down the morning.
-const seedToken = async (no, status, on = 'current_date') => (await operatorRows(
-  `insert into public.appointments (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes,
-     kind, source, status, token_no, notes)
-   values ($1, $2, $3, ${on}, ('06:00'::time + make_interval(mins => $6)), 15, 'Walk-in', 'walk-in', $4, $5, '')
-   returning id`,
-  [clinicA, qaPatient, qaDoctorA, status, no, no % 240]))[0].id;
+// Since schema 46 one patient holds one live appointment a day, so each seeded token gets its own
+// patient — which is also what a real queue looks like: one person, one place.
+const seedToken = async (no, status, on = 'current_date') => {
+  const who = (await operatorRows(
+    `insert into public.patients (clinic_id, code, full_name, phone)
+     values ($1, 'QT-' || $2::text, 'Queue Patient ' || $2::text, '9000' || lpad(($2::bigint % 10000)::text, 6, '0'))
+     returning id`, [clinicA, no]))[0].id;
+  return (await operatorRows(
+    `insert into public.appointments (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes,
+       kind, source, status, token_no, notes)
+     values ($1, $2, $3, ${on}, ('06:00'::time + make_interval(mins => $6)), 15, 'Walk-in', 'walk-in', $4, $5, '')
+     returning id`,
+    [clinicA, who, qaDoctorA, status, no, no % 240]))[0].id;
+};
 // Token numbers 901+ so this block cannot collide with the queue the earlier checks issued.
 const todayTokens = [await seedToken(901, 'checked-in'), await seedToken(902, 'checked-in'), await seedToken(903, 'checked-in')];
 const yesterdayToken = await seedToken(950, 'booked', "current_date - 1");
@@ -1581,6 +1589,11 @@ const makeAppt = async (patientId, doctorId, on, ref, at = '10:00') => (await op
 
 await db.exec('reset role');
 const queuePatient = await todayBook();
+// One live appointment per patient per day (schema 46), so the three same-day fixtures below are
+// three patients. They share the phone on purpose: the last-four gate is what is being tested.
+const tokenPatient = async (code) => (await operatorRows(
+  `insert into public.patients (clinic_id, code, full_name, phone)
+   values ($1, $2, 'Token Patient ' || $2, '9876504706') returning id`, [clinicA, code]))[0].id;
 const tokenAppt = await makeAppt(queuePatient, doctorRow, (await rows("select current_date::text as d"))[0].d, 'TK-ABC23456');
 const phoneLast4 = (await operatorRows('select right(phone, 4) as d from public.patients where id = $1', [queuePatient]))[0].d;
 
@@ -1601,7 +1614,7 @@ check('a second press returns the number the first one took, and says so',
 // The counter has a ceiling: six presses from one device on one booking, and the sixth is
 // refused as a busy counter. Without this, the door is a way to burn the doctor's series.
 await db.exec('reset role');
-await makeAppt(queuePatient, doctorRow, (await rows("select current_date::text as d"))[0].d, 'TK-RL234567', '10:15');
+await makeAppt(await tokenPatient('TK-3'), doctorRow, (await rows("select current_date::text as d"))[0].d, 'TK-RL234567', '10:15');
 await db.exec('set role anon');
 let sixthPress = '';
 let fifthAnswer = null;
@@ -1631,7 +1644,7 @@ check('a cancelled booking gets no number either',
 // used on purpose — asking with tomorrow's would be answered `not_today` first and prove
 // nothing about the licence.
 await db.exec('reset role');
-await makeAppt(queuePatient, doctorRow, (await rows("select current_date::text as d"))[0].d, 'TK-RO234567');
+await makeAppt(await tokenPatient('TK-2'), doctorRow, (await rows("select current_date::text as d"))[0].d, 'TK-RO234567');
 await operatorRows("update public.clinic_subscriptions set status = 'read_only' where clinic_id = $1", [clinicA]);
 await db.exec('set role anon');
 const readOnlyToken = await rows('select public.public_booking_token($1, $2, $3) as r', ['TK-RO234567', phoneLast4, 'qa-device-4']);
@@ -1771,6 +1784,102 @@ const deskBill = await refuse('select public.save_consultation($1::uuid, $2::jso
 check('a front desk seat cannot raise the bill through the visit',
   /only a doctor or the clinic owner/i.test(deskBill), deskBill || 'ALLOWED');
 await db.exec('reset role');
+}
+
+// ---- schema 46 · the waiting room without the names, and one visit per day
+{
+// The board is the one public surface that counts patients, so two things are asserted: that it
+// answers with numbers only — no name, phone, reference or reason anywhere in the payload — and
+// that the room limit, twice-booked patients and cancelled rows behave as the clinic asked.
+const clinicW = (await operatorRows(`insert into public.clinics (name, slug, phone, address, booking_enabled)
+  values ('QA Waiting', 'qa-waiting', '5', 'u', true) returning id`))[0].id;
+const closedW = (await operatorRows(`insert into public.clinics (name, slug, phone, address, booking_enabled)
+  values ('QA Closed', 'qa-closed', '6', 't', false) returning id`))[0].id;
+const doctorW = (await operatorRows(`insert into public.staff (clinic_id, full_name, role, specialty)
+  values ($1, 'Dr Waiting', 'doctor', 'General Medicine') returning id`, [clinicW]))[0].id;
+const patientW = async (name, code) => (await operatorRows(
+  `insert into public.patients (clinic_id, code, full_name, phone)
+   values ($1, $2, $3, '9800000000') returning id`, [clinicW, code, name]))[0].id;
+const apptW = async (patientId, status, tokenNo, at) => (await operatorRows(
+  `insert into public.appointments (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes,
+     kind, source, status, token_no, reason)
+   values ($1,$2,$3,current_date, current_date::date + $4::time, 15, 'Walk-in', 'walk-in', $5, $6, 'private reason')
+   returning id`, [clinicW, patientId, doctorW, at, status, tokenNo]))[0].id;
+
+await apptW(await patientW('Serving Person', 'QW-1'), 'in-consult', 1, '09:00');
+await apptW(await patientW('Called Person', 'QW-2'), 'checked-in', 2, '09:15');
+await apptW(await patientW('Waiting Person', 'QW-3'), 'booked', 3, '09:30');
+await apptW(await patientW('Done Person', 'QW-4'), 'completed', 4, '09:45');
+
+// The public board, called the way a TV on the clinic's own wifi calls it: no session at all.
+await db.exec('reset role');
+await db.exec("select set_config('request.jwt.claims', '', false)");
+await db.exec('set role anon');
+const board = (await rows('select public.public_waiting_board($1) as b', ['qa-waiting']))[0].b;
+await db.exec('reset role');
+const boardDoctor = (board?.doctors ?? [])[0] ?? {};
+check('a public board answers with today\u2019s queue',
+  board?.found === true && boardDoctor.serving === 1 && boardDoctor.waiting?.length === 1
+    && boardDoctor.called?.length === 1 && boardDoctor.done === 1,
+  `serving ${boardDoctor.serving} · called ${JSON.stringify(boardDoctor.called)} · waiting ${JSON.stringify(boardDoctor.waiting)}`);
+const payloadText = JSON.stringify(board);
+check('and it carries no patient, no phone, no reference and no reason \u2014 only numbers',
+  !/Serving Person|Called Person|Waiting Person|Done Person|private reason|9800000000|QW-/i.test(payloadText));
+check('a clinic that has switched public booking off publishes no queue',
+  (await rows('select public.public_waiting_board($1) as b', ['qa-closed']))[0].b?.found === false);
+check('and an unknown link answers nothing at all',
+  (await rows('select public.public_waiting_board($1) as b', ['no-such-clinic']))[0].b?.found === false);
+
+// One live appointment per patient per day, refused at the door.
+const twice = await patientW('Twice Person', 'QW-5');
+await apptW(twice, 'booked', 5, '10:00');
+const secondTry = await refuse(`insert into public.appointments
+  (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes, kind, source, status, token_no)
+  values ($1,$2,$3,current_date, current_date::date + time '11:00', 15, 'Walk-in', 'walk-in', 'booked', 6)`,
+  [clinicW, twice, doctorW]);
+check('a second live appointment for the same patient on the same day is refused, naming the first',
+  /one-visit-per-day/.test(secondTry) && /token 05/.test(secondTry), secondTry || 'ALLOWED');
+
+// Cancel-then-book is the intended flow, and it must work in that order.
+await operatorRows("update public.appointments set status = 'cancelled' where patient_id = $1 and status = 'booked'", [twice]);
+const afterCancel = await refuse(`insert into public.appointments
+  (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes, kind, source, status, token_no)
+  values ($1,$2,$3,current_date, current_date::date + time '11:00', 15, 'Walk-in', 'walk-in', 'booked', 6)`,
+  [clinicW, twice, doctorW]);
+check('cancelling the wrong booking frees the patient to book the right one', afterCancel === '', afterCancel);
+
+// A status change is not a new visit: the trigger does not fire, so the desk can still finish a day.
+const stillWorks = await refuse("update public.appointments set status = 'checked-in' where patient_id = $1 and status = 'booked'", [twice]);
+check('and moving a token through the day is never mistaken for a second booking', stillWorks === '', stillWorks);
+
+// The operator's way through, for a genuine same-day second visit: SQL editor only.
+await operatorRows("select set_config('myclinic.repeat_visit', 'on', false)");
+const repeat = await refuse(`insert into public.appointments
+  (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes, kind, source, status, token_no)
+  values ($1,$2,$3,current_date, current_date::date + time '12:00', 15, 'Walk-in', 'walk-in', 'booked', 7)`,
+  [clinicW, twice, doctorW]);
+await operatorRows("select set_config('myclinic.repeat_visit', '', false)");
+check('an operator may record a genuine second visit for the day', repeat === '', repeat);
+
+// ... and a signed-in caller may not, however they set it. Same clinic, so what refuses them is
+// the trigger and not the membership check.
+const browserTwice = (await operatorRows(
+  `insert into public.patients (clinic_id, code, full_name, phone)
+   values ($1, 'QW-6', 'Browser Twice', '9800000001') returning id`, [clinicA]))[0].id;
+await operatorRows(`insert into public.appointments
+  (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes, kind, source, status, token_no)
+  values ($1,$2,$3,current_date, current_date::date + time '13:00', 15, 'Walk-in', 'walk-in', 'booked', 11)`,
+  [clinicA, browserTwice, qaDoctorA]);
+await signIn(seat.ownerA);
+await operatorRows("select set_config('myclinic.repeat_visit', 'on', false)");
+const browserRepeat = await refuse(`insert into public.appointments
+  (clinic_id, patient_id, doctor_id, scheduled_on, scheduled_at, duration_minutes, kind, source, status, token_no)
+  values ($1,$2,$3,current_date, current_date::date + time '13:30', 15, 'Walk-in', 'walk-in', 'booked', 12)`,
+  [clinicA, browserTwice, qaDoctorA]);
+await db.exec('reset role');
+await operatorRows("select set_config('myclinic.repeat_visit', '', false)");
+check('but a signed-in browser cannot grant itself the same exception, even with the flag set',
+  /one-visit-per-day/.test(browserRepeat), browserRepeat || 'ALLOWED');
 }
 
 await db.exec('reset role');

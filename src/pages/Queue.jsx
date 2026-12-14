@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   CheckCircle2, Clock, CreditCard, HandCoins, LogIn, MessageSquare, PlayCircle, RefreshCw, RotateCcw, Ticket, Timer, UserPlus, UserX, Users, Volume2, ChevronLeft, ChevronRight,
@@ -11,6 +11,7 @@ import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
 import MessageSheet from '../components/MessageSheet.jsx';
+import WaitingBoardView from '../components/WaitingBoardView.jsx';
 import { tokenMessage } from '../lib/messages.mjs';
 import { appointmentInvoiceState, attendanceCounts, attendanceOf, isArrivingLate } from '../lib/token-policy.mjs';
 import { AttendanceBadge, AttendanceSummary, MissedTokens, PriorityBadge, attendanceActionsFor } from '../components/TokenAttendance.jsx';
@@ -20,6 +21,7 @@ import { RowMenu } from '../components/lists/RowMenu.jsx';
 import {
   addDays, averageWait, canCallNext, formatDate, formatMoney, formatTime, humanWait, invoiceBalance, nextTokenNo, queueBoard, relativeDay, roomFullMessage, tokenLabel, today, waitedMinutes,
 } from '../lib/logic.mjs';
+import { deskColumns } from '../lib/waiting-board.mjs';
 
 export default function Queue() {
   const { Button } = useKit();
@@ -495,8 +497,13 @@ export default function Queue() {
         onDone={() => setPayFor(null)}
       />
 
-      <Modal open={displayOpen} onClose={() => setDisplayOpen(false)} overlayClassName="waiting-display-overlay" title="Waiting-room display" sub="Show this on the lounge TV or a tablet at reception">
-        <WaitingDisplay board={board} />
+      <Modal open={displayOpen} onClose={() => setDisplayOpen(false)} wide overlayClassName="waiting-display-overlay" title="Waiting-room display" sub="Show this on the lounge TV or a tablet at reception">
+        <WaitingDisplay
+          board={board}
+          clinic={store.clinic?.name ?? ''}
+          dayIso={date}
+          publicHref={store.clinic?.slug ? `/board/${store.clinic.slug}` : ''}
+        />
       </Modal>
 
       <MessageSheet
@@ -509,23 +516,37 @@ export default function Queue() {
   );
 }
 
-export function WaitingDisplay({ board }) {
-  // Numbers are allocated per doctor, so the same number can belong to more
-  // than one patient. This screen never instructs anyone to proceed on its own.
-  const called = [...new Set(board.rows.flatMap((row) => row.seats.map((seat) => seat.appt.token_no)).filter((no) => no != null))];
+/**
+ * The waiting-room display as the desk opens it: the same board the public link serves.
+ *
+ * Numbers only — no patient name, no reason, no phone — because this screen is about to be
+ * mirrored onto a television in a room full of strangers. The public variant is the same
+ * component fed from `public_waiting_board`; the only difference is where the numbers came
+ * from, and this footer says which link to put on the wall.
+ */
+export function WaitingDisplay({ board, clinic = '', dayIso = null, publicHref = '' }) {
+  const columns = useMemo(() => deskColumns(board), [board]);
+  // The board's own age, not the clock's: it resets when the queue changes under the desk's
+  // feet (a call-in, a completion), so a screen that has gone quiet says so.
+  const [boardAt, setBoardAt] = useState(() => Date.now());
+  useEffect(() => { setBoardAt(Date.now()); }, [board]);
   return (
     <div className="stack" style={{ gap: 10 }}>
-      <div className="center card pad-sm tinted">
-        <span className="eyebrow">Called by staff</span>
-        {called.length ? called.map((no) => (
-          <div key={no} style={{ fontFamily: 'var(--font-display)', fontSize: '2rem', fontWeight: 800 }}>{tokenLabel(no)}</div>
-        )) : <div className="small muted">No token called</div>}
+      <WaitingBoardView
+        clinic={clinic}
+        columns={columns}
+        dayIso={dayIso}
+        updatedAt={boardAt}
+        emptyNote="No tokens have been issued for this day."
+      />
+      <div className="row" style={{ gap: 10, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <span className="tiny faint">
+          No patient name, phone or reason appears on this screen. Numbers follow the queue at this desk.
+        </span>
+        {publicHref ? (
+          <a className="small" href={`#${publicHref}`} target="_blank" rel="noreferrer">Open the public board →</a>
+        ) : null}
       </div>
-      <div className="center card pad-sm subtle">
-        <span className="eyebrow">Please wait for staff</span>
-        <div className="small muted">Token numbers can be shared. Wait until staff call you personally.</div>
-      </div>
-      <p className="tiny faint center">This display is not automatically synchronized across devices. Refresh clinic data at the desk.</p>
     </div>
   );
 }
