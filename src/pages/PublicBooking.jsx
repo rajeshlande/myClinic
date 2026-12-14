@@ -42,6 +42,10 @@ export default function PublicBooking() {
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(null);
   const [refLookup, setRefLookup] = useState('');
+  // The page replaces itself wholesale on three transitions (opening → form → confirmed → back
+  // to the form). Without moving focus, a keyboard or screen-reader visitor keeps a focus ring on
+  // a button that no longer exists, and hears nothing about the screen they are now on.
+  const headingRef = useRef(null);
   // One id per page visit: a retried submit is the same device asking again, which
   // is how the reference is recovered. A different device gets a different id and
   // therefore learns nothing about this booking.
@@ -174,6 +178,18 @@ export default function PublicBooking() {
   }
 
   /* ------------------------------------------------------------------- views */
+  const view = confirmed ? 'confirmed' : loadError || !profile ? 'unavailable' : profile.enabled === false ? 'closed' : 'form';
+  const lastView = useRef(null);
+  useEffect(() => {
+    // Arriving on the page is not a transition: the first paint leaves focus where the browser
+    // put it. Every later swap moves focus to the new screen's heading, including "Book another"
+    // going back to the form.
+    if (lastView.current === null) { lastView.current = view; return; }
+    if (lastView.current === view) return;
+    lastView.current = view;
+    headingRef.current?.focus?.();
+  }, [view]);
+
   if (loading) {
     return (
       <Shell>
@@ -190,7 +206,7 @@ export default function PublicBooking() {
       <Shell>
         <div className="pub-card pad stack" style={{ gap: 10 }}>
           <span className="kpi-icon danger"><AlertCircle size={16} /></span>
-          <h1 className="pub-h1">Booking is not available</h1>
+          <h1 className="pub-h1" tabIndex={-1} ref={headingRef}>Booking is not available</h1>
           <p className="small muted" style={{ margin: 0 }}>{loadError || 'This link does not match a clinic.'}</p>
           <p className="tiny faint" style={{ margin: 0 }}>
             Ask the clinic for their booking link, or call them directly.
@@ -206,7 +222,7 @@ export default function PublicBooking() {
       <Shell clinic={profile.clinic}>
         <div className="pub-card pad stack" style={{ gap: 10 }}>
           <span className="kpi-icon warn"><Clock size={16} /></span>
-          <h1 className="pub-h1">Online booking is closed</h1>
+          <h1 className="pub-h1" tabIndex={-1} ref={headingRef}>Online booking is closed</h1>
           <p className="small muted" style={{ margin: 0 }}>
             {profile.clinic?.name} is not taking appointments from this page right now.
           </p>
@@ -226,7 +242,7 @@ export default function PublicBooking() {
         <div className="pub-card pad stack" style={{ gap: 14 }}>
           <span className="pub-tick"><Check size={22} strokeWidth={3} /></span>
           <div>
-            <h1 className="pub-h1">Appointment confirmed</h1>
+            <h1 className="pub-h1" tabIndex={-1} ref={headingRef}>Appointment confirmed</h1>
             <p className="small muted" style={{ margin: '4px 0 0' }}>
               {confirmed.iso ? dayLabel(confirmed.iso) : dayLabel(dayIso)} at {slotLabel(confirmed.at ?? confirmed.time)} ·{' '}
               {confirmed.doctorName}
@@ -277,7 +293,7 @@ export default function PublicBooking() {
     <Shell clinic={profile.clinic}>
       <div className="pub-card pad stack" style={{ gap: 18 }}>
         <div>
-          <h1 className="pub-h1">Book an appointment</h1>
+          <h1 className="pub-h1" tabIndex={-1} ref={headingRef}>Book an appointment</h1>
           <p className="small muted" style={{ margin: '4px 0 0' }}>
             {profile.clinic.clinic_type} · {doctors.length} doctor{doctors.length === 1 ? '' : 's'} · no account needed.
           </p>
@@ -312,7 +328,9 @@ export default function PublicBooking() {
 
         {/* 2 — day and time */}
         <section className="pub-step">
-          <StepHead n="2" title="Pick a date and time" sub="Next 14 days" />
+          {/* The horizon is the clinic's own number (`booking_horizon_days`); the copy says the
+              number the page is actually showing, not the default it was designed with. */}
+          <StepHead n="2" title="Pick a date and time" sub={`Next ${horizon} days`} />
           {busyLoading ? (
             <div className="row" style={{ gap: 8, padding: '10px 0' }}><Spinner size={16} /><span className="small muted">Checking the diary…</span></div>
           ) : null}
@@ -331,12 +349,15 @@ export default function PublicBooking() {
             </div>
           ) : (
             <>
-              <div className="pub-days" role="tablist" aria-label="Choose a date">
+              {/* A group of toggle buttons, not a tablist: choosing a date discloses no panel —
+                  the slots under it are the same list for every date. Announcing "tab 1 of 14"
+                  and then serving nothing to arrow between is a promise the markup cannot keep. */}
+              <div className="pub-days" role="group" aria-label="Choose a date">
                 {days.map((d) => {
                   const free = availability.get(d.iso) ?? 0;
                   return (
                     <button
-                      key={d.iso} type="button" role="tab" aria-selected={dayIso === d.iso}
+                      key={d.iso} type="button" aria-pressed={dayIso === d.iso}
                       className={`pub-day ${dayIso === d.iso ? 'selected' : ''} ${free ? '' : 'full'}`}
                       onClick={() => { setDayIso(d.iso); setTime(null); }}
                       disabled={!free}
@@ -392,7 +413,7 @@ export default function PublicBooking() {
               <Textarea rows={2} maxLength={120} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Fever since yesterday, or a follow-up" />
             </Field>
 
-            <div className={`pub-summary ${time ? 'ready' : ''}`}>
+            <div className={`pub-summary ${time ? 'ready' : ''}`} aria-live="polite">
               {time && dayIso && doctor ? (
                 <>
                   <CheckCircle2 size={16} />

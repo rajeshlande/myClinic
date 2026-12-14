@@ -420,7 +420,10 @@ export default function Queue() {
                   ) : null}
                   <Button size="sm" variant="ghost" icon={Ticket} disabled={!isToday} onClick={() => issueToday(row.doctor.id)}>New token</Button>
                 </div>
-                {row.next && !row.canCallNext ? <p className="tiny muted" role="status" style={{ marginTop: 6 }}>{row.roomFull}</p> : null}
+                {/* The same sentence appears in the card above, once, as a live region. Two
+                    role="status" nodes holding identical text announce the refusal twice for
+                    anyone listening; this one is for reading. */}
+                {row.next && !row.canCallNext ? <p className="tiny muted" style={{ marginTop: 6 }}>{row.roomFull}</p> : null}
               </div>
             </div>
 
@@ -532,12 +535,17 @@ export function WaitingDisplay({ board, clinic = '', dayIso = null, publicHref =
   useEffect(() => { setBoardAt(Date.now()); }, [board]);
   return (
     <div className="stack" style={{ gap: 10 }}>
+      {/* This board is not a poller: it is handed the queue the desk is working from and is
+          redrawn when that queue changes, so a queue that simply stops changing is not a screen
+          that has died. Without `polling={false}`, a quiet afternoon put "This screen has
+          stopped updating — ask at the desk." on the lounge television every 90 seconds. */}
       <WaitingBoardView
         clinic={clinic}
         columns={columns}
         dayIso={dayIso}
         updatedAt={boardAt}
         emptyNote="No tokens have been issued for this day."
+        polling={false}
       />
       <div className="row" style={{ gap: 10, justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <span className="tiny faint">

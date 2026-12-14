@@ -3,6 +3,48 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.69.0] — 2026-12-14 · schema 46 (no migration)
+
+**Stage D: three surfaces read the way a person reads them, and one sentence that was not true.** The first half of
+the design work (1.67.1–1.68.0) made the detector a gate. This is the part a rule cannot do, because a rule knows a
+shape and not a sentence. Recorded in full, with what was refused and what a browser still has to look at, in
+[`docs/DESIGN-REVIEW.md`](docs/DESIGN-REVIEW.md).
+
+The find that justified the pass: **the desk's waiting-room board accused a quiet queue of being broken.** It reset
+its age on every change and, after ninety seconds with nothing new, printed in amber *"This screen has stopped
+updating — ask at the desk."* — on the lounge television, in front of patients, in a clinic that was working perfectly.
+The public board polls every 15 s, so silence there really is a fault; the desk's board is handed the queue the desk
+is working from, so it now says `Numbers from 4 min ago · follows this desk` and never raises the alarm. The sentence
+left the component and became `boardAgeNote()` in `src/lib/waiting-board.mjs`, so it is data and can be tested: six
+hours of an unchanged queue must never produce the alarm.
+
+- **The board, critiqued.** An idle card's token was `--wb-dim` at 50% opacity: **2.64:1** on the card, under the 3:1
+  floor for large text, on the largest element in the column. Full strength is 5.93:1 and still reads as "nothing
+  here". Every label was sized for a 1920px television — floors of 9.6px, 10.9px and 11.2px, which is what a 390px
+  phone therefore got, on a page clinics send as a WhatsApp link; the floors are 12.8px now. The full-screen button,
+  the only control a thumb presses, went from 34px to 40px. A changed token is `aria-live="polite"`, so a patient
+  using a screen reader hears `T-12` once.
+- **The booking page, audited and adapted.** The step heading said "Next 14 days" whatever the clinic's own horizon
+  (`booking_horizon_days`) was; it now says the horizon it is showing. Confirming replaced the form and left focus on
+  a button that no longer existed — each view now has a heading to land on and one effect moves focus when the view
+  *changes*, not on first paint. The day strip stopped claiming to be a `tablist` with no panel to disclose (it is a
+  group of toggle buttons, like the doctor cards). The chosen-slot summary is announced.
+- **The queue, hardened.** The room-full refusal was two live regions holding the same sentence, so anyone listening
+  heard it twice for one press; one is a live region, the other is for reading. Everything else — the empty queue,
+  no tokens, the tokens in the room, the refresh control — already said the right thing.
+- **The numbers-only rule is now a veto, not a preference.** `PRODUCT.md` invariant 11 says a design change may not
+  change what a screen *says*. `tests/queue-room.test.mjs` renders the board server-side and fails on any word it
+  prints that is not in a frozen list, re-renders it with a payload carrying a name, a phone, a reference and a reason
+  and fails if any of them appear, and pins the board's column to nine keys so a field cannot quietly arrive.
+  `tests/board-contrast.test.mjs` recomputes the contrast ratios, the 12.8px floor, the `clamp()` ranges and the
+  control size from the stylesheet literals — the arithmetic an element rule would otherwise need a browser for.
+
+Never run, by decision: `bolder`, `overdrive`, `delight`, the design hook, and live mode against `dist/` or the
+deployed site's CSP. No schema change, no new dependency, no change to a clinical or billing write.
+
+Still owed to a browser: the rendered detector pass (`detect http://localhost:5173 --viewport 1920x1080` and
+`390x844`) — the block's flat tokens are now proven, an inherited colour or a label on a gradient's midpoint is not.
+
 ## [1.68.0] — 2026-12-14 · schema 46 (no migration)
 
 **The design check is a gate now, not a habit.** Since 1.67.0 the slop detector has been run by hand — which means it

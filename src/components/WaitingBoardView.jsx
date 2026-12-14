@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { tokenLabel } from '../lib/logic.mjs';
-import { BOARD_STRIP_LIMIT, ageText, boardDayLabel, clockText, isStale } from '../lib/waiting-board.mjs';
+import { BOARD_STRIP_LIMIT, boardAgeNote, boardDayLabel, clockText } from '../lib/waiting-board.mjs';
 
 /**
  * The waiting-room board, sized for a room.
@@ -17,7 +17,14 @@ import { BOARD_STRIP_LIMIT, ageText, boardDayLabel, clockText, isStale } from '.
  *    neither reader puts one in the payload the board is built from);
  *  - the same number can belong to two doctors, so a token is always under a doctor's name and
  *    the footer tells the patient to wait for a personal call;
- *  - it says how old its numbers are, and stops calling itself live when it has gone quiet.
+ *  - it says how old its numbers are, and stops calling itself live when it has gone quiet —
+ *    but only where that is true: the public board polls, the desk's board is handed the queue
+ *    the desk is already working from (`polling`), and a quiet queue is not a broken screen.
+ *
+ * The one thing this component may never grow is a way to say something about a patient. Every
+ * number it prints comes from `deskColumns()`/`publicColumns()`, neither of which carries a name,
+ * a phone, a reference or a reason; `tests/queue-room.test.mjs` reads this file and fails on an
+ * interpolation it does not recognise, which is the veto a design pass runs into.
  */
 export default function WaitingBoardView({
   clinic = '',
@@ -28,6 +35,7 @@ export default function WaitingBoardView({
   error = '',
   emptyNote = 'No tokens have been issued today.',
   refreshing = false,
+  polling = true,
 }) {
   const shellRef = useRef(null);
   const [full, setFull] = useState(false);
@@ -56,7 +64,7 @@ export default function WaitingBoardView({
     }
   };
 
-  const stale = isStale(updatedAt, now);
+  const age = boardAgeNote({ updatedAt, now, polling, refreshing, emptyNote });
   const day = dayIso ? boardDayLabel(`${dayIso}T09:00:00`) : boardDayLabel(new Date());
 
   return (
@@ -107,7 +115,11 @@ export default function WaitingBoardView({
                 </div>
                 <div className="waitboard-now">
                   <span className="waitboard-eyebrow">Now serving</span>
-                  <div className={`waitboard-token ${col.serving == null ? 'is-idle' : ''}`}>
+                  {/* aria-live on the token, not on the card: React rewrites this text node only
+                      when the number actually changes, so a screen-reader visitor to the public
+                      link hears "T-12" once when it becomes true — not the whole card every 15 s
+                      and not the clock. */}
+                  <div className={`waitboard-token ${col.serving == null ? 'is-idle' : ''}`} aria-live="polite">
                     {col.serving == null ? tokenLabel(null) : tokenLabel(col.serving)}
                   </div>
                 </div>
@@ -132,13 +144,7 @@ export default function WaitingBoardView({
 
       <footer className="waitboard-foot">
         <span className="waitboard-wait">Please wait in the lounge until staff call you by name. A token number on its own is not a call.</span>
-        <span className={`waitboard-age ${stale ? 'is-stale' : ''}`}>
-          {stale
-            ? 'This screen has stopped updating — ask at the desk.'
-            : updatedAt
-              ? `Numbers from ${ageText(updatedAt, now)}${refreshing ? ' · refreshing' : ' · updates by itself'}`
-              : emptyNote}
-        </span>
+        <span className={`waitboard-age ${age.stale ? 'is-stale' : ''}`}>{age.text}</span>
       </footer>
     </div>
   );

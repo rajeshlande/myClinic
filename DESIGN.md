@@ -104,7 +104,11 @@ Rules that are content, not styling, and outrank any design suggestion:
 - no patient name, phone, reference, reason or appointment time — numbers and counts only;
 - a token is always under a doctor's name, because two doctors can hand out the same number;
 - the footer says *"Please wait in the lounge until staff call you by name. A token number on its own is not a call."*;
-- it says how old its numbers are, and says *"This screen has stopped updating"* rather than pretending to be live.
+- it says how old its numbers are, and says *"This screen has stopped updating"* rather than pretending to be live —
+  but only on the board that actually polls. The desk's board is handed the queue the desk is working from, so a
+  quiet queue is not a dead screen: it says `Numbers from 4 min ago · follows this desk`
+  (`boardAgeNote()` in [`src/lib/waiting-board.mjs`](src/lib/waiting-board.mjs)). Getting this wrong put an alarm
+  on the lounge television every ninety seconds in a clinic that was working perfectly.
 
 ## 7. Print is a second visual language, on purpose
 
@@ -139,6 +143,24 @@ behind a finding is always the same, and it is a decision, not a reflex:
 
 There are exactly **two** waivers in this repository, both argued in `src/styles.css`: a notice's aside bar, and
 `Arial` in the Firefox invoice print sheet.
+
+**What the arithmetic can settle without a browser, it now does.** `low-contrast` and `tiny-text` are element rules
+and still need a rendered page (§7 of [`docs/DESIGN-REVIEW.md`](docs/DESIGN-REVIEW.md) lists exactly what to look at),
+but the board's colours and sizes are literals in one block of `src/styles.css`, so
+[`tests/board-contrast.test.mjs`](tests/board-contrast.test.mjs) recomputes them: every ratio the board depends on,
+no board text under 12.8 px, no `clamp()` whose floor is above its ceiling, a control a thumb can hit, and the
+workspace text the booking page leans on clearing 4.5:1. It was written after a measured failure — an idle token at
+50% opacity is 2.64:1, under the floor for large text, on the biggest number in the column.
+
+### 8a. A design pass is not a finding, and has its own record
+
+A detector run answers "is this shape one of the tells". A **pass** — critique, audit, adapt, harden — answers "is
+this screen doing its job", and a rule cannot answer that because a rule knows a shape and not a sentence. Passes run
+one surface at a time, under the rules in [`docs/DESIGN-REVIEW.md`](docs/DESIGN-REVIEW.md) §1: no `bolder`, no
+`overdrive`, no `delight`, no design hook, no live mode near `dist/` or the deployed site's CSP, and never a change to
+what a screen *says*. That last one is mechanical: [`tests/queue-room.test.mjs`](tests/queue-room.test.mjs) renders the
+waiting-room board and fails on any word it prints that is not in a frozen list, which is why no pass can put a
+sentence of its own invention on a wall full of strangers.
 
 ## 9. Do not invent
 

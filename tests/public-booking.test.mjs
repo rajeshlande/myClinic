@@ -694,3 +694,44 @@ test('the card is not drawn on a day that cannot have a number', () => {
   // And it never renders a position, a wait, or a count of anybody else.
   assert.doesNotMatch(card, /ahead|waiting|wait time|minutes away/i);
 });
+
+/* ------------------------------------------------- what a hands-free pass fixed on this page */
+
+/**
+ * Stage D's `audit`/`adapt` pass over the booking page. Four things, none of them cosmetic, and
+ * all of them the kind that a screenshot looks fine with:
+ *
+ *  - the step heading promised "Next 14 days" while the page showed the clinic's own horizon;
+ *  - the page replaced itself wholesale on confirm, and left focus on a button that no longer
+ *    existed, so a keyboard visitor's next Tab started from nowhere;
+ *  - the day strip announced itself as a tablist and then disclosed nothing to arrow between;
+ *  - the line that changes when a slot is picked said nothing to a screen reader.
+ */
+test('the booking page tells the truth about its horizon and moves focus with the screen it swaps to', () => {
+  const src = readFileSync(new URL('../src/pages/PublicBooking.jsx', import.meta.url), 'utf8');
+  // Comments explain the fixes at length; the words they explain with are not the words it renders.
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/^\s*\/\/.*$/gm, '');
+
+  // The horizon is the clinic's number, and the copy follows it.
+  assert.match(code, /sub=\{`Next \$\{horizon\} days`\}/);
+  assert.doesNotMatch(code, /Next 14 days/, 'the heading must not outlive the default it was designed with');
+  assert.match(code, /No free slots in the next \{horizon\} days/, 'and the empty state already agreed with it');
+
+  // Focus follows the view. Every screen the page can swap to has a heading to land on, and the
+  // effect runs on a transition rather than on the first paint (arriving is not a transition).
+  assert.match(code, /const headingRef = useRef\(null\)/);
+  assert.equal((code.match(/<h1 className="pub-h1" tabIndex=\{-1\} ref=\{headingRef\}>/g) ?? []).length, 4,
+    'the form, the confirmation, the closed notice and the unavailable notice are all reachable by focus');
+  assert.match(code, /headingRef\.current\?\.focus\?\.\(\)/);
+  assert.match(code, /if \(lastView\.current === null\) \{ lastView\.current = view; return; \}/,
+    'the first paint leaves focus where the browser put it');
+
+  // A group of toggle buttons, because choosing a date discloses no panel.
+  assert.match(code, /role="group" aria-label="Choose a date"/);
+  assert.doesNotMatch(code, /role="tablist"/);
+  assert.doesNotMatch(code, /role="tab"/);
+  assert.match(code, /aria-pressed=\{dayIso === d\.iso\}/, 'the chosen day is pressed, the way the doctor cards are');
+
+  // The chosen slot is announced when it changes, because it changes without the visitor moving.
+  assert.match(code, /aria-live="polite"/);
+});

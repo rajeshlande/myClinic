@@ -5,7 +5,7 @@ engineering rules is [`AGENTS.md`](AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTI
 [`docs/UI-STANDARDS.md`](docs/UI-STANDARDS.md). Where this file and those disagree, those win — this file exists so a
 design or product change starts from the right intent instead of a plausible one.
 
-Last derived at **1.67.1 / schema 46**, 2026-12-14.
+Last derived at **1.69.0 / schema 46**, 2026-12-14.
 
 ---
 
@@ -63,6 +63,15 @@ taste. Each names where it is pinned.
    **not** in plpgsql, so the words live next to the rest of the copy.
 10. **Schema changes are additive blocks** (§N) the owner pastes by hand, each idempotent, each with a ledger row and
     a rehearsal. Never a destructive migration. → `supabase/schema.sql`, `scripts/qa/paste-rehearsal.mjs`.
+11. **A design change may not change what a screen says.** This is the one invariant that constrains the *design*
+    work rather than the clinical work, and it has a sharp edge on the waiting-room board: the board publishes
+    **token numbers, doctor names, counts, and the sentences recorded in `tests/queue-room.test.mjs`** — nothing else.
+    A pass may retype, resize, recolour or re-space any of that. A pass may not add a sentence, and may never add a
+    way to say something about a patient (no name, no "now serving Mrs Sharma", no reason, no phone, no reference, no
+    "book here" affordance on a public board). The veto is mechanical, not editorial: `tests/queue-room.test.mjs`
+    renders the board, checks every word it prints against a frozen list, and re-renders it with a payload full of
+    identity to prove none of it appears. → `tests/queue-room.test.mjs`, `tests/board-contrast.test.mjs`,
+    [`docs/DESIGN-REVIEW.md`](docs/DESIGN-REVIEW.md) §1.
 
 ## 4. What it is deliberately not
 
@@ -105,3 +114,7 @@ runs the design detector by hand (impeccable, pinned by version, never a depende
 [`DESIGN.md`](DESIGN.md) §8) and must leave it at **0 findings, 0 unused ignores** — or waive the finding *in the
 code, with a reason*, on the line the detector reads, as [`tests/design-waivers.test.mjs`](tests/design-waivers.test.mjs)
 enforces.
+
+A design *pass* — a critique, an audit, an adaptation — is a different act with its own rules, its own record and its
+own veto: [`docs/DESIGN-REVIEW.md`](docs/DESIGN-REVIEW.md). One surface at a time, every finding dispositioned in
+writing (fixed, refused with the reason, or owed to a browser), and nothing on a public screen that §3.11 forbids.

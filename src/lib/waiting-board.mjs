@@ -106,3 +106,29 @@ export function isStale(updatedAt, now = Date.now()) {
   if (!Number.isFinite(then)) return false;
   return now - then > BOARD_STALE_MS;
 }
+
+/**
+ * The line under the board that says how old its numbers are — as data, so the one sentence a
+ * waiting room reads can be tested without a browser.
+ *
+ * `polling` is the whole argument, and getting it wrong made the board lie. The public board
+ * re-asks every 15 s, so a board whose numbers have not moved in `BOARD_STALE_MS` really has
+ * stopped updating and must say so. The desk's board does not poll: it is handed the queue the
+ * desk is working from, and it is redrawn when that queue changes. With no polling, a quiet
+ * clinic — the normal state of a clinic at 2 p.m. — produced "This screen has stopped updating —
+ * ask at the desk." on the lounge television every ninety seconds, sending patients to a desk
+ * that was working perfectly. A quiet queue is not a broken screen, so the age still shows and
+ * the alarm does not.
+ *
+ * Returns the sentence and whether it is the alarm, so a caller can style one and print the
+ * other without repeating the condition.
+ */
+export function boardAgeNote({ updatedAt = null, now = Date.now(), polling = true, refreshing = false, emptyNote = '' } = {}) {
+  if (polling && isStale(updatedAt, now)) {
+    return { stale: true, text: 'This screen has stopped updating — ask at the desk.' };
+  }
+  if (updatedAt == null) return { stale: false, text: emptyNote };
+  const from = `Numbers from ${ageText(updatedAt, now)}`;
+  // No poller, no promise about updates: say what the numbers follow instead of implying a clock.
+  return { stale: false, text: polling ? `${from}${refreshing ? ' · refreshing' : ' · updates by itself'}` : `${from} · follows this desk` };
+}

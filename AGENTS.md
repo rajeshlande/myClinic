@@ -11,6 +11,12 @@ as the contract behind it). Read them before writing UI. `tests/design-docs.test
 every token and colour either document names must still exist in the stylesheet, every file it points at must exist,
 and the counts it asserts are counted again.
 
+A **design pass** — critique, audit, adapt, harden — is a further act with its own rules and its own record:
+[`docs/DESIGN-REVIEW.md`](docs/DESIGN-REVIEW.md). One surface at a time, no `bolder`/`overdrive`/`delight`, no design
+hook and no live mode near `dist/` or the deployed site's CSP, every finding dispositioned in writing, and never a
+change to what a screen *says* — on the waiting-room board that is a machine-checked veto
+(`tests/queue-room.test.mjs` renders the board and fails on a word nobody agreed to).
+
 ## Non-Negotiable Invariants
 
 Two rules outrank all style or feature preferences:
@@ -52,7 +58,7 @@ Additional domain invariants:
 - `tests/` — Node native test runner suites (`tests/<area>.test.mjs`): 743 tests across 46 files at v1.43.0.
 - `scripts/` — `run-tests.mjs`, `check-pages.mjs`, `check-contributing.mjs`, `security-check.mjs`, `design-check.mjs` (the pinned design detector, `npm run design:check`), `deploy-licence-function.mjs`, plus import and RxNorm helpers. `scripts/lib/platform.mjs` is how the scripts reach `npm`, `npx` and `deno` on Windows.
 - `contract/tier-contract.json` — the vendored Central tier contract; `tests/tier-contract.test.mjs` pins its sha256.
-- `docs/` — architecture, security, sync conflicts, schema-apply safety, subscription, setup and format guides.
+- `docs/` — architecture, security, sync conflicts, schema-apply safety, subscription, setup and format guides, and `DESIGN-REVIEW.md` (the record of each design pass: what it fixed, what it refused and why, what a browser still has to look at).
 - `.claude/skills/security-audit/` — the vendored Cloudflare `security-audit` skill. Do not edit these files.
 
 ## Coding & Architecture Conventions

@@ -2574,6 +2574,9 @@ body[data-modal='true'] .syncbar { display: none; }
 }
 .pub-card.pad { padding: clamp(16px, 2.4vw, 24px); }
 .pub-h1 { font-family: var(--font-display); font-size: 1.42rem; letter-spacing: -0.03em; margin: 0; line-height: 1.15; }
+/* `<h1 tabIndex={-1}>` is where focus lands when this page swaps views. It is not in the tab
+   order and not a control, so it takes focus without a ring. */
+.pub-h1:focus-visible { outline: none; }
 .pub .kpi-icon {
   width: 32px; height: 32px; border-radius: var(--radius); display: grid; place-items: center; flex: none;
   background: var(--brand-50); color: var(--brand-600);
@@ -3068,10 +3071,11 @@ body[data-modal='true'] .syncbar { display: none; }
 .waitboard-head { display: flex; align-items: center; gap: 14px; }
 .waitboard-id { flex: 1; min-width: 0; }
 .waitboard-clinic { font-family: var(--font-display); font-weight: 700; font-size: clamp(1.05rem, 1.9vw, 1.7rem); letter-spacing: -0.02em; }
-.waitboard-day { color: var(--wb-dim); font-size: clamp(0.72rem, 1.1vw, 0.95rem); }
+.waitboard-day { color: var(--wb-dim); font-size: clamp(0.8rem, 1.1vw, 0.95rem); }
 .waitboard-clock { font-family: var(--font-display); font-weight: 300; font-variant-numeric: tabular-nums; font-size: clamp(1.6rem, 4vw, 3.4rem); letter-spacing: -0.02em; line-height: 1; }
+/* The only control on the board, on a screen a thumb now opens: 40px, above the 34px it was. */
 .waitboard-full {
-  display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--radius);
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius);
   border: 1px solid var(--wb-line); background: transparent; color: var(--wb-dim); cursor: pointer; flex: none;
 }
 .waitboard-full:hover { color: var(--wb-ink); border-color: var(--wb-ink); }
@@ -3097,14 +3101,18 @@ body[data-modal='true'] .syncbar { display: none; }
 .waitboard-doc b { display: flex; align-items: center; gap: 8px; font-size: clamp(0.95rem, 1.5vw, 1.35rem); letter-spacing: -0.01em; white-space: nowrap; }
 .waitboard-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
 .waitboard-doc-name { overflow: hidden; text-overflow: ellipsis; }
-.waitboard-doc span { color: var(--wb-dim); font-size: clamp(0.7rem, 0.95vw, 0.85rem); }
+.waitboard-doc span { color: var(--wb-dim); font-size: clamp(0.8rem, 0.95vw, 0.85rem); }
 .waitboard-now { display: grid; align-content: center; gap: 4px; }
-.waitboard-eyebrow { display: block; text-transform: uppercase; letter-spacing: 0.12em; font-size: clamp(0.6rem, 0.8vw, 0.75rem); color: var(--wb-dim); font-weight: 600; }
+.waitboard-eyebrow { display: block; text-transform: uppercase; letter-spacing: 0.12em; font-size: clamp(0.8rem, 0.8vw, 0.85rem); color: var(--wb-dim); font-weight: 600; }
 .waitboard-token {
   font-family: var(--font-display); font-weight: 800; letter-spacing: -0.04em; line-height: 0.95;
   font-variant-numeric: tabular-nums; font-size: clamp(2.6rem, 7vw, 6rem);
 }
-.waitboard-token.is-idle { color: var(--wb-dim); opacity: 0.5; }
+/* An idle card's token used to be `--wb-dim` at 50% opacity: 2.64:1 against the card, under the
+   3:1 floor for large text, on the largest thing in the column. `--wb-dim` at full strength is
+   5.93:1 and still reads as "nothing here" beside the white token on a working column.
+   tests/board-contrast.test.mjs recomputes both numbers from these literals. */
+.waitboard-token.is-idle { color: var(--wb-dim); }
 .waitboard-strip { display: grid; gap: 6px; }
 .waitboard-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .waitboard-chip {
@@ -3112,10 +3120,10 @@ body[data-modal='true'] .syncbar { display: none; }
   font-variant-numeric: tabular-nums; font-weight: 700; font-size: clamp(0.85rem, 1.5vw, 1.35rem);
 }
 .waitboard-chip.more { color: var(--wb-dim); font-weight: 600; }
-.waitboard-none { color: var(--wb-dim); font-size: clamp(0.78rem, 1.1vw, 0.95rem); }
+.waitboard-none { color: var(--wb-dim); font-size: clamp(0.8rem, 1.1vw, 0.95rem); }
 .waitboard-col-foot {
   display: flex; justify-content: space-between; gap: 8px; color: var(--wb-dim);
-  font-size: clamp(0.68rem, 0.95vw, 0.85rem); border-top: 1px solid var(--wb-line); padding-top: 6px;
+  font-size: clamp(0.8rem, 0.95vw, 0.85rem); border-top: 1px solid var(--wb-line); padding-top: 6px;
 }
 
 .waitboard-empty {
@@ -3125,7 +3133,12 @@ body[data-modal='true'] .syncbar { display: none; }
 .waitboard-empty b { font-size: clamp(1.1rem, 2.4vw, 2rem); font-weight: 700; }
 .waitboard-empty span { color: var(--wb-dim); font-size: clamp(0.8rem, 1.2vw, 1rem); }
 
-.waitboard-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--wb-dim); font-size: clamp(0.7rem, 1vw, 0.9rem); }
+.waitboard-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--wb-dim); font-size: clamp(0.8rem, 1vw, 0.9rem); }
+/* The board is now read on a phone as often as from across a lounge — `/board/<slug>` is a link a
+   clinic sends on WhatsApp — and every label on it was sized for 1920px. Their floors were 9.6px
+   ("Now serving"), 10.9px (the counts) and 11.2px (the footer); on a 390px screen the floor is what
+   wins, so those were the sizes a phone actually got. The floors are 12.8px now, and the vw term
+   still carries each one up on a television. */
 .waitboard-wait { color: var(--wb-ink); opacity: 0.85; }
 .waitboard-age.is-stale { color: #f0b45a; font-weight: 600; }
 

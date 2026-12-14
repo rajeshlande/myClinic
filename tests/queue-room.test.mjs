@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ROOM_LIMIT, canCallNext, roomFullMessage, roomSeats, queueBoard, queueState, tokenLabel,
 } from '../src/lib/queue.mjs';
-import { ageText, boardSummary, clockText, deskColumns, isStale, publicColumns, BOARD_REFRESH_MS } from '../src/lib/waiting-board.mjs';
+import { ageText, boardAgeNote, boardSummary, clockText, deskColumns, isStale, publicColumns, BOARD_REFRESH_MS, BOARD_STALE_MS } from '../src/lib/waiting-board.mjs';
 import * as barrel from '../src/lib/logic.mjs';
 
 /*
@@ -249,7 +249,7 @@ test('the display is a room-sized board, not a card, and it is the same board th
   assert.match(view, /Please wait in the lounge until staff call you by name/, 'never direct a waiting patient in before a call');
   assert.match(view, /Now serving/, 'the token in the room is the largest thing on the board');
   assert.match(view, /requestFullscreen/, 'a tablet or television can take the whole screen');
-  assert.match(view, /isStale|stopped updating/, 'a board that has gone quiet says so');
+  assert.match(view, /boardAgeNote/, 'a board that has gone quiet says so, from one tested line');
   assert.doesNotMatch(view, /patientOf|full_name|phone|booking_ref|reason/, 'nothing but numbers and doctor names');
   assert.match(view, /Called next/, 'the waiting strip is part of the same board');
 
@@ -356,4 +356,159 @@ test('the limit is one constant, not a number repeated in the screens', () => {
   const q = code('src/pages/Queue.jsx');
   assert.doesNotMatch(q, /roomLimit:\s*2|< 2\b/, 'the screen must not invent its own limit');
   assert.equal((read('src/lib/queue.mjs').match(/export const ROOM_LIMIT = 2;/g) ?? []).length, 1);
+});
+
+/* ------------------------------------------------------------------ a quiet queue
+ *
+ * Stage D's critique of the board found the one sentence on it that was not true. The public
+ * board re-asks every 15s, so going quiet past `BOARD_STALE_MS` really is a fault and it says so.
+ * The desk's board does not poll — it is handed the queue the desk is working from — and a queue
+ * that stops changing on a quiet afternoon was being reported on the lounge television as a
+ * screen that had died. These pin the difference, because the failure is invisible to whoever
+ * writes it: it only appears in a room full of patients, ninety seconds after the last token.
+ */
+test('a quiet queue is not a dead screen: the age line knows which board it is on', () => {
+  const t0 = 1_000_000;
+
+  // The public board polls. Its last answer being old is a real fault, and it says so.
+  const silent = { updatedAt: t0, now: t0 + BOARD_STALE_MS + 1 };
+  assert.deepEqual(boardAgeNote(silent), { stale: true, text: 'This screen has stopped updating — ask at the desk.' });
+  assert.equal(boardAgeNote({ updatedAt: t0, now: t0 + BOARD_STALE_MS }).stale, false, 'the threshold is not off by one');
+
+  // The desk's board does not. Six hours of an unchanged queue is a clinic with nothing new to say.
+  for (const gap of [BOARD_STALE_MS + 1, 20 * 60_000, 6 * 3_600_000]) {
+    const note = boardAgeNote({ updatedAt: t0, now: t0 + gap, polling: false });
+    assert.equal(note.stale, false, `the desk board claimed to be stale after ${gap} ms`);
+    assert.doesNotMatch(note.text, /stopped updating|ask at the desk/, 'and told the room to go and ask');
+    assert.match(note.text, /follows this desk/, 'it says what the numbers follow instead');
+  }
+
+  // Fresh numbers on either board: the age, and a promise only where the promise is kept.
+  assert.deepEqual(boardAgeNote({ updatedAt: t0, now: t0 + 5_000 }),
+    { stale: false, text: 'Numbers from 5 s ago · updates by itself' });
+  assert.deepEqual(boardAgeNote({ updatedAt: t0, now: t0 + 5_000, refreshing: true }),
+    { stale: false, text: 'Numbers from 5 s ago · refreshing' });
+  assert.deepEqual(boardAgeNote({ updatedAt: t0, now: t0 + 5_000, polling: false, refreshing: true }),
+    { stale: false, text: 'Numbers from 5 s ago · follows this desk' },
+    'a board that does not poll never claims to be refreshing');
+
+  // No numbers at all is the empty note, not a claim about staleness.
+  assert.deepEqual(boardAgeNote({ updatedAt: null, emptyNote: 'Nothing today.' }), { stale: false, text: 'Nothing today.' });
+  assert.deepEqual(boardAgeNote({}), { stale: false, text: '' });
+  assert.deepEqual(boardAgeNote(), { stale: false, text: '' }, 'and no argument is an empty board, not a crash');
+
+  // The wiring: the desk opts out, the public board does not have to.
+  assert.match(code('src/pages/Queue.jsx'), /polling=\{false\}/, 'the desk board declares that it is not a poller');
+  assert.doesNotMatch(code('src/pages/WaitingBoard.jsx'), /polling=\{false\}/, 'the public board polls, and keeps the alarm');
+});
+
+/*
+ * The veto, part one: the shape the board is built from is closed.
+ *
+ * A design pass cannot put a patient on the wall without changing this test, because a field it
+ * could read would have to be a key here first. `serving`, `next`, `expected`, `done` and `issued`
+ * are numbers; `name` and `specialty` are the doctor's, and the doctor is who a token belongs to.
+ */
+test('a column is nine keys, and none of them can hold a patient', () => {
+  const keys = ['id', 'name', 'specialty', 'color', 'serving', 'next', 'expected', 'done', 'issued'];
+  assert.deepEqual(Object.keys(deskColumns(boardOf(twoInRoom))[0]).sort(), [...keys].sort());
+  const pub = publicColumns({ doctors: [{ id: 'd1', name: 'Dr One', specialty: 'General Physician', serving: 7, called: [8], waiting: [10, 11], done: 1, issued: 3 }] });
+  assert.deepEqual(Object.keys(pub[0]).sort(), [...keys].sort());
+  assert.deepEqual(pub[0].next, [8], 'only checked-in tokens are called next');
+  assert.equal(pub[0].expected, 2, 'the ones who have not arrived are a count, never numbers');
+  for (const key of ['serving', 'expected', 'done', 'issued']) {
+    assert.equal(typeof pub[0][key], 'number', `${key} is a number`);
+  }
+  assert.ok(pub[0].next.every((n) => typeof n === 'number'), 'and the tokens are numbers');
+});
+
+/*
+ * The veto, part two: the board is rendered, and every word it prints is accounted for.
+ *
+ * `tests/design-waivers.test.mjs` says a waiver has to be read on the line the detector reads;
+ * this says the same about a sentence. The allowed vocabulary below is the whole of what a
+ * waiting room may be told, and anything else that appears on that screen has to be added here on
+ * purpose — which is the moment somebody asks whether it belongs on a wall.
+ */
+test('the board prints nothing but numbers, doctor names, and sentences listed here', async () => {
+  const { createServer } = await import('./helpers/vite-server.mjs');
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
+  try {
+    const { default: WaitingBoardView } = await server.ssrLoadModule('/src/components/WaitingBoardView.jsx');
+    const el = React.createElement;
+
+    // The sentences the board owns, and the only ones it may own.
+    const OWN_SENTENCES = [
+      '· Waiting room',
+      'Now serving',
+      'Called next',
+      'None waiting',
+      'yet to arrive',
+      'seen',
+      'Please wait in the lounge until staff call you by name. A token number on its own is not a call.',
+      'This screen has stopped updating — ask at the desk.',
+      'Numbers from',
+      '· updates by itself',
+      '· refreshing',
+      '· follows this desk',
+      'The numbers on this screen are unavailable. Ask at the desk.',
+      'No doctors on the board right now.',
+      'Ask at the desk.',
+      'Loading the queue…',
+      'No tokens have been issued today.',
+    ];
+    // Everything else on the screen is either one of these words or came from the payload.
+    const fromData = ['Sunrise', 'Clinic', 'Dr', 'One', 'General', 'Physician', 'Monday', 'Dec'];
+    // `ageText()` is the board's only formatter, and these are all the words it can produce.
+    const fromFormatting = ['just', 'now', 's', 'min', 'h', 'ago'];
+
+    const words = (html) => html
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&amp;/g, '&')
+      .split(/\s+/)
+      .map((w) => w.trim())
+      .filter(Boolean)
+      .map((w) => w.replace(/^[·—–,.;:]+|[·—–,.;:]+$/g, ''))
+      .filter(Boolean);
+
+    const allowed = new Set([
+      ...words(OWN_SENTENCES.join(' ')).map((w) => w.toLowerCase()),
+      ...fromData.map((w) => w.toLowerCase()),
+      ...fromFormatting,
+    ]);
+    const isNumber = (w) => /^[0-9]+$/.test(w) || /^T-[0-9]+$/.test(w) || /^\+[0-9]+$/.test(w) || /^[0-9]{2}:[0-9]{2}$/.test(w);
+
+    const columns = [{
+      id: 'd1', name: 'Dr One', specialty: 'General Physician', color: '', serving: 9, next: [10, 11], expected: 2, done: 3, issued: 9,
+    }];
+    const full = renderToStaticMarkup(el(WaitingBoardView, {
+      clinic: 'Sunrise Clinic', columns, dayIso: '2026-12-14', updatedAt: Date.now(), polling: false,
+    }));
+    const strange = words(full).filter((w) => !isNumber(w) && !allowed.has(w.toLowerCase()));
+    assert.deepEqual(strange, [], `the board printed words no one agreed to: ${strange.join(' | ')}`);
+
+    // The three states a stranger can land on, rendered rather than described.
+    const empty = renderToStaticMarkup(el(WaitingBoardView, { clinic: 'Sunrise Clinic', columns: [], loading: true }));
+    assert.match(empty, /Loading the queue…/);
+    const none = renderToStaticMarkup(el(WaitingBoardView, { columns: [], dayIso: '2026-12-14', updatedAt: Date.now() }));
+    assert.match(none, /No doctors on the board right now/);
+    const broken = renderToStaticMarkup(el(WaitingBoardView, { columns, updatedAt: Date.now(), error: 'This clinic has not switched its waiting room on yet.' }));
+    assert.match(broken, /This clinic has not switched its waiting room on yet/);
+    assert.match(broken, /The numbers on this screen are unavailable. Ask at the desk./);
+
+    // And the veto that matters most: a payload carrying a patient still prints nothing of it.
+    const poisoned = [{
+      id: 'd1', name: 'Dr One', specialty: 'General Physician', color: '', serving: 9, next: [10], expected: 1, done: 0, issued: 9,
+      patient_name: 'Asha Rao', full_name: 'Asha Rao', phone: '98200 11223', booking_ref: 'SUNR-4K7P2QXF', reason: 'fever since yesterday',
+      patient_id: 'p9',
+    }];
+    const html = renderToStaticMarkup(el(WaitingBoardView, { clinic: 'Sunrise Clinic', columns: poisoned, dayIso: '2026-12-14', updatedAt: Date.now() }));
+    for (const secret of ['Asha', 'Rao', '98200', 'SUNR-4K7P2QXF', 'fever']) {
+      assert.equal(html.includes(secret), false, `the board rendered "${secret}" from a field it does not own`);
+    }
+  } finally {
+    await server.close();
+  }
 });
