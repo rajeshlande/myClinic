@@ -44,8 +44,8 @@ export function describeInviteSendError(error) {
     not_signed_in: 'Sign in again, then send the invitation.',
     expired: 'That invitation has expired. Withdraw it and invite the address again.',
     already_accepted: 'That invitation has already been accepted — there is nothing left to send.',
-    just_sent: 'That invitation went out less than a minute ago. Wait a minute before sending it again.',
-    too_many: 'That invitation has been sent five times. Withdraw it and invite the address again.',
+    just_sent: 'That invitation was attempted less than a minute ago. Wait a minute and try again.',
+    too_many: 'That invitation has been delivered five times. Withdraw it and invite the address again.',
     site_url_missing: 'The send-invite function has no MYCLINIC_SITE_URL, so the invitation has nowhere to point. Set it on the function and redeploy.',
     not_configured: 'The send-invite function is deployed without its Supabase keys. Check its secrets, then send again.',
     send_failed: 'The invitation was not sent — the mail server refused it. Nothing is lost, and copy-the-link still works.',
@@ -94,24 +94,29 @@ export async function readInviteSendResponse(result) {
   return invite;
 }
 
-/** Said plainly, on the row: was this invitation actually sent, and when. */
+/** Said plainly, on the row: was this invitation actually delivered, when, and how many attempts it took. */
 export function inviteDeliveryNote(invite, { now = new Date() } = {}) {
   if (!invite) return '';
   if (invite.accepted_at) return 'Accepted';
   const expires = invite.expires_at ? new Date(invite.expires_at) : null;
   if (expires && expires.getTime() <= now.getTime()) return 'Expired';
-  const count = Number(invite.send_count ?? 0);
+  // `send_count` counts deliveries and `attempt_count` counts attempts (schema 44). The sentence has to keep them
+  // apart: "5 tries" about a mail server that refused everything is a different thing from five invitations that
+  // arrived, and 1.62.0 said the same word for both.
+  const delivered = Number(invite.send_count ?? 0);
+  const attempts = Number(invite.attempt_count ?? 0);
   if (invite.last_send_error) {
-    return count > 1 ? `Last attempt failed · ${count} tries` : 'Last attempt failed';
+    if (attempts > 1) return `Not delivered · ${attempts} attempts`;
+    return delivered > 0 ? 'Last attempt failed' : 'Not delivered';
   }
   // Nothing was emailed — which is the normal case for a clinic that sends the link itself, so the column says
   // what happened instead of implying a queue that is still trying.
-  if (!invite.sent_at) return 'Not emailed — link only';
+  if (!invite.sent_at) return attempts > 0 ? 'Not delivered — link only' : 'Not emailed — link only';
   const when = new Date(invite.sent_at);
   const sameDay = when.toDateString() === now.toDateString();
   const time = when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   const day = when.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  return count > 1 ? `Sent ${count}× · last ${sameDay ? time : day}` : `Sent ${sameDay ? time : day}`;
+  return delivered > 1 ? `Sent ${delivered}× · last ${sameDay ? time : day}` : `Sent ${sameDay ? time : day}`;
 }
 
 /**

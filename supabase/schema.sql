@@ -94,6 +94,7 @@
 --    41  one licence authority, not the browser v1.59.0
 --    42  the queue is server-confirmed        v1.61.0
 --    43  an invitation that arrives           v1.62.0
+--    44  an attempt is not a send            v1.64.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -11903,5 +11904,118 @@ begin
     notes = 'an invitation arrives: the owner presses Send, the send-invite function posts the mail through Supabase Auth, and the invitation records when it went, how many times and why the last attempt failed. The record is written by a service-role function, so the screen shows a delivery, not a button press. Copy-the-link stays as the fallback that always works'
    where schema_version < 43;
 end $migration43$;
+
+commit;
+
+-- =====================================================================================================
+-- §44 · AN ATTEMPT IS NOT A SEND (schema 44)
+-- =====================================================================================================
+-- Schema 43 counted *attempts* in `send_count` — the same column the five-send ceiling reads — so five
+-- refusals from a mail server that was not configured yet used up an invitation that had never been delivered
+-- to anybody. The sixth press said "this invitation has been sent 5 times already", which was false twice
+-- over: nothing was sent, and the invitation was now permanently unsendable behind a message that lied.
+--
+-- The two facts were always different. A send is something that arrived; an attempt is something the clinic
+-- tried. So they get their own columns, and the ceiling keeps meaning what it says:
+--
+--   send_count        confirmed deliveries        the five-send ceiling reads this
+--   attempt_count     attempts, of any kind       what the screen shows when a clinic is stuck on a
+--                                                 mail server, and what the one-a-minute spacing reads
+--   last_attempt_at   when we last tried, either way
+--
+-- One backfill decision, stated because it is a judgement and not arithmetic: on schema 43 a row with a
+-- `sent_at` had a count that mixed deliveries and failures, and there is no way to take the failures back out.
+-- A row that was ever delivered is set to 1 ("at least one"), and a row that was never delivered is set to 0 —
+-- which releases every invitation that a broken mailer had locked, correctly, because no address ever heard
+-- from us on them. Neither number can overstate a delivery, which is the direction that matters.
+do $migration44$
+begin
+  if public.app_schema_version() >= 44 then
+    return;
+  end if;
+
+  execute $sql44a$
+  alter table public.invites add column if not exists last_attempt_at timestamptz;
+  alter table public.invites add column if not exists attempt_count integer not null default 0;
+
+  comment on column public.invites.send_count is
+    'confirmed deliveries — the five-send ceiling reads this and nothing else';
+  comment on column public.invites.attempt_count is
+    'attempts of any kind, delivered or refused — a broken mail server must not burn an invitation nobody received';
+  comment on column public.invites.last_attempt_at is
+    'the last attempt, delivered or refused; the one-a-minute spacing reads this';
+
+  -- unconditional-update: this backfill is about every invitation that exists, once, at the moment schema 44
+  -- lands — there is no predicate that would make it safer, and a row left out would keep a count that mixes
+  -- deliveries with refusals, which is the thing this level exists to stop.
+  update public.invites
+     set attempt_count = greatest(attempt_count, coalesce(send_count, 0)),
+         last_attempt_at = coalesce(last_attempt_at, sent_at),
+         send_count = case when sent_at is null then 0 else 1 end;
+
+  create or replace function public.record_invite_delivery(
+    p_invite uuid,
+    p_ok boolean,
+    p_error text default ''
+  ) returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_row public.invites;
+    v_note text := left(btrim(coalesce(p_error, '')), 300);
+    v_last timestamptz;
+  begin
+    if p_invite is null then
+      raise exception 'an invitation is required' using errcode = '22023';
+    end if;
+
+    select * into v_row from public.invites i where i.id = p_invite for update;
+    if v_row.id is null then
+      raise exception 'no such invitation' using errcode = 'P0002';
+    end if;
+    if v_row.accepted_at is not null then
+      raise exception 'this invitation was already accepted — there is nothing left to send'
+        using errcode = '22023';
+    end if;
+    if v_row.expires_at <= now() then
+      raise exception 'this invitation has expired — withdraw it and invite the address again'
+        using errcode = '22023';
+    end if;
+    if v_row.send_count >= 5 then
+      raise exception 'this invitation has been delivered % times already — withdraw it and invite the address again',
+        v_row.send_count using errcode = '22023';
+    end if;
+
+    -- Spacing is about attempts, not deliveries: hammering a mail server that keeps refusing is exactly the
+    -- loop the limit exists to stop, and a refused attempt is the one that needs the pause most.
+    v_last := coalesce(v_row.last_attempt_at, v_row.sent_at);
+    if v_last is not null and now() - v_last < interval '60 seconds' then
+      raise exception 'this invitation was attempted less than a minute ago — wait a minute and try again'
+        using errcode = '22023';
+    end if;
+
+    update public.invites
+       set sent_at = case when p_ok then now() else v_row.sent_at end,
+           last_attempt_at = now(),
+           send_count = case when p_ok then v_row.send_count + 1 else v_row.send_count end,
+           attempt_count = v_row.attempt_count + 1,
+           last_send_error = case when p_ok then '' else v_note end
+     where id = v_row.id
+     returning * into v_row;
+
+    return jsonb_build_object('invite', to_jsonb(v_row), 'sent', p_ok, 'error', v_row.last_send_error);
+  end $fn$;
+
+  revoke all on function public.record_invite_delivery(uuid, boolean, text) from public, anon, authenticated;
+  grant execute on function public.record_invite_delivery(uuid, boolean, text) to service_role;
+  $sql44a$;
+
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (44, 'attempt-is-not-a-send', '1.64.0',
+          'invites gains attempt_count and last_attempt_at. send_count now counts confirmed deliveries only, so the five-send ceiling can no longer be spent by a mail server that was never configured — a refused attempt increments attempt_count, records last_send_error, and leaves the invitation sendable. Spacing moved to last_attempt_at, so a refusing server is rate-limited too. Rows from schema 43 are backfilled to the only values that cannot overstate a delivery: 1 where a send was recorded, 0 where none ever was')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 44, applied_at = now(),
+    notes = 'an attempt is not a send: a refused mail attempt is recorded, rate-limited and leaves the invitation usable, while the five-send ceiling counts deliveries the clinic actually made'
+   where schema_version < 44;
+end $migration44$;
 
 commit;

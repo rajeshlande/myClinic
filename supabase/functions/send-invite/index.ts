@@ -39,7 +39,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.119.0';
 
-const FUNCTION_VERSION = '1.63.1';
+const FUNCTION_VERSION = '1.64.0';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -123,9 +123,12 @@ Deno.serve(async (req: Request) => {
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
+  // `select *` on purpose: this function may be deployed before §44 is pasted into the project, and naming
+  // `attempt_count` in a select would turn a database that is one schema behind into a 500. The columns it
+  // reads are explained where they are used, and every one of them is optional.
   const { data: invite, error: readError } = await admin
     .from('invites')
-    .select('id, clinic_id, email, role, full_name, token, accepted_at, expires_at, sent_at, send_count')
+    .select('*')
     .eq('id', inviteId)
     .maybeSingle();
   if (readError) return refuse('read_failed', 'The invitation could not be read.', 500, { err: readError.message });
@@ -148,11 +151,18 @@ Deno.serve(async (req: Request) => {
   if (new Date(invite.expires_at).getTime() <= Date.now()) {
     return refuse('expired', 'That invitation has expired. Withdraw it and invite the address again.', 409);
   }
-  if (Number(invite.send_count ?? 0) >= 5) {
-    return refuse('too_many', 'That invitation has been sent five times. Withdraw it and invite the address again.', 429);
+  // Two different facts, two different columns (schema 44). A delivery is what the ceiling counts; an attempt is
+  // what the pause counts. On a schema-43 database `attempt_count` does not exist, and there `send_count` held
+  // attempts — so it is the honest fallback rather than zero.
+  const delivered = Number(invite.send_count ?? 0);
+  const lastAttempt = invite.last_attempt_at ?? invite.sent_at ?? null;
+  if (delivered >= 5) {
+    return refuse('too_many', 'That invitation has been delivered five times. Withdraw it and invite the address again.', 429);
   }
-  if (invite.sent_at && Date.now() - new Date(invite.sent_at).getTime() < 60_000) {
-    return refuse('just_sent', 'That invitation went out less than a minute ago. Wait a minute before sending it again.', 429);
+  if (lastAttempt && Date.now() - new Date(lastAttempt).getTime() < 60_000) {
+    // Wording matters here: on 1.62.0 this said "went out", which was untrue whenever the mail server had just
+    // refused the attempt. An attempt is attempted.
+    return refuse('just_sent', 'That invitation was attempted less than a minute ago. Wait a minute and try again.', 429);
   }
 
   const { data: clinic } = await admin.from('clinics').select('name').eq('id', invite.clinic_id).maybeSingle();

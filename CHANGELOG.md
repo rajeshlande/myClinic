@@ -3,6 +3,28 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.64.0] — 2026-12-11 · schema 44
+
+**An attempt is not a send.** Schema 43 counted *attempts* in `send_count`, the same column the five-send ceiling
+reads. So a mail server that was not configured yet — exactly the state this project was in all day — burned an
+invitation on five refusals that never reached anybody, and the sixth press said *"this invitation has been sent 5
+times already"*. That sentence was false twice over: nothing was sent, and the invitation was now permanently
+unsendable behind a message that lied about why.
+
+- **`send_count` counts deliveries; `attempt_count` counts attempts.** The ceiling reads the first, the one-a-minute
+  pause reads `last_attempt_at`. A refused attempt is still recorded, still shows on the row, and leaves the
+  invitation sendable — because a clinic fixing its SMTP must not have to withdraw and re-create every invitation
+  it tried in the meantime.
+- **The pause applies to attempts.** Hammering a mail server that keeps refusing is precisely the loop the limit
+  exists to stop, and 43's pause compared `sent_at`, which a failure never set — so failures were not paced at all.
+- **The words changed with the meaning**: *"was attempted less than a minute ago"*, *"has been delivered five
+  times"*. `inviteDeliveryNote` shows `Not delivered · 4 attempts`, never a count that mixes the two.
+- **Schema 43 rows are backfilled conservatively** — 1 where a delivery was recorded, 0 where none ever was, which
+  releases every invitation a broken mailer had locked. Neither value can overstate a delivery.
+- **The function stays compatible with a database one level behind**: it reads `select *` and falls back to
+  `send_count` where `attempt_count` is absent, so deploying 1.64.0 before pasting §44 does not 500.
+- §44 in `supabase/schema.sql` (paste it), six new pgLite checks, 1,226 tests.
+
 ## [1.63.2] — 2026-12-11 · schema 43 (no migration)
 
 **The platform's refusal, in the owner's language.** `send-invite` is deployed, so the gateway is now the first

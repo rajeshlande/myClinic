@@ -129,6 +129,7 @@ For this branch, the expected installed version is `22`, with a migration ledger
 | 41 | §41 | No browser writes a licence: `insert/update/delete` on `clinic_subscriptions` revoked from `anon` and `authenticated`, the owner write policy dropped, the read policy kept. A `BEFORE UPDATE` trigger allows three writers — `authority` (downward only, its own bookkeeping columns, monotonic capability token so a replayed answer cannot outrank a live one), `clinic` (a signed-in owner through an RPC, refused when bound) and `admin` (the SQL editor or a service-role script, recorded in `license_events`). `apply_keyless_grant()` is the only upward door: `service_role` only, one single-use receipt in `authority_grants`. `request_license_refresh()` queues a check for the Edge Function, one a minute. `license_state()` gains `sync_requested_at` and keeps its `authority` block; `apply_authority_license()`, `clinic_can_write()` and `plan_seat_limit()` are unchanged |
 | 42 | §42 | The queue is server-confirmed: `set_appointment_status()` moves one token (arrived, called in, completed, no-show) with the row locked `for update`, the same per-doctor/day advisory lock `book_appointment()` takes, a state machine that decides what may follow what (`completed`/`cancelled` final, a no-show reinstatable), `p_expected` so a stale board is refused rather than overwriting, idempotent when the state is unchanged, and the room limit read from `queue_room_limit()` (2) instead of trusted from the browser. The clinic licence is still enforced, and the `[Arrived late HH:MM]` marker is written where `token-policy.mjs` reads it |
 | 43 | §43 | An invitation arrives: `invites` gains `sent_at`, `send_count`, `last_send_error`, written only by `record_invite_delivery()` — `service_role` only, refused for an accepted or expired invitation, capped at five attempts and one a minute. The `send-invite` Edge Function posts the mail through Supabase Auth, which needs a **custom SMTP server** (Authentication → Emails → SMTP Settings) and the `MYCLINIC_SITE_URL` secret; the browser never sees a mail credential |
+| 44 | §44 | An attempt is not a send: `invites` gains `attempt_count` and `last_attempt_at`, and `send_count` now counts **confirmed deliveries only** — so five refusals from a mail server that was never configured can no longer spend the five-send ceiling and lock an invitation nobody received. A refused attempt still records `last_send_error`, and the one-a-minute pause now reads `last_attempt_at`, so a refusing server is paced too. Rows from schema 43 are backfilled to the only values that cannot overstate a delivery: 1 where `sent_at` was set, 0 where it never was |
 
 Confirm the licensing and branding objects exist:
 
@@ -248,7 +249,8 @@ nothing is pasted into a build, and the app bundle contains no mail credential (
 asserts that `src/` never references a service key or an admin API).
 
 With both in place, *Send by email* on an invitation's row posts the mail, and the row then says `Sent 4:10 pm` —
-or names the reason the last attempt failed, capped at five attempts and one a minute. **Deploying this function is
+or names the reason the last attempt failed — capped at five *deliveries* and one *attempt* a minute (schema 44), so a
+mail server that refuses cannot spend the ceiling an invitation nobody received. **Deploying this function is
 not required for invitations to work**, and nothing in the app depends on it.
 
 ### Two-step verification (required for an owner)

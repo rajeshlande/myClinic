@@ -93,6 +93,17 @@ test('the delivery note says what happened, not what was hoped', () => {
     'Last attempt failed');
   assert.equal(inviteDeliveryNote({ accepted_at: now.toISOString() }, { now }), 'Accepted');
   assert.equal(inviteDeliveryNote({ expires_at: '2026-12-01T00:00:00Z' }, { now }), 'Expired');
+
+  // Schema 44: attempts and deliveries are different facts, and the column must not blur them. A mail server
+  // that refused four times produced nothing; an invitation delivered twice did.
+  assert.equal(inviteDeliveryNote({ send_count: 0, attempt_count: 4, last_send_error: 'smtp_not_authorised: x' }, { now }),
+    'Not delivered · 4 attempts');
+  assert.equal(inviteDeliveryNote({ send_count: 0, attempt_count: 1, last_send_error: 'smtp_not_authorised: x' }, { now }),
+    'Not delivered');
+  assert.equal(inviteDeliveryNote({ send_count: 0, attempt_count: 2 }, { now }), 'Not delivered — link only');
+  assert.match(inviteDeliveryNote({ sent_at: now.toISOString(), send_count: 2, attempt_count: 5 }, { now }), /^Sent 2×/, );
+  // A database still on schema 43 has no attempt_count at all, and the sentence must not become "undefined".
+  assert.equal(inviteDeliveryNote({ send_count: 3, last_send_error: 'send_failed: x' }, { now }), 'Last attempt failed');
   assert.equal(inviteDeliveryNote(null), '');
 });
 

@@ -1518,6 +1518,52 @@ const capped = await refuse('select public.record_invite_delivery($1, true, $2)'
 check('and five attempts is the ceiling — a broken mailer ends in a message, not a loop',
   /five times|5 times/.test(capped), capped || 'ALLOWED');
 
+// ---- schema 44 · an attempt is not a send
+// Schema 43 counted attempts in the column the five-send ceiling reads, so a mail server that was not configured
+// yet could burn an invitation nobody ever received — and then say "sent 5 times" about it. The rule now: a
+// refused attempt is recorded, paced and survivable; only a delivery spends the ceiling.
+const freshInvite = async (email) => (await operatorRows(
+  `insert into public.invites (clinic_id, email, role, token, expires_at)
+   values ($1, $2, 'frontdesk', gen_random_uuid(), now() + interval '14 days') returning id`, [clinicA, email]))[0].id;
+
+const honestInvite = await freshInvite('honest@qa.local');
+const refusedOnce = await rows('select public.record_invite_delivery($1, false, $2) as r',
+  [honestInvite, 'smtp_not_authorised: email address not authorized']);
+check('a refused attempt counts as an attempt and not as a send',
+  refusedOnce[0].r?.invite?.attempt_count === 1 && refusedOnce[0].r?.invite?.send_count === 0
+  && refusedOnce[0].r?.invite?.sent_at === null && refusedOnce[0].r?.invite?.last_attempt_at,
+  JSON.stringify({ attempts: refusedOnce[0].r?.invite?.attempt_count, sends: refusedOnce[0].r?.invite?.send_count }));
+
+const refusedAgain = await refuse('select public.record_invite_delivery($1, false, $2)', [honestInvite, 'again']);
+check('a refused attempt is paced too — the loop the limit exists to stop is the refusing one',
+  /attempted less than a minute ago/.test(refusedAgain), refusedAgain || 'ALLOWED');
+
+// Five refusals, an hour apart, then a sixth attempt that must still be allowed to try.
+for (let i = 0; i < 5; i += 1) {
+  await operatorRows("update public.invites set last_attempt_at = now() - interval '2 minutes' where id = $1", [honestInvite]);
+  await rows('select public.record_invite_delivery($1, false, $2) as r', [honestInvite, `refusal ${i + 2}`]);
+}
+const afterFiveRefusals = (await operatorRows('select send_count, attempt_count from public.invites where id = $1', [honestInvite]))[0];
+check('five refusals leave the invitation sendable, with the attempts on the record',
+  Number(afterFiveRefusals.send_count) === 0 && Number(afterFiveRefusals.attempt_count) === 6,
+  JSON.stringify(afterFiveRefusals));
+
+await operatorRows("update public.invites set last_attempt_at = now() - interval '2 minutes' where id = $1", [honestInvite]);
+const deliveredAtLast = await rows('select public.record_invite_delivery($1, true, $2) as r', [honestInvite, '']);
+check('and a delivery after them is refused by nothing',
+  deliveredAtLast[0].r?.sent === true && deliveredAtLast[0].r?.invite?.send_count === 1
+  && deliveredAtLast[0].r?.invite?.attempt_count === 7,
+  JSON.stringify({ sends: deliveredAtLast[0].r?.invite?.send_count, attempts: deliveredAtLast[0].r?.invite?.attempt_count }));
+
+const trulyCapped = await freshInvite('capped44@qa.local');
+await operatorRows("update public.invites set send_count = 5, last_attempt_at = now() - interval '2 minutes' where id = $1", [trulyCapped]);
+const capped44 = await refuse('select public.record_invite_delivery($1, true, $2)', [trulyCapped, '']);
+check('five deliveries is the ceiling, and the words say delivered rather than attempted',
+  /delivered 5 times/.test(capped44), capped44 || 'ALLOWED');
+
+const level44 = (await rows('select public.app_schema_version() as v'))[0].v;
+check('the schema says 44', level44 === 44, `version ${level44}${level44 === 44 ? '' : ' — paste §44 into the project'}`);
+
 await db.exec('reset role');
 await db.close();
 console.log(failures.length ? `\nschema-pglite: ${failures.length} failed` : '\nschema-pglite: all checks passed');
