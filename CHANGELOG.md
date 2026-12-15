@@ -3,6 +3,32 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.86.0] — 2026-12-15 · schema 50
+
+**The ping, and the reason it has no scheduler in it.** You said: *no cron; once a token is called, check the token and
+send the push.* That sentence has an architectural consequence worth writing down, because it removes the worst risk in
+the whole feature: **a scheduler would have to discover that a token was called, 1,440 times a day, to learn something
+the desk could simply have said.** The call is a button. So the intent is written in the same transaction that writes
+the call, and the desk's own request sends it.
+
+| | |
+|---|---|
+| **the intent** | an `after update of status` trigger on `appointments` writes one `push_outbox` row when a token goes `in-consult`. `unique (appointment_id, kind, day)` is the whole "once" rule — the button pressed twice writes the same row twice-over |
+| **the subscription** | `push_subscriptions` holds one device endpoint against one appointment: `p256dh`, `auth`, the booking day, and **nothing about a person**. It dies with the booking (`on delete cascade`) and with its day (deleted by the drain) |
+| **the proof** | `push_subscribe` binds an endpoint to a token only with the booking reference the patient already holds, or its last eight characters (§23). A guessed endpoint cannot be attached to somebody else's number |
+| **the drain** | `push_drain(clinic)` claims pending rows with `for update skip locked` — two desks calling in the same second cannot both send one patient's ping — deletes expired subscriptions inline, and returns a payload of **a token number and a slug** |
+| **no cron** | there is no schedule, no job, no scan. Pending work only exists while staff are in the app, which is exactly when it can be drained |
+
+**Nothing in this release is reachable from a browser.** RLS is on with **no policies at all** on both tables — a policy
+is a grant to somebody, and these are reachable only by the owner and the service role. The four functions are revoked
+from `public, anon, authenticated` and granted to `service_role`, so the anonymous surface stays at **ten**, and
+`tests/database-surface.test.mjs` still names all ten.
+
+**No notification is sent yet.** This is the schema half of §7 of the plan: the Edge Function (`waiting-push`, four
+actions), the service-worker `push` handler, the "Notify me when it's my turn" button and the iOS fallback are the next
+commit. The card is already complete without them — the poll carries the load, and the plan's rule is that a
+notification is a second channel over the same state and never the only one.
+
 ## [1.85.0] — 2026-12-15 · schema 49
 
 **The waiting room stops being a wall the patient reads and becomes a place they are in.** Schema 46 published today's

@@ -103,7 +103,7 @@ test('the file ends by taking back what its own header put there', () => {
   // the drops — and 1.85.0's paste put back ten policies and a legacy invite_staff overload that
   // §31–§40 had removed on purpose. The guard is unconditional on purpose: a guarded drop only runs
   // on the one paste that crosses its own level, and the header runs on all of them.
-  const tail = SQL.slice(SQL.lastIndexOf('end $migration49$;'));
+  const tail = SQL.slice(Math.max(...[...SQL.matchAll(/end \$migration\d+\$;/g)].map((m) => m.index)));
   const commits = tail.lastIndexOf('commit;');
   assert.ok(commits > 0, 'the file still ends in a commit');
 

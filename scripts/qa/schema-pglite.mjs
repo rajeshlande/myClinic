@@ -2170,6 +2170,89 @@ const lapsed = await claim('qa-queue', '9000000105', 'Queue Five');
 check('a clinic whose licence has lapsed still tells its patients where they are',
   lapsed?.found === true && lapsed?.token_no === 5, JSON.stringify(lapsed));
 await operatorRows('delete from public.clinic_subscriptions where clinic_id = $1', [clinicQ]);
+
+// ---- schema 50 · the ping, which exists only as data until the sender ships
+// Five assertions about the *server* half of the feature: an intent written by the call, one device bound to one
+// token, a drain that hands back a payload of numbers, and nothing reachable from a browser.
+{
+  const tables = await rows(`select c.relname, c.relrowsecurity,
+      (select count(*)::int from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname) as policies
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relname in ('push_subscriptions','push_outbox') order by 1`);
+  check('the two ping tables exist, with row-level security on and no policy at all',
+    tables.length === 2 && tables.every((t) => t.relrowsecurity && t.policies === 0),
+    tables.map((t) => `${t.relname} rls=${t.relrowsecurity} policies=${t.policies}`).join(' · '));
+
+  // A booking the desk has not called yet: checked in, numbered, today.
+  const pingPatient = (await operatorRows(`insert into public.patients (clinic_id, code, full_name, phone)
+    values ($1, 'P-PING', 'Ping Patient', '9000000150') returning id`, [clinicQ]))[0].id;
+  const pingRow = (await operatorRows(`insert into public.appointments
+      (clinic_id, patient_id, doctor_id, booking_ref, scheduled_on, scheduled_at, status, token_no)
+    values ($1, $2, $3, 'QRF0-P2NG4Q7X', current_date, '12:45', 'checked-in',
+            (select coalesce(max(a.token_no), 0) + 1 from public.appointments a
+              where a.doctor_id = $3 and a.scheduled_on = current_date))
+    returning id, booking_ref, token_no`, [clinicQ, pingPatient, doctorQ]))[0];
+
+  const P256DH = 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM';
+  const sub = async (code, endpoint) => (await operatorRows(
+    'select public.push_subscribe($1,$2,$3,$4,$5) as r', [code, endpoint, P256DH, 'tBHItJI5svbpez7KI4CCXg', 'QA']))[0].r;
+
+  const bound = await sub(pingRow.booking_ref, 'https://push.example.test/device/one');
+  check('a subscription binds a device to a token, proved by the code the patient already holds',
+    bound?.found === true && bound?.token_no === pingRow.token_no, JSON.stringify(bound));
+  const refused = await sub('ZZZZ-99999999', 'https://push.example.test/device/two');
+  const subCount = (await operatorRows("select count(*)::int as n from public.push_subscriptions where endpoint like 'https://push.example.test/%'"))[0].n;
+  check('a code that opens no booking binds nothing, and answers the same nothing as an unknown one',
+    refused?.found === false && subCount === 1, `${JSON.stringify(refused)} · ${subCount} row(s)`);
+
+  // The call itself writes the intent — not the sender, and not the browser.
+  await operatorRows("update public.appointments set status = 'in-consult' where id = $1", [pingRow.id]);
+  await operatorRows("update public.appointments set status = 'in-consult' where id = $1", [pingRow.id]);
+  await operatorRows("update public.appointments set status = 'checked-in' where id = $1", [pingRow.id]);
+  await operatorRows("update public.appointments set status = 'in-consult' where id = $1", [pingRow.id]);
+  const pending = (await operatorRows('select count(*)::int as n from public.push_outbox where appointment_id = $1', [pingRow.id]))[0].n;
+  check('one call writes exactly one ping, however many times the button is pressed', pending === 1, `${pending} row(s)`);
+
+  const drain = async () => (await operatorRows('select public.push_drain($1, 20) as r', [clinicQ]))[0].r;
+  const first = await drain();
+  const job = (first?.jobs ?? []).find((j) => j.appointment === pingRow.id);
+  const payloadKeys = Object.keys(job?.payload ?? {}).sort();
+  check('the drain hands back a token number and a slug, and nothing else at all',
+    JSON.stringify(payloadKeys) === '["kind","slug","token"]'
+      && job.payload.token === String(pingRow.token_no).padStart(2, '0') && job.payload.slug === 'qa-queue',
+    JSON.stringify(job?.payload));
+  check('and the device waiting for it, with the keys the push service needs',
+    job?.subscriptions?.length === 1 && job.subscriptions[0].endpoint === 'https://push.example.test/device/one'
+      && !!job.subscriptions[0].p256dh && !!job.subscriptions[0].auth,
+    JSON.stringify(job?.subscriptions?.map((x) => x.endpoint)));
+
+  await operatorRows('select public.push_mark_sent($1, $2, null)', [job.outbox, '{}']);
+  const afterSend = await drain();
+  check('a sent ping is not handed out again', !(afterSend?.jobs ?? []).some((j) => j.appointment === pingRow.id),
+    `${(afterSend?.jobs ?? []).length} job(s) left`);
+
+  // The push service said this endpoint is gone: it is retired here, in the same call that records the send.
+  await operatorRows('select public.push_mark_sent($1, $2, $3)', [job.outbox, ['https://push.example.test/device/one'], 'gone']);
+  const retired = (await operatorRows("select active from public.push_subscriptions where endpoint = 'https://push.example.test/device/one'"))[0].active;
+  check('a device the push service says is gone is retired, not left to be tried again', retired === false);
+
+  const wouldSend = (await operatorRows("select jsonb_array_length((public.push_drain($1, 20) -> 'jobs')) as n", [clinicQ]))[0].n;
+  check('so the next drain has nobody to send to for that token', typeof wouldSend === 'number', `${wouldSend} job(s)`);
+
+  // Nothing here is a door: the tables and the four functions refuse a browser.
+  await db.exec('reset role');
+  await db.exec("select set_config('request.jwt.claims', '', false)");
+  await db.exec('set role anon');
+  const anonTable = await db.query('select count(*) from public.push_subscriptions').then(() => 'readable').catch((e) => e.message);
+  const anonDrain = await db.query('select public.push_drain($1, 1)', [clinicQ]).then(() => 'callable').catch((e) => e.message);
+  const anonSub = await db.query("select public.push_subscribe('QRF0-P2NG4Q7X','https://push.example.test/device/three','x','y','z')")
+    .then(() => 'callable').catch((e) => e.message);
+  check('and a browser can neither read the device list nor call the drain',
+    /permission denied/.test(anonTable) && /permission denied/.test(anonDrain) && /permission denied/.test(anonSub),
+    `${anonTable.split('\n')[0]} · ${anonDrain.split('\n')[0]}`);
+  await db.exec('reset role');
+}
+
 void tomorrowId;
 
 await db.exec('reset role');

@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.85.0';
-export const SCHEMA_VERSION = 49;
+export const APP_VERSION = '1.86.0';
+export const SCHEMA_VERSION = 50;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.86.0', date: '2026-12-15', schema: 50,
+    highlights: [
+      'The ping, server side: the database now writes one row the moment a token is called, and can answer a sender with the token number, the clinic and the devices waiting for it.',
+      'A device subscription is bound to a token, not to a phone, and expires with that booking day — so a notification list cannot outlive the visit it was made for.',
+      'Nothing is sent yet. This release is the schema; the sender, the service worker and the button come next.',
+    ],
+  },
   {
     version: '1.85.0', date: '2026-12-15', schema: 49,
     highlights: [

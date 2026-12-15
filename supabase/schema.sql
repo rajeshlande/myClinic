@@ -42,6 +42,7 @@
 --  §28  the schema version is not public  metadata off the wire; guardian consent
 --  §48  the caller dimension is a hop  the edge's address, not the caller's claim
 --  §49  the waiting room, for the patient   their token, the count, the next two
+--  §50  the ping                             one call, one push, no scheduler
 --
 -- ── Versioning ───────────────────────────────────────────────────────────────
 --   `public.app_schema_version()` reports this schema. The app compares it with
@@ -102,6 +103,7 @@
 --    47  the boundary asks for the factor      v1.80.0
 --    48  the caller dimension is a hop        v1.83.0
 --    49  the waiting room, for the patient   v1.85.0
+--    50  the ping                            v1.86.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -13255,6 +13257,285 @@ begin
     notes = 'the waiting room, for the patient in it: two timestamps recorded now for an estimate that comes later, one arithmetic for serving, ahead and next, a narrow door on a phone number and a name, a wide door on the code the desk shares — and numbers only, as before'
    where schema_version < 49;
 end $migration49$;
+
+-- =====================================================================================================
+-- §50 · THE PING, FIRED BY THE CALL (schema 50)
+-- =====================================================================================================
+-- True Web Push, fired by the call. No `pg_cron`, no scheduled job, no per-minute scan: a scheduler
+-- would have to *discover* that a token was called 1,440 times a day, and the app already knows,
+-- because the call is a button. So the intent is written in the same transaction that writes the
+-- call, and the desk's own request sends it. Pending work only exists while staff are in the app,
+-- which is exactly when it can be drained.
+--
+-- Two tables and four functions. Nothing here is reachable from a browser: RLS on with no
+-- policies at all, and no execute grant to `anon` or `authenticated`. The only caller is the
+-- `waiting-push` Edge Function, which holds the service key and the VAPID private key.
+-- =====================================================================================================
+do $migration50$
+begin
+  if public.app_schema_version() >= 50 then
+    return;
+  end if;
+
+  -- ------------------------------------------------------------ 1. one subscription per device
+  -- The endpoint is a device identifier, so this table is not a patient record and must not become
+  -- one: it holds no name, no phone and no reason, and it dies with the booking (`on delete cascade`)
+  -- and with the booking's day (retired lazily by the drain — that is the whole of the "cleanup job").
+  create table if not exists public.push_subscriptions (
+    endpoint text primary key,
+    appointment_id uuid not null references public.appointments(id) on delete cascade,
+    clinic_id uuid not null references public.clinics(id) on delete cascade,
+    p256dh text not null,
+    auth text not null,
+    user_agent text not null default '',
+    expires_on date not null,
+    active boolean not null default true,
+    created_at timestamptz not null default now(),
+    last_seen_at timestamptz not null default now(),
+    constraint push_subscriptions_endpoint_shape check (char_length(endpoint) between 16 and 2048),
+    constraint push_subscriptions_keys_present check (char_length(p256dh) between 16 and 512 and char_length(auth) between 8 and 256)
+  );
+  create index if not exists push_subscriptions_appointment_idx on public.push_subscriptions (appointment_id);
+  create index if not exists push_subscriptions_expiry_idx on public.push_subscriptions (expires_on);
+  create index if not exists push_subscriptions_live_idx on public.push_subscriptions (appointment_id) where active;
+
+  -- ------------------------------------------------------------ 2. the intent, written by the call
+  -- `unique (appointment_id, kind, day)` is the whole "fire once" rule: a token that sits in the room
+  -- is called once, and the desk pressing the button twice writes the same row twice-over. A token
+  -- sent back out for a test and called again does not ping a second time either — that patient is
+  -- already in the building and already knows their number.
+  create table if not exists public.push_outbox (
+    id uuid primary key default gen_random_uuid(),
+    appointment_id uuid not null references public.appointments(id) on delete cascade,
+    clinic_id uuid not null references public.clinics(id) on delete cascade,
+    kind text not null default 'called',
+    day date not null,
+    token_no integer,
+    created_at timestamptz not null default now(),
+    sent_at timestamptz,
+    attempts integer not null default 0,
+    last_error text,
+    constraint push_outbox_kind_known check (kind in ('called')),
+    constraint push_outbox_once_per_call unique (appointment_id, kind, day)
+  );
+  create index if not exists push_outbox_pending_idx on public.push_outbox (clinic_id, day) where sent_at is null;
+
+  alter table public.push_subscriptions enable row level security;
+  alter table public.push_outbox enable row level security;
+  -- No policies, deliberately. A policy is a grant to somebody; these two tables are reachable by
+  -- the owner and the service role only, and by nothing that holds a browser key.
+  revoke all on public.push_subscriptions from public, anon, authenticated;
+  revoke all on public.push_outbox from public, anon, authenticated;
+  grant select, insert, update, delete on public.push_subscriptions to service_role;
+  grant select, insert, update, delete on public.push_outbox to service_role;
+
+  -- ------------------------------------------------------------ 3. the call is the trigger
+  -- A trigger rather than a line inside `set_appointment_status`: one copy of the rule, it catches
+  -- every writer (the desk, a service-role script, a future door), and it is testable without
+  -- inventing a signed-in clinic — the same reasoning §49 used for the two timestamps.
+  create or replace function public.appointment_queue_ping()
+  returns trigger language plpgsql security definer set search_path = public as $fn$
+  begin
+    if new.status = 'in-consult' and new.status is distinct from old.status then
+      insert into public.push_outbox (appointment_id, clinic_id, kind, day, token_no)
+      values (new.id, new.clinic_id, 'called', new.scheduled_on, new.token_no)
+      on conflict (appointment_id, kind, day) do nothing;
+    end if;
+    return new;
+  end $fn$;
+
+  revoke all on function public.appointment_queue_ping() from public, anon, authenticated;
+
+  drop trigger if exists appointments_queue_ping on public.appointments;
+  create trigger appointments_queue_ping
+    after update of status on public.appointments
+    for each row execute function public.appointment_queue_ping();
+
+  -- ------------------------------------------------------------ 4. the subscription, proved by the code
+  -- A subscription is attached to a *token*, and the only proof of a token the patient has is the
+  -- booking reference the desk shares (or its last eight characters, §23), exactly as the waiting
+  -- room's wide door. So a subscription cannot be attached to somebody else's number by guessing a
+  -- device endpoint.
+  create or replace function public.push_subscribe(
+    p_code text,
+    p_endpoint text,
+    p_p256dh text,
+    p_auth text,
+    p_ua text default '')
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    a public.appointments;
+    c public.clinics;
+    v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9-]', '', 'g'));
+    v_endpoint text := btrim(coalesce(p_endpoint, ''));
+  begin
+    if char_length(v_code) < 8 or char_length(v_endpoint) < 16 then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select a2.* into a
+      from public.appointments a2
+     where a2.booking_ref = v_code
+        or (position('-' in v_code) = 0 and split_part(a2.booking_ref, '-', 2) = v_code)
+     limit 1;
+    if a.id is null then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select * into c from public.clinics where id = a.clinic_id;
+    if c.id is null or not c.booking_enabled then
+      return jsonb_build_object('found', false);
+    end if;
+
+    -- Today's number, and only today's: a subscription that outlives its booking day would be a
+    -- device on a list, which is the thing this table is built not to be.
+    if a.scheduled_on <> current_date or a.token_no is null or a.status = 'cancelled' then
+      return jsonb_build_object('found', false);
+    end if;
+
+    insert into public.push_subscriptions as s
+      (endpoint, appointment_id, clinic_id, p256dh, auth, user_agent, expires_on)
+    values (v_endpoint, a.id, a.clinic_id, p_p256dh, p_auth, left(coalesce(p_ua, ''), 200), a.scheduled_on)
+    on conflict (endpoint) do update
+      set appointment_id = excluded.appointment_id,
+          clinic_id = excluded.clinic_id,
+          p256dh = excluded.p256dh,
+          auth = excluded.auth,
+          user_agent = excluded.user_agent,
+          expires_on = excluded.expires_on,
+          active = true,
+          last_seen_at = now();
+
+    return jsonb_build_object('found', true, 'token_no', a.token_no);
+  end $fn$;
+
+  create or replace function public.push_unsubscribe(p_code text, p_endpoint text)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    a public.appointments;
+    v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9-]', '', 'g'));
+    v_endpoint text := btrim(coalesce(p_endpoint, ''));
+    v_retired integer;
+  begin
+    if char_length(v_code) < 8 or v_endpoint = '' then
+      return jsonb_build_object('found', false);
+    end if;
+    select a2.* into a
+      from public.appointments a2
+     where a2.booking_ref = v_code
+        or (position('-' in v_code) = 0 and split_part(a2.booking_ref, '-', 2) = v_code)
+     limit 1;
+    if a.id is null then
+      return jsonb_build_object('found', false);
+    end if;
+    update public.push_subscriptions s
+       set active = false, last_seen_at = now()
+     where s.endpoint = v_endpoint and s.appointment_id = a.id and s.active;
+    get diagnostics v_retired = row_count;
+    return jsonb_build_object('found', true, 'removed', v_retired);
+  end $fn$;
+
+  -- ------------------------------------------------------------ 5. the drain — everything the sender asks for, and nothing else
+  -- Claimed with `for update skip locked`, so two desks calling at the same second cannot both send
+  -- one patient's ping. The payload carries a token number and a slug, which is all a lock screen
+  -- may show: if a notification is seen by the wrong person it says a number, not a name.
+  --
+  -- Retired inline, in the same call: an expired subscription goes inactive, and so does one the push
+  -- service has told us is dead. That is the entire cleanup story, and it costs a line rather than a job.
+  create or replace function public.push_drain(p_clinic uuid, p_limit integer default 20)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    v_limit integer := greatest(1, least(coalesce(p_limit, 20), 50));
+    jobs jsonb;
+  begin
+    if p_clinic is null then
+      return jsonb_build_object('jobs', '[]'::jsonb);
+    end if;
+
+    -- The cleanup, as an UPDATE: this repository's schema never issues a DELETE, so a dead
+    -- subscription is retired (`active = false`) rather than removed. The row is then a record of a
+    -- device that asked once — no name, no phone, nothing about a person — and the index above keeps
+    -- the live set small.
+    update public.push_subscriptions s
+       set active = false, last_seen_at = now()
+     where s.active and s.expires_on < current_date;
+
+    with claimed as (
+      select o.id
+        from public.push_outbox o
+       where o.clinic_id = p_clinic
+         and o.sent_at is null
+         and o.attempts < 5
+       order by o.created_at
+       limit v_limit
+       for update skip locked
+    ), touched as (
+      update public.push_outbox o
+         set attempts = o.attempts + 1
+        from claimed c
+       where o.id = c.id
+      returning o.*
+    )
+    select coalesce(jsonb_agg(jsonb_build_object(
+             'outbox', t.id,
+             'appointment', t.appointment_id,
+             'token_no', t.token_no,
+             'payload', jsonb_build_object(
+               'kind', t.kind,
+               'token', lpad(coalesce(t.token_no, 0)::text, 2, '0'),
+               'slug', cl.slug),
+             'subscriptions', coalesce((
+               select jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth))
+                 from public.push_subscriptions s
+                where s.appointment_id = t.appointment_id and s.active), '[]'::jsonb)
+           ) order by t.created_at), '[]'::jsonb)
+      into jobs
+      from touched t join public.clinics cl on cl.id = t.clinic_id;
+
+    return jsonb_build_object('jobs', jobs);
+  end $fn$;
+
+  create or replace function public.push_mark_sent(
+    p_outbox uuid,
+    p_dead text[] default '{}',
+    p_error text default null)
+  returns void language plpgsql security definer set search_path = public as $fn$
+  begin
+    update public.push_outbox o
+       set sent_at = now(), last_error = left(coalesce(p_error, ''), 400)
+     where o.id = p_outbox;
+
+    -- 404 and 410 are the push service saying this device is gone; the sender passes those back and
+    -- they leave the table here, so a dead endpoint is never tried twice.
+    if coalesce(array_length(p_dead, 1), 0) > 0 then
+      update public.push_subscriptions s
+         set active = false, last_seen_at = now()
+       where s.endpoint = any(p_dead) and s.active;
+    end if;
+  end $fn$;
+
+  -- ------------------------------------------------------------ 6. grants
+  -- Nothing here is a door: five functions and two tables that only the Edge Function can reach. The
+  -- anonymous surface is unchanged at ten, and `tests/database-surface.test.mjs` still names all ten.
+  revoke all on function public.push_subscribe(text, text, text, text, text) from public, anon, authenticated;
+  revoke all on function public.push_unsubscribe(text, text) from public, anon, authenticated;
+  revoke all on function public.push_drain(uuid, integer) from public, anon, authenticated;
+  revoke all on function public.push_mark_sent(uuid, text[], text) from public, anon, authenticated;
+  grant execute on function public.push_subscribe(text, text, text, text, text) to service_role;
+  grant execute on function public.push_unsubscribe(text, text) to service_role;
+  grant execute on function public.push_drain(uuid, integer) to service_role;
+  grant execute on function public.push_mark_sent(uuid, text[], text) to service_role;
+
+  -- ------------------------------------------------------------ 7. the ledger and the version
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (50, 'queue-ping', '1.86.0',
+          'the ping: push_subscriptions holds one device endpoint against one appointment, p256dh and auth and the booking day and nothing about a person, with RLS on and no policy at all so only the Edge Function can touch it; push_outbox is the intent, written by an after-update-of-status trigger on appointments when a token goes in-consult, unique per appointment and kind and day so one call pings once however many times the button is pressed; push_subscribe binds an endpoint to a token only with the booking reference the patient already holds; push_drain claims pending rows for a clinic with for-update-skip-locked, retires expired subscriptions inline and returns a payload of a token number and a slug and nothing else; no cron anywhere, because the call is the event')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 50, applied_at = now(),
+    notes = 'the ping: a device endpoint bound to one token and expiring with its booking day, an outbox row written in the same transaction as the call, a drain that retires dead and expired endpoints as it goes, and a notification that carries a token number and a slug — no name, no phone, no reason. No scheduler.'
+   where schema_version < 50;
+end $migration50$;
 
 -- ---------------------------------------------------------------------------------------------
 -- A whole-file paste must land on the same shape as the file it is pasting — so this runs on
