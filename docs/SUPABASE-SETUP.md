@@ -259,6 +259,68 @@ or names the reason the last attempt failed — capped at five *deliveries* and 
 mail server that refuses cannot spend the ceiling an invitation nobody received. **Deploying this function is
 not required for invitations to work**, and nothing in the app depends on it.
 
+### Optional: the wait-room ping from the project (schema 50)
+
+The waiting room shows a patient their token and how many are ahead of them by asking the database every few
+seconds. That is enough on its own — the card is complete without this. What a **notification** adds is the case
+the poll cannot cover: the phone is in a pocket, the screen is off, and the number is called. That needs a push
+service, which needs a signing key, and a signing key in a browser is a signing key given away. So it lives in a
+function's environment, and this section is how it gets there.
+
+**1. Generate the key pair once.**
+
+```bash
+npx --yes web-push generate-vapid-keys
+```
+
+Two values come out: a **public** key (88 characters, base64url) and a **private** key. Keep the private one.
+
+**2. Set three secrets on the project.**
+
+```bash
+npx --yes supabase@3 secrets set \
+  VAPID_PUBLIC=<the public key> \
+  VAPID_PRIVATE=<the private key> \
+  VAPID_SUBJECT=mailto:you@example.com \
+  --remote=<your-project-ref>
+```
+
+`VAPID_SUBJECT` is a contact the push services can write to if a clinic's sending misbehaves; a `mailto:` is
+enough, and they require one. Secrets are project-wide, so `send-invite`'s `MYCLINIC_SITE_URL` is beside them.
+
+**3. Deploy the `waiting-push` function.**
+
+- **Dashboard, no CLI and no Deno:** Supabase → **Edge Functions** → *Deploy a new function* → name it
+  `waiting-push` → paste the whole of `supabase/functions/waiting-push/index.ts` into the editor → switch
+  **Verify JWT** *off* → **Deploy**. JWT *off* because three of its four actions serve patients who have no
+  account; the function checks the fourth (`send`) against the caller's own session and an active staff seat, and
+  refuses with its own sentence.
+- **CLI:**
+
+  ```bash
+  npm run deploy:function -- <your-project-ref> waiting-push
+  ```
+
+**Rotating the pair unsubscribes every device.** A subscription is bound to the public key it was made with, so a
+new pair is followed by patients tapping *Notify me* again. The next call to a token finds no live subscriptions
+and sends nothing — which is why the key is fetched from the function at subscribe time rather than baked into a
+release.
+
+**What a notification says.** A token number, a clinic slug, and *"Please go to the counter."* No name, no phone
+number, no doctor, no reason for the visit — a lock screen is readable by whoever is nearest to it, so it may say
+a number and nothing else. `tests/waiting-push.test.mjs` holds that, and holds the drain's payload to exactly
+`kind`, `token` and `slug`.
+
+**On an iPhone** notifications work in Safari 16.4 and later, and only once the tab has been added to the Home
+Screen — *Share → Add to Home Screen*, then open the app from that icon. A patient in an ordinary Safari tab gets
+no prompt at all, because Safari will not make one; the card says *"Keep this tab open — we'll show your token and
+call it here"* instead of promising a notification it cannot deliver. Android Chrome and desktop browsers need
+nothing.
+
+**Nothing depends on this.** With no keys, no function or no permission, the waiting room polls exactly as it did
+before, the *Notify me* button is absent, and no error is shown to a patient. `send` is a fire-and-forget call from
+the desk after a token is called: if it fails, the outbox row stays pending and the next staff action drains it.
+
 ### Two-step verification (required for an owner)
 
 An owner seat can read and export every record in the clinic, so a password alone is not
