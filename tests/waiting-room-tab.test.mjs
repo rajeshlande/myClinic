@@ -169,6 +169,14 @@ test('no time is ever promised, and the only assertive thing is a token being ca
   const assertiveBlock = panel.slice(panel.indexOf('aria-live="assertive"') - 400, panel.indexOf('aria-live="assertive"') + 600);
   assert.match(assertiveBlock, /is being called/, 'and it is the call, not the queue');
 
+  // The two states are exclusive, and they were not: the first render of "being called" also printed
+  // "thank you, that is the end of this visit". Being seen is a *memory* (the token was in the room)
+  // read against a board that no longer holds it — not a flag set on the way in.
+  assert.match(panel, /const seen = Boolean\(card\?\.seen\) && Boolean\(live\?\.known\) && !live\?\.inRoom && !live\?\.arrived/,
+    'has been seen requires a board that no longer holds the token');
+  assert.match(panel, /if \(!card \|\| !live\?\.inRoom \|\| card\.seen\) return;/,
+    'and entering the room only remembers it');
+
   // Nothing promises a notification either: schema 50 is the ping, and until it ships the honest
   // sentence is that this page has to be open.
   assert.doesNotMatch(panel, /we will notify you|send you a notification|push notification/i);

@@ -221,18 +221,21 @@ export default function WaitingRoomTab({ slug, clinic = null, active }) {
     return { known: true, ...fromBoard };
   }, [board, card]);
 
+  // Remember that this token was seen in the room. It is what tells "been and gone" apart from
+  // "not here yet" later, and it has to be written once, outside the render, because the card it
+  // remembers is the card the next poll reads.
+  useEffect(() => {
+    if (!card || !live?.inRoom || card.seen) return;
+    const next = { ...card, seen: true };
+    setCard(next);
+    writeStored(slug, next);
+  }, [card, live, slug]);
+
   // Once the token has been in the room and is there no longer, the visit is over — the only ways
   // out of the room are being seen, being marked absent, or being cancelled, and from the patient's
-  // side "no longer in the queue" is the sentence they need.
-  const seen = useMemo(() => {
-    if (!card || !live) return Boolean(card?.seen);
-    if (live.inRoom && !card.seen) {
-      const next = { ...card, seen: true };
-      writeStored(slug, next);
-      return true;
-    }
-    return Boolean(card.seen) && !live.inRoom && !live.arrived && live.known;
-  }, [card, live, slug]);
+  // side "no longer in the queue" is the sentence they need. The claim's `seen` alone is not enough:
+  // it has to be gone from a board we could actually read.
+  const seen = Boolean(card?.seen) && Boolean(live?.known) && !live?.inRoom && !live?.arrived;
 
   const stale = isStale(boardAt);
   const freshness = boardAt ? `Updated ${ageText(boardAt)}` : '';
