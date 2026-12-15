@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { FRAMED_COPY, blockedByFrame, refuseToRun } from '../src/lib/framing.mjs';
+import { FRAMED_COPY, PREVIEW_COPY, announcePreviewFrame, blockedByFrame, refuseToRun } from '../src/lib/framing.mjs';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
@@ -80,6 +80,34 @@ test('the app only mounts when it is not framed', () => {
   const guard = main.indexOf('const framed = blockedByFrame(window)');
   const mount = main.indexOf("createRoot(document.getElementById('root'))");
   assert.ok(guard > -1 && guard < mount, 'the guard runs before the mount');
-  assert.match(main, /if \(framed\) \{\s*refuseToRun\(window\)/, 'and it refuses on the spot');
-  assert.match(main, /if \(!framed\) \{\s*createRoot/, 'nothing mounts behind the notice');
+  assert.match(main, /if \(framed && !PREVIEW_FRAMING\) \{\s*refuseToRun\(window\)/, 'and it refuses on the spot');
+  assert.match(main, /if \(!framed \|\| PREVIEW_FRAMING\) \{\s*createRoot/, 'nothing mounts behind the notice');
+});
+
+test('the only way past that guard is a build-time flag, and it says so on the page', () => {
+  // A preview pane embeds the app, and an app that refuses framing cannot be previewed in one. The way
+  // through is a flag read at build time, never a query parameter or a runtime check: a query parameter
+  // would be an open door on the deployed site, and this is the one door that has to stay shut.
+  const main = read('../src/main.jsx');
+  assert.match(main, /const PREVIEW_FRAMING = import\.meta\.env\?\.VITE_PREVIEW_FRAMING === '1'/,
+    'the flag is a build-time constant, not something a URL can set');
+  assert.match(main, /if \(framed\) announcePreviewFrame\(window\)/,
+    'a framed preview build announces itself rather than looking like the clinic');
+  assert.doesNotMatch(main, /location\.(search|hash)[\s\S]{0,80}PREVIEW_FRAMING/,
+    'nothing about the flag may be reachable from the address bar');
+  // One call site, so a second bypass cannot appear quietly. Comments may name it; code may not.
+  const code = main.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const flagReads = (code.match(/VITE_PREVIEW_FRAMING/g) ?? []).length;
+  assert.equal(flagReads, 1, 'the flag is read in exactly one place');
+});
+
+test('a framed preview build appends a banner instead of replacing the app', () => {
+  const win = fakeWindow({ framed: true });
+  const bar = announcePreviewFrame(win);
+  assert.ok(bar, 'something was inserted');
+  assert.equal(bar.getAttribute('data-preview-frame'), '1');
+  assert.equal(bar.children[0].textContent, PREVIEW_COPY.title);
+  assert.match(bar.children[1].textContent, /preview/i);
+  assert.equal(win.document.body.children.length, 1, 'appended to the body, which was not wiped');
+  assert.equal(win.document.title, '', 'the tab keeps the app title');
 });

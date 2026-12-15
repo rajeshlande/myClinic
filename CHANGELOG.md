@@ -3,6 +3,29 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.87.1] — 2026-12-15 · schema 50
+
+**The app can be previewed inside a pane that frames it — and the clinic still cannot be.**
+
+Reported as a bug: opening the preview showed *"This page was opened inside another site, and myClinic will not run
+that way."* It was not a bug in the app. It was S-2 doing exactly what it is for: `src/main.jsx` asks
+`blockedByFrame(window)` before the first paint, and a preview pane embeds the app in an iframe, so `top !== self`
+and the app replaced itself with the notice. The guard cannot tell a preview pane from an attacker's page, and it is
+not supposed to try.
+
+The fix is build-time, and it is deliberately not a switch anybody can flip in a browser:
+
+| | |
+|---|---|
+| **the default** | `npm run build` — the process is the constant `false`, the branch folds away, and a framed document is replaced by the notice, exactly as before |
+| **the exception** | `VITE_PREVIEW_FRAMING=1 npm run build` — a rehearsal build runs framed and appends a **PREVIEW BUILD** banner, because a framed copy must never be mistakable for the clinic |
+| **why not a query parameter** | `?preview=1` would be an open door on the deployed site. The flag is read once, in `main.jsx`, at build time, and `tests/framing.test.mjs` fails if a second read appears |
+| **why it is still safe** | `public/_headers` sends `X-Frame-Options: DENY`, so on any header-aware host a flagged build is refused by the browser before any script runs |
+
+Verified in a real browser, on both builds: `framing-check.py` frames each one inside a wrapper page.
+The shipped build refuses and never mounts; the preview build mounts 6,923 characters of app behind its banner; the
+same preview build opened top-level shows no banner. 11 assertions, 0 console errors.
+
 ## [1.87.0] — 2026-12-15 · schema 50
 
 **The day close, on paper.** You asked for the day close report to print. The hard part is not the printing — it is that

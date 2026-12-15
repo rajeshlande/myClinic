@@ -98,3 +98,43 @@ export function refuseToRun(win = globalThis) {
   doc.body.appendChild(wrap);
   return wrap;
 }
+
+/**
+ * The rehearsal exception, said out loud.
+ *
+ * A build made with `VITE_PREVIEW_FRAMING=1` runs inside a frame instead of refusing — which is the only
+ * way the app can be seen in a preview pane that embeds it. That build is never the shipped one, and it
+ * carries this banner so nobody can mistake a framed copy for the clinic: the real deployment sends
+ * `X-Frame-Options: DENY` as well, so even a flagged build cannot be framed where a header-aware host serves it.
+ *
+ * It appends rather than replaces: the app is about to mount, and the point is that it does.
+ */
+export const PREVIEW_COPY = {
+  title: 'PREVIEW BUILD',
+  body: 'This build is running inside another page so it can be previewed. The clinic build refuses to run this way, and a deployment behind a header-aware host refuses it before any script runs.',
+};
+
+export function announcePreviewFrame(win = globalThis) {
+  const doc = win?.document;
+  if (!doc?.body) return null;
+
+  const bar = doc.createElement('div');
+  bar.setAttribute('data-preview-frame', '1');
+  bar.setAttribute('role', 'status');
+  bar.setAttribute('style', [
+    'position:fixed', 'left:0', 'right:0', 'bottom:0', 'z-index:2147483647',
+    'display:flex', 'gap:8px', 'align-items:baseline', 'justify-content:center',
+    'padding:6px 12px', 'background:#3b2f0b', 'color:#fff3cf',
+    'font:12px/1.4 system-ui, -apple-system, sans-serif', 'text-align:center',
+  ].join(';'));
+
+  const strong = doc.createElement('strong');
+  strong.textContent = PREVIEW_COPY.title;
+  const span = doc.createElement('span');
+  span.textContent = PREVIEW_COPY.body;
+
+  bar.appendChild(strong);
+  bar.appendChild(span);
+  doc.body.appendChild(bar);
+  return bar;
+}

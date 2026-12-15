@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.87.0';
+export const APP_VERSION = '1.87.1';
 export const SCHEMA_VERSION = 50;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,13 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.87.1', date: '2026-12-15', schema: 50,
+    highlights: [
+      'The app can be previewed in a pane that embeds it. The clinic build still refuses to run inside another site, and says so; only a build made for previewing is allowed through, and it wears a banner saying so.',
+      'Nothing about that is reachable from the address bar: it is decided when the build is made, and a deployment behind a header-aware host refuses a framed page before any script runs.',
+    ],
+  },
   {
     version: '1.87.0', date: '2026-12-15', schema: 50,
     highlights: [

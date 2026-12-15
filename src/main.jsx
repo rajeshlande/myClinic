@@ -16,15 +16,23 @@ import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { PWAProvider } from './lib/pwa.jsx';
 import { PWAWidgets } from './components/PWAWidgets.jsx';
 import FaultWatcher from './components/FaultWatcher.jsx';
-import { blockedByFrame, refuseToRun } from './lib/framing.mjs';
+import { announcePreviewFrame, blockedByFrame, refuseToRun } from './lib/framing.mjs';
 
 // S-2, before any paint of the app: if this document is sitting inside somebody else's page,
 // replace it with a notice and never mount. A mitigation, not a guarantee — the header that would
 // be a guarantee cannot be sent by GitHub Pages. See src/lib/framing.mjs.
+//
+// The one build allowed to run framed is a preview build, and it has to say so at build time:
+// `VITE_PREVIEW_FRAMING=1`. Without it this expression is the constant `false`, the branch folds
+// away, and the shipped bundle refuses exactly as it did before. `X-Frame-Options: DENY` in
+// public/_headers still refuses a flagged build on any host that reads that file.
+const PREVIEW_FRAMING = import.meta.env?.VITE_PREVIEW_FRAMING === '1';
+
 const framed = blockedByFrame(window);
-if (framed) {
+if (framed && !PREVIEW_FRAMING) {
   refuseToRun(window);
 } else {
+  if (framed) announcePreviewFrame(window);
   applyTheme(readTheme(), readAccent());
   watchSystemTheme(() => { if (readTheme() === 'system') applyTheme('system', readAccent()); });
   // Restore a cached accent immediately so the first paint matches the clinic's colour.
@@ -83,7 +91,7 @@ const router = createHashRouter([{
 
 // Nothing mounts behind the notice: the root element has been replaced, and mounting into it would
 // throw a second failure on top of the first.
-if (!framed) {
+if (!framed || PREVIEW_FRAMING) {
   createRoot(document.getElementById('root')).render(
     <React.StrictMode><RouterProvider router={router} /></React.StrictMode>,
   );
