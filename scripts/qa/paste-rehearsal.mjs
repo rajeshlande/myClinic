@@ -129,6 +129,37 @@ const stillThere = (await rows('select public.app_schema_version() as v'))[0].v;
 check('pasting it a second time skips itself and changes nothing',
   twice === '' && stillThere === newest.level, twice || `version ${stillThere}`);
 
+/* ------------------------------------------- a paste lands on the shape the file describes */
+
+// The file opens with the current shape of a blank project, and every migration block below it
+// skips itself on a project that has already applied it. So a whole-file paste runs the header and
+// not the drops — and 1.85.0's paste put back ten policies and a legacy invite_staff overload that
+// §31–§40 had removed on purpose. The file now ends with an unconditional guard; these four checks
+// are what proves it, on a project that was at an older level rather than on a blank one. (They live
+// here rather than in schema-pglite because that script already holds two databases and this box
+// has 1.9 GB.)
+const legacy = (await rows(`select count(*)::int as n from pg_proc p
+  where p.pronamespace = 'public'::regnamespace and p.proname = 'invite_staff'
+    and pg_get_function_identity_arguments(p.oid) in ('p_clinic uuid, p_email text, p_role text, p_name text',
+                                                     'p_clinic uuid, p_email text, p_role text, p_name text, p_branch uuid')`))[0].n;
+check('the legacy invite_staff overloads §40 dropped do not come back with a paste', legacy === 0, `${legacy} found`);
+
+const restated = await rows(`select policyname from pg_policies where schemaname = 'public' and policyname in
+  ('patients_write','patients_update','patients_delete','staff_insert','staff_update','staff_self_update',
+   'staff_delete','clinics_owner_write','invites_owner_write','invites_owner_delete') order by 1`);
+check('and neither do the ten policies §31–§40 dropped', restated.length === 0,
+  restated.map((r) => r.policyname).join(', ') || 'none');
+
+// Why that was never an access hole, and why it must stay that way: no table privilege came back.
+const writesLeft = await rows(`select table_name, string_agg(privilege_type, ',' order by privilege_type) as p
+  from information_schema.role_table_grants
+  where table_schema = 'public' and grantee in ('anon', 'authenticated')
+    and table_name in ('patients','staff','clinics','invites')
+    and privilege_type in ('INSERT','UPDATE','DELETE')
+  group by table_name`);
+check('a browser still cannot write a patient, a staff row, a clinic or an invite',
+  writesLeft.length === 0, writesLeft.map((w) => `${w.table_name}:${w.p}`).join(' ') || 'no write grants');
+
 /* ------------------------------------------------------- what "pasted" means */
 
 // The block has to be the *whole* of that level. A level that also needed a line added to

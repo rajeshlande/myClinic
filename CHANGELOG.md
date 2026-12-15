@@ -56,6 +56,12 @@ address, which is what lets the front desk send it.
   Email, carrying `#/book/<slug>/waiting?code=<booking_ref>` — the reference already printed on the slip. It is not the
   message composer on purpose: nothing is sent from the clinic's number and nothing is recorded against a patient's
   consent, because the desk is putting a link on its own clipboard.
+- **A whole-file paste now lands on the same shape twice.** The file opens with the current shape of a blank project, and
+  every migration block below it skips itself on a project that has already applied it — so on an established project the
+  header runs and the drops that later removed what the header creates do not. Pasting 1.85.0 onto a project at 48 put
+  back **ten policies** (§31, §35, §38, §39) and the **four-argument `invite_staff`** §40 called a door, and every paste
+  since §31 had done the same. The file now ends with an unconditional guard, outside every block, that takes them back;
+  it was never an access hole (the table grants are still revoked) and four rehearsal checks keep it that way.
 - **The board publishes the whole room, not one token of it.** Found by rendering the card: `public_waiting_board` printed
   `serving` as `order by token_no limit 1` while `queue_room_limit()` holds **two**, so a doctor with two patients in the
   room had a board that dropped one — and the second patient was told "you have not checked in yet" from inside the room

@@ -13256,4 +13256,41 @@ begin
    where schema_version < 49;
 end $migration49$;
 
+-- ---------------------------------------------------------------------------------------------
+-- A whole-file paste must land on the same shape as the file it is pasting — so this runs on
+-- every paste, deliberately outside every migration block.
+--
+-- This file opens with the *current shape* of a blank project: tables, policies and functions as
+-- each section was first written. Every migration block below it skips itself on a project that
+-- has already applied it. So on an established project the header runs, while the migrations that
+-- later removed what the header creates do not — and a paste quietly puts those objects back.
+-- Found by diffing a project at 48 against the same project after 1.85.0's paste: ten policies and
+-- one function had been dropped on purpose and came back. Every paste since §31 has done this.
+--
+-- It is not an access hole today, and the point of this statement is that it never becomes one.
+-- §31, §35, §38 and §39 dropped those policies *and* revoked insert, update and delete on those
+-- tables from `authenticated`; the header grants no table privilege, so a restored policy decides
+-- nothing. What it would decide is the old predicate, the day some release re-grants a write on
+-- patients, staff, clinics or invites — and that release would have no reason to look here. A
+-- guarded drop could not close this: it only runs on the one paste that crosses its own level,
+-- while the header runs on all of them. Hence here, unconditional.
+drop policy if exists patients_write on public.patients;
+drop policy if exists patients_update on public.patients;
+drop policy if exists patients_delete on public.patients;
+drop policy if exists staff_insert on public.staff;
+drop policy if exists staff_update on public.staff;
+drop policy if exists staff_self_update on public.staff;
+drop policy if exists staff_delete on public.staff;
+drop policy if exists clinics_owner_write on public.clinics;
+drop policy if exists invites_owner_write on public.invites;
+drop policy if exists invites_owner_delete on public.invites;
+
+-- §40 dropped both legacy invite_staff overloads, in those words: "an overload that skips the
+-- plan's limit is a door, and PostgREST would let an old build call it". The header restates the
+-- four-argument one, so a paste reopens it — with EXECUTE to PUBLIC, because a function created
+-- without a grant is executable by everybody, anon included. It refuses a non-owner, so nobody
+-- could walk through it; a door held shut only by its own guard is still not the same as no door.
+drop function if exists public.invite_staff(uuid, text, text, text);
+drop function if exists public.invite_staff(uuid, text, text, text, uuid);
+
 commit;

@@ -97,6 +97,33 @@ test('exactly the ten patient-facing doors are executable by anon', () => {
   ], 'the anonymous surface changed');
 });
 
+test('the file ends by taking back what its own header put there', () => {
+  // The header is the current shape of a blank project, and every migration block below it skips
+  // itself on a project that has already applied it. So a whole-file paste runs the header and not
+  // the drops — and 1.85.0's paste put back ten policies and a legacy invite_staff overload that
+  // §31–§40 had removed on purpose. The guard is unconditional on purpose: a guarded drop only runs
+  // on the one paste that crosses its own level, and the header runs on all of them.
+  const tail = SQL.slice(SQL.lastIndexOf('end $migration49$;'));
+  const commits = tail.lastIndexOf('commit;');
+  assert.ok(commits > 0, 'the file still ends in a commit');
+
+  const before = tail.slice(0, commits);
+  assert.doesNotMatch(before, /^\s*(do \$migration|begin\b)/m, 'the guard is outside every block, not guarded itself');
+
+  for (const policy of ['patients_write', 'patients_update', 'patients_delete', 'staff_insert',
+    'staff_update', 'staff_self_update', 'staff_delete', 'clinics_owner_write',
+    'invites_owner_write', 'invites_owner_delete']) {
+    assert.match(before, new RegExp(`drop policy if exists ${policy} on public\\.`),
+      `${policy} is taken back after the header restates it`);
+  }
+  assert.match(before, /drop function if exists public\.invite_staff\(uuid, text, text, text\)/,
+    'and so is the four-argument invite_staff §40 called a door');
+
+  // The reason the file may restate those policies at all: no table privilege came back with them.
+  assert.doesNotMatch(SQL, /grant\s+(insert|update|delete)[^;]*on public\.(patients|staff|clinics|invites)\s+to/i,
+    'the file grants no write on those tables to anybody, so a restated policy decides nothing');
+});
+
 test('the caller key is the hop the edge appended, never the first element of the header', () => {
   // The live definition: `create or replace` means the last one wins, so that is the one that runs when a
   // project pastes the file. The first definition (§24) is kept as the record of what 1.46 shipped.
