@@ -12937,6 +12937,108 @@ begin
 
   revoke all on function public.queue_position(uuid, uuid, date, integer) from public, anon, authenticated;
 
+  -- ------------------------------------------------ 2b. the board, publishing the whole room
+  -- §46 printed **one** token in the room: `order by token_no limit 1`. The room holds two
+  -- (`queue_room_limit`, §42), so a doctor with two patients in it had a board that silently dropped
+  -- one of them — and the patient's own tab, which finds itself in these numbers, was told "you have
+  -- not checked in yet" while sitting in the room being called. Found by rendering the card, not by
+  -- reading the function.
+  --
+  -- `serving` keeps its meaning (the first in the room) because the wall's biggest number is one
+  -- number. `in_room` is the whole room, numbers only, in order. Nothing else changes: same budgets,
+  -- same refusals, same `found: false` for an unknown link or a clinic that has switched its page
+  -- off, and still no name, phone, reference or reason anywhere in the payload.
+  create or replace function public.public_waiting_board(p_slug text)
+  returns jsonb language plpgsql stable security definer set search_path = public as $fn$
+  declare
+    c public.clinics;
+    doctors jsonb;
+    totals_issued integer;
+    totals_waiting integer;
+    totals_serving integer;
+    totals_done integer;
+  begin
+    select * into c from public.clinics where slug = lower(btrim(coalesce(p_slug, '')));
+    if not found then
+      return jsonb_build_object('found', false);
+    end if;
+
+    if not c.booking_enabled then
+      return jsonb_build_object('found', false, 'enabled', false);
+    end if;
+
+    if public.anon_rate_hit('board:slug', c.id::text, 1200, 3600)
+       or public.anon_rate_hit('board:caller', public.anon_caller_ip(), 600, 3600) then
+      raise exception 'board:slow' using errcode = '53400';
+    end if;
+
+    select coalesce(jsonb_agg(row ORDER BY row->>'name'), '[]'::jsonb) into doctors
+      from (
+        select jsonb_build_object(
+          'id', s.id,
+          'name', s.full_name,
+          'specialty', coalesce(s.specialty, ''),
+          'color', coalesce(s.color, ''),
+          'serving', (select a.token_no from public.appointments a
+                       where a.clinic_id = c.id and a.doctor_id = s.id
+                         and a.scheduled_on = current_date and a.status = 'in-consult'
+                         and a.token_no is not null order by a.token_no limit 1),
+          -- The room holds two, so the board publishes up to two. One number for the wall's largest
+          -- type, and the whole room for anything that has to find itself in it.
+          'in_room', coalesce((select jsonb_agg(a.token_no order by a.token_no)
+                                from public.appointments a
+                               where a.clinic_id = c.id and a.doctor_id = s.id
+                                 and a.scheduled_on = current_date and a.status = 'in-consult'
+                                 and a.token_no is not null), '[]'::jsonb),
+          'called', coalesce((select jsonb_agg(a.token_no order by a.token_no)
+                                from public.appointments a
+                               where a.clinic_id = c.id and a.doctor_id = s.id
+                                 and a.scheduled_on = current_date and a.status = 'checked-in'
+                                 and a.token_no is not null), '[]'::jsonb),
+          'waiting', coalesce((select jsonb_agg(a.token_no order by a.token_no)
+                                 from public.appointments a
+                                where a.clinic_id = c.id and a.doctor_id = s.id
+                                  and a.scheduled_on = current_date and a.status = 'booked'
+                                  and a.token_no is not null), '[]'::jsonb),
+          'done', (select count(*)::int from public.appointments a
+                    where a.clinic_id = c.id and a.doctor_id = s.id
+                      and a.scheduled_on = current_date and a.status = 'completed'
+                      and a.token_no is not null),
+          'issued', (select count(*)::int from public.appointments a
+                      where a.clinic_id = c.id and a.doctor_id = s.id
+                        and a.scheduled_on = current_date and a.token_no is not null
+                        and coalesce(a.status, '') <> 'cancelled'),
+          'not_arrived', (select count(*)::int from public.appointments a
+                           where a.clinic_id = c.id and a.doctor_id = s.id
+                             and a.scheduled_on = current_date and a.status = 'booked'
+                             and a.token_no is not null)
+        ) as row
+          from public.staff s
+         where s.clinic_id = c.id and s.active and s.role <> 'frontdesk'
+      ) d;
+
+    select coalesce(sum((r->>'issued')::int), 0),
+           coalesce(sum(jsonb_array_length(r->'waiting')), 0),
+           coalesce(sum(jsonb_array_length(r->'in_room')), 0),
+           coalesce(sum((r->>'done')::int), 0)
+      into totals_issued, totals_waiting, totals_serving, totals_done
+      from jsonb_array_elements(doctors) r;
+
+    return jsonb_build_object(
+      'found', true,
+      'clinic', jsonb_build_object('name', c.name, 'slug', c.slug),
+      'board_date', current_date,
+      'updated_at', now(),
+      'totals', jsonb_build_object(
+        'issued', totals_issued, 'waiting', totals_waiting,
+        'serving', totals_serving, 'done', totals_done),
+      'doctors', doctors);
+  end $fn$;
+
+  -- create-or-replace keeps the grants, and they are restated anyway so a fresh paste is explicit.
+  revoke all on function public.public_waiting_board(text) from public;
+  grant execute on function public.public_waiting_board(text) to anon, authenticated;
+
   -- ------------------------------------------------ 3. the wide door: the code the desk shares
   create or replace function public.public_queue_by_code(p_code text)
   returns jsonb language plpgsql security definer set search_path = public as $fn$

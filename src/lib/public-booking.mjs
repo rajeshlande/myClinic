@@ -566,6 +566,8 @@ function demoBoard(slug) {
         specialty: s.specialty ?? '',
         color: s.color ?? '',
         serving: mine.find((a) => a.status === 'in-consult')?.token_no ?? null,
+        // The room holds two, so the demo publishes both — same payload as §49.
+        in_room: mine.filter((a) => a.status === 'in-consult').map((a) => a.token_no),
         called: mine.filter((a) => a.status === 'checked-in').map((a) => a.token_no),
         waiting: mine.filter((a) => a.status === 'booked').map((a) => a.token_no),
         done: mine.filter((a) => a.status === 'completed').length,

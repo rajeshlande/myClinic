@@ -29,7 +29,7 @@ const code = (rel) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/
 const board = {
   found: true,
   doctors: [
-    { id: 'dr-a', name: 'Dr A', serving: 4, called: [5, 6, 7], waiting: [8], done: 3, issued: 8 },
+    { id: 'dr-a', name: 'Dr A', serving: 4, in_room: [4], called: [5, 6, 7], waiting: [8], done: 3, issued: 8 },
   ],
 };
 
@@ -78,8 +78,8 @@ test('two doctors can both hold token 07, and the tie is broken with what the ta
   const ambiguous = {
     found: true,
     doctors: [
-      { id: 'dr-a', name: 'Dr A', serving: 2, called: [5, 6, 7], waiting: [], done: 1, issued: 7 },
-      { id: 'dr-b', name: 'Dr B', serving: 9, called: [7], waiting: [], done: 4, issued: 9 },
+      { id: 'dr-a', name: 'Dr A', serving: 2, in_room: [2], called: [5, 6, 7], waiting: [], done: 1, issued: 7 },
+      { id: 'dr-b', name: 'Dr B', serving: 9, in_room: [9], called: [7], waiting: [], done: 4, issued: 9 },
     ],
   };
   // The narrow door withholds the doctor, so the tab can be told one thing it does know: the
@@ -96,10 +96,30 @@ test('two doctors can both hold token 07, and the tie is broken with what the ta
 
 test('the public columns carry the numbers who have not arrived, because the card has to tell them apart', () => {
   const [column] = publicColumns(board);
+  assert.deepEqual(column.inRoom, [4], 'the room, which is what "being called" means');
   assert.deepEqual(column.next, [5, 6, 7], 'checked in');
   assert.deepEqual(column.notArrived, [8], 'handed out, not here yet');
   assert.equal(column.expected, 1, 'the wall still prints a count');
   assert.equal(column.serving, 4);
+});
+
+test('the second patient in the room is in the room, because the board publishes the whole room', () => {
+  // Found by rendering the card, not by reading the function: §46 printed one token in the room
+  // (`order by token_no limit 1`) while `queue_room_limit()` holds two, so the second patient was
+  // told "you have not checked in yet" from inside the room they were being called into. §49
+  // republishes the board with `in_room`, numbers only, and this is the sentence that keeps it.
+  const schema = read('supabase/schema.sql');
+  const mine = schema.slice(schema.indexOf('-- 2b. the board, publishing the whole room'));
+  assert.match(mine, /'in_room', coalesce\(\(select jsonb_agg\(a\.token_no order by a\.token_no\)/);
+  assert.match(mine, /totals_waiting, totals_serving/, 'both are counted, and two are in the room');
+
+  const twoInRoom = {
+    doctors: [{ id: 'd', name: 'Dr A', serving: 4, in_room: [4, 5], called: [6], waiting: [8], done: 3, issued: 8 }],
+  };
+  const second = patientPosition(twoInRoom, 5);
+  assert.equal(second.inRoom, true, 'the second patient in the room is being called too');
+  assert.equal(second.arrived, true, 'and has certainly arrived');
+  assert.equal(patientPosition(twoInRoom, 6).inRoom, false, 'the next patient is not in the room yet');
 });
 
 test('the tab polls the board, never the claim', () => {

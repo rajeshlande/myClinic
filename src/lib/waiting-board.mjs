@@ -6,7 +6,8 @@
  * numbers and nothing else, and the patient's own tab (schema 49) reads *that* to find its place
  * in it. All three are reduced here to the same facts per doctor:
  *
- *   serving     the token in the room, or null
+ *   serving     the first token in the room, or null
+ *   inRoom      every token in the room — the room holds two, and `serving` names one of them
  *   next        the tokens that have arrived and are waiting to be called (checked in)
  *   notArrived  the tokens handed out to patients who have not reached the desk yet
  *   expected    how many of those there are (the count the wall prints)
@@ -38,6 +39,7 @@ export function deskColumns(board) {
     specialty: row.doctor?.specialty ?? '',
     color: row.doctor?.color ?? '',
     serving: row.serving?.token_no ?? null,
+    inRoom: numbers((row.inRoom ?? []).map((a) => a.token_no)),
     // `waiting` is checked-in, `booked` has not arrived. Same split as the public payload.
     next: numbers((row.waiting ?? []).map((a) => a.token_no)),
     notArrived: numbers((row.booked ?? []).map((a) => a.token_no)),
@@ -55,6 +57,9 @@ export function publicColumns(payload) {
     specialty: d.specialty ?? '',
     color: d.color ?? '',
     serving: d.serving == null ? null : Number(d.serving),
+    // The room holds two (`queue_room_limit`, §42) and `serving` names only the first: a board that
+    // printed one of them told the second patient they had not arrived.
+    inRoom: numbers(d.in_room),
     next: numbers(d.called),
     notArrived: numbers(d.waiting),
     expected: numbers(d.waiting).length,
@@ -171,7 +176,8 @@ export function patientPosition(payload, tokenNo, { serving = null, doctor = nul
   if (!Number.isFinite(mine) || mine <= 0) return null;
 
   const columns = publicColumns(payload);
-  const holdsMine = (c) => c.serving === mine || c.next.includes(mine) || c.notArrived.includes(mine);
+  const holdsMine = (c) => c.inRoom.includes(mine) || c.serving === mine
+    || c.next.includes(mine) || c.notArrived.includes(mine);
   const matches = columns.filter(holdsMine);
   if (!matches.length) return null;
 
@@ -188,7 +194,7 @@ export function patientPosition(payload, tokenNo, { serving = null, doctor = nul
     serving: chosen.serving,
     ahead: ahead.length,
     next: ahead.slice(0, 2),
-    inRoom: chosen.serving === mine,
-    arrived: chosen.serving === mine || chosen.next.includes(mine),
+    inRoom: chosen.inRoom.includes(mine),
+    arrived: chosen.inRoom.includes(mine) || chosen.next.includes(mine),
   };
 }

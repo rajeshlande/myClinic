@@ -56,6 +56,11 @@ address, which is what lets the front desk send it.
   Email, carrying `#/book/<slug>/waiting?code=<booking_ref>` — the reference already printed on the slip. It is not the
   message composer on purpose: nothing is sent from the clinic's number and nothing is recorded against a patient's
   consent, because the desk is putting a link on its own clipboard.
+- **The board publishes the whole room, not one token of it.** Found by rendering the card: `public_waiting_board` printed
+  `serving` as `order by token_no limit 1` while `queue_room_limit()` holds **two**, so a doctor with two patients in the
+  room had a board that dropped one — and the second patient was told "you have not checked in yet" from inside the room
+  they were being called into. §49 republishes the board with `in_room` (numbers only, like everything else) and
+  `serving` keeps its meaning for the wall's largest type.
 - **`publicColumns` gained a tenth key, `notArrived`, and `queue-room.test.mjs` says which and why.** The card has to
   tell "your number has been handed out and you have not checked in" from "your number is not in this room"; the wall
   only ever needed the count.

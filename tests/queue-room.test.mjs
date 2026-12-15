@@ -345,11 +345,11 @@ test('the board reducer: two readers, one shape, and only numbers come out of th
   assert.equal(JSON.stringify(desk).includes('Patient'), false, 'no patient name reaches the board');
 
   const pub = publicColumns({
-    doctors: [{ id: 'd1', name: 'Dr One', specialty: 'General Physician', serving: 7, called: [8, 9], waiting: [10], done: 3, issued: 6 }],
+    doctors: [{ id: 'd1', name: 'Dr One', specialty: 'General Physician', serving: 7, in_room: [7], called: [8, 9], waiting: [10], done: 3, issued: 6 }],
   });
   assert.deepEqual(pub[0], {
     id: 'd1', name: 'Dr One', specialty: 'General Physician', color: '', serving: 7,
-    next: [8, 9], notArrived: [10], expected: 1, done: 3, issued: 6,
+    inRoom: [7], next: [8, 9], notArrived: [10], expected: 1, done: 3, issued: 6,
   });
   assert.deepEqual(publicColumns(null), [], 'no payload is an empty board, not a crash');
   assert.deepEqual(publicColumns({ found: false }), [], 'a closed clinic renders nothing');
@@ -426,15 +426,16 @@ test('a quiet queue is not a dead screen: the age line knows which board it is o
  * could read would have to be a key here first. `serving`, `next`, `expected`, `done` and `issued`
  * are numbers; `name` and `specialty` are the doctor's, and the doctor is who a token belongs to.
  */
-test('a column is ten keys, and none of them can hold a patient', () => {
+test('a column is eleven keys, and none of them can hold a patient', () => {
   // `notArrived` is the tenth, added by schema 49. It was a count and nothing else, which a wall can
   // live with and a patient cannot: the card has to tell "my number has been handed out and I am not
   // checked in" from "my number is not in this room", and those are two different sentences. It is
   // numbers, like everything else here — the names of the people holding them never reach the board.
-  const keys = ['id', 'name', 'specialty', 'color', 'serving', 'next', 'notArrived', 'expected', 'done', 'issued'];
+  const keys = ['id', 'name', 'specialty', 'color', 'serving', 'inRoom', 'next', 'notArrived', 'expected', 'done', 'issued'];
   assert.deepEqual(Object.keys(deskColumns(boardOf(twoInRoom))[0]).sort(), [...keys].sort());
-  const pub = publicColumns({ doctors: [{ id: 'd1', name: 'Dr One', specialty: 'General Physician', serving: 7, called: [8], waiting: [10, 11], done: 1, issued: 3 }] });
+  const pub = publicColumns({ doctors: [{ id: 'd1', name: 'Dr One', specialty: 'General Physician', serving: 7, in_room: [7, 9], called: [8], waiting: [10, 11], done: 1, issued: 3 }] });
   assert.deepEqual(Object.keys(pub[0]).sort(), [...keys].sort());
+  assert.deepEqual(pub[0].inRoom, [7, 9], 'the room holds two, and both are published');
   assert.deepEqual(pub[0].next, [8], 'only checked-in tokens are called next');
   assert.deepEqual(pub[0].notArrived, [10, 11], 'and the ones who have not arrived are numbers, never names');
   assert.equal(pub[0].expected, 2, 'the count the wall prints is still the count');
