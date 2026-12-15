@@ -412,7 +412,7 @@ export default function WaitingRoomTab({ slug, clinic = null, active }) {
                   <dd className="mono">{(live?.next ?? card.next)?.length ? (live?.next ?? card.next).map((n) => tokenLabel(n)).join(' · ') : '—'}</dd>
                 </div>
                 <div>
-                  <dt>In the room now</dt>
+                  <dt>In the room</dt>
                   <dd className="mono">{(live?.serving ?? card.serving) == null ? '—' : tokenLabel(live?.serving ?? card.serving)}</dd>
                 </div>
               </dl>

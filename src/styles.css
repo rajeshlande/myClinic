@@ -3329,11 +3329,14 @@ body[data-modal='true'] .syncbar { display: none; }
 
 .pub-queue { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
 .pub-queue > div {
+  display: flex; flex-direction: column; justify-content: space-between;
   min-width: 0; padding: 10px 12px;
   background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
 }
 .pub-queue dt { font-size: var(--fs-tiny); color: var(--muted); letter-spacing: 0.05em; text-transform: uppercase; }
 .pub-queue dd {
+  /* Bottom-aligned inside the tile: a label that wraps at one width must not push its number out
+     of line with the numbers beside it. ("In the room now" wrapped at 1440 and did exactly that.) */
   margin: 3px 0 0; color: var(--text); font-weight: 700;
   font-size: 1.02rem; font-variant-numeric: tabular-nums;
 }
