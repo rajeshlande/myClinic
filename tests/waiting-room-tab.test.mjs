@@ -211,6 +211,22 @@ test('the route exists, and the desk can send the link the card opens', () => {
   assert.match(queue, /<ShareWaitingLink/, 'and it opens the sheet');
 });
 
+test('every seeded appointment carries a reference, and the demo’s alphabet is §23’s', async () => {
+  // A demo without references hides the desk's waiting-room link, which is exactly the feature
+  // somebody opens the demo to try. The alphabet cannot be imported (demo-data is imported *by*
+  // public-booking), so the two strings are held equal here instead of by a comment.
+  const { makeDemoWorkspace, DEMO_REF_ALPHABET } = await import('../src/lib/demo-data.js');
+  const { BOOKING_REF_ALPHABET } = await import('../src/lib/public-booking.mjs');
+  assert.equal(DEMO_REF_ALPHABET, BOOKING_REF_ALPHABET, 'the demo mints references the app will accept');
+
+  const workspace = makeDemoWorkspace();
+  const missing = workspace.appointments.filter((a) => !a.booking_ref);
+  assert.deepEqual(missing.map((a) => a.id), [], 'every appointment has one');
+  const refs = workspace.appointments.map((a) => a.booking_ref);
+  assert.equal(new Set(refs).size, refs.length, 'and no two are the same');
+  assert.ok(refs.every((r) => /^[A-Z0-9]{2,6}-[ACDEFGHJKLMNPQRTUVWXY2346789]{8}$/.test(r)), 'all of them parse');
+});
+
 test('the demo workspace obeys the same rule as the live database', async () => {
   // The booking page is exercised without a database (`npm run dev` on a fresh checkout), and a demo
   // that counted ahead differently would teach the wrong number to the person testing it.

@@ -34,6 +34,26 @@ const DRUGS = [
 const TAGS = ['', '', 'Diabetes', 'Hypertension', 'Allergy', 'Asthma', 'Thyroid', 'Post-surgery'];
 const PAYERS = ['cash', 'upi', 'card', 'insurance', 'credit'];
 
+
+/**
+ * Booking references for the seeded appointments.
+ *
+ * Every real appointment carries one (§23): it is the credential a patient opens their booking
+ * with, and the code the front desk shares into the waiting room. The demo's queue was seeded
+ * without one, which left the desk's "Waiting-room link" action invisible in the one place it is
+ * easiest to try — and a demo that hides a feature is worse than no demo. Deterministic, so the
+ * sample clinic looks the same on every device.
+ *
+ * The alphabet is §23's, and `BOOKING_REF_ALPHABET` in public-booking.mjs is the same string:
+ * this module cannot import that one (it imports this), so `tests/waiting-room-tab.test.mjs`
+ * holds the two equal rather than a comment asking politely.
+ */
+export const DEMO_REF_ALPHABET = 'ACDEFGHJKLMNPQRTUVWXY2346789';
+const demoRefPrefix = (clinicObj) => {
+  const letters = String(clinicObj?.slug || clinicObj?.name || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  return letters || 'CLIN';
+};
+
 export function makeDemoWorkspace() {
   const rand = rng();
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
@@ -137,6 +157,18 @@ export function makeDemoWorkspace() {
 
   const doctors = staff.filter((s) => s.role !== 'frontdesk');
   const appointments = [];
+  const refPrefix = demoRefPrefix(clinic);
+  let refSeq = 0;
+  const nextRef = () => {
+    refSeq += 1;
+    let seed = 7919 * refSeq;
+    let out = '';
+    for (let k = 0; k < 8; k += 1) {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      out += DEMO_REF_ALPHABET[seed % DEMO_REF_ALPHABET.length];
+    }
+    return `${refPrefix}-${out}`;
+  };
   const consultations = [];
   const invoices = [];
   let invoiceSeq = 0;
@@ -171,6 +203,7 @@ export function makeDemoWorkspace() {
         kind: rand() > 0.65 ? 'Follow-up' : 'New consultation',
         status: isPast ? 'completed' : 'booked',
         reason: pick(COMPLAINTS), notes: '', source: pick(['walk-in', 'phone', 'online', 'referral']),
+        booking_ref: nextRef(),
         created_at: `${visited_on}T${scheduled_at}:00.000Z`,
       });
 
@@ -276,7 +309,7 @@ export function makeDemoWorkspace() {
       id: apptId, clinic_id: clinic.id, patient_id: patient.id, doctor_id: doctor.id,
       scheduled_on: t, scheduled_at: slot, duration_minutes: 15,
       kind: i % 3 === 1 ? 'Follow-up' : 'New consultation', status: plan.status,
-      reason: pick(COMPLAINTS), notes: '', source: 'walk-in', token_no: tokenNo,
+      reason: pick(COMPLAINTS), notes: '', source: 'walk-in', token_no: tokenNo, booking_ref: nextRef(),
       created_at: new Date(Date.now() - plan.minsAgo * 60000).toISOString(),
     });
 
@@ -340,7 +373,7 @@ export function makeDemoWorkspace() {
         id: `apt-${date}-${i}`, clinic_id: clinic.id, patient_id: patient.id, doctor_id: doctor.id,
         scheduled_on: date, scheduled_at: slot, duration_minutes: 15,
         kind: pick(['New consultation', 'Follow-up', 'Teleconsultation']), status: 'booked',
-        reason: pick(COMPLAINTS), notes: '', source: pick(['phone', 'online', 'referral']),
+        reason: pick(COMPLAINTS), notes: '', source: pick(['phone', 'online', 'referral']), booking_ref: nextRef(),
         created_at: new Date().toISOString(),
       });
     }
@@ -371,7 +404,7 @@ export function makeDemoWorkspace() {
     id: gapApptId, clinic_id: clinic.id, patient_id: gapPatient.id, doctor_id: doctors[0].id,
     scheduled_on: t, scheduled_at: '10:45', duration_minutes: 15,
     kind: 'New consultation', status: 'completed', reason: 'Review of thyroid report',
-    notes: '', source: 'walk-in', token_no: 8,
+    notes: '', source: 'walk-in', token_no: 8, booking_ref: nextRef(),
     created_at: new Date(Date.now() - 52 * 60000).toISOString(),
   });
   consultations.push({
