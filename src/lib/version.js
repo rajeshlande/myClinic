@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.84.0';
-export const SCHEMA_VERSION = 48;
+export const APP_VERSION = '1.85.0';
+export const SCHEMA_VERSION = 49;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.85.0', date: '2026-12-15', schema: 49,
+    highlights: [
+      'The waiting room has a way in for the patient: the public booking page can say which token is yours, how many are ahead of you and which two numbers are called next.',
+      'A patient is found three ways — the mobile number they booked with and their name, the code the front desk can share, or their reference and the last four digits.',
+      'The database now records when a token was called and when it ended. Nothing shows it yet: it is the only part of this that cannot be filled in later.',
+    ],
+  },
   {
     version: '1.84.0', date: '2026-12-14', schema: 48,
     highlights: [

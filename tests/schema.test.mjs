@@ -125,7 +125,7 @@ test('schema 47 puts the public caller budget on an address the caller does not 
   }
 });
 
-test('the seven public RPCs are executable by anon and nothing else is granted to it', () => {
+test('the ten public RPCs are executable by anon and nothing else is granted to it', () => {
   // A set, not a list: schema 17 drops public_book to change its signature and
   // re-grants it afterwards, so the same function is granted twice by design.
   const granted = [...new Set(
@@ -136,6 +136,11 @@ test('the seven public RPCs are executable by anon and nothing else is granted t
     'public_cancel_booking', 'public_clinic_profile',
     // Schema 46: the waiting-room board is the second public surface, and like the booking
     // RPCs it publishes numbers only.
+    // Schema 49: the two doors into a patient's own place in that room. `claim` is keyed on a
+    // mobile number and a name and may answer with the token and the position and nothing else;
+    // `by_code` is keyed on the booking reference the desk shares, which is 28^8 wide, and may
+    // therefore name the doctor and the time.
+    'public_queue_by_code', 'public_queue_claim',
     'public_waiting_board',
   ]);
 });
@@ -677,4 +682,117 @@ test('the paste rehearsal is a gate CI actually runs, not a script in a drawer',
   // Generic: the newest marker is read, and no level number is written into the script.
   assert.match(script, /\/\^-- §\(\\d\+\) · \/gm/);
   assert.doesNotMatch(script, /§45|level 45|=== 45/);
+});
+
+/**
+ * Schema 49 — the waiting room, for the patient in it.
+ *
+ * Four claims, and each one is a sentence the block makes that a later edit could quietly break:
+ * the timestamps are stamped for every writer and not by a second copy of §42; "ahead" is decided in
+ * one function and means *checked in*, never *booked*; the narrow door says the token and the
+ * position and nothing else; and both doors refund nothing — one refusal shape for every failure.
+ */
+const s49 = sql.slice(sql.indexOf('§49 · THE WAITING ROOM'));
+
+test('schema 49 records the times on every status change, and does not restate §42 to do it', () => {
+  assert.ok(s49.length > 2000, '§49 was not found in the file');
+  assert.match(s49, /alter table public\.appointments add column if not exists called_at timestamptz/);
+  assert.match(s49, /alter table public\.appointments add column if not exists completed_at timestamptz/);
+
+  // The trigger, and the one state that is a call.
+  assert.match(s49, /create trigger appointments_stamp_times\s+before update of status on public\.appointments/);
+  assert.match(s49, /new\.called_at := coalesce\(old\.called_at, now\(\)\)/);
+  assert.match(s49, /new\.completed_at := coalesce\(old\.completed_at, now\(\)\)/);
+
+  // The reason the trigger exists instead of a paragraph in §42: one copy of the rule. A second
+  // definition of the attendance door in this block would be the drift this test is here to prevent.
+  assert.doesNotMatch(s49, /create or replace function public\.set_appointment_status/);
+
+  // Deferred, and the block must not add it: prose may name the deferred feature, code may not carry it.
+  const executable = s49.replace(/^\s*--.*$/gm, '');
+  assert.doesNotMatch(executable, /show_wait_estimate/);
+  assert.doesNotMatch(sql, /add column if not exists show_wait_estimate/);
+});
+
+test('schema 49 decides "ahead" in one function, and it means checked in — never booked', () => {
+  const start = s49.indexOf('create or replace function public.queue_position(');
+  assert.ok(start > 0, 'queue_position() is missing');
+  // A `language sql` body has no `end $fn$`; it closes at `$fn$;`.
+  const body = s49.slice(start, s49.indexOf('$fn$;', start));
+
+  assert.match(body, /'serving',/, 'the token in the room is part of the position');
+  assert.match(body, /'ahead',[\s\S]*a\.status = 'checked-in'/, 'ahead counts checked-in tokens');
+  assert.match(body, /and a\.token_no < p_token/, 'ahead counts tokens numbered below mine');
+  assert.match(body, /order by a\.token_no limit 2/, 'next is exactly two numbers');
+  // The decision the block agonises over: a patient who has not arrived is not a person in the queue.
+  assert.doesNotMatch(body, /'booked'/, 'a booked token must never be counted as ahead');
+
+  // Internal. Reachable only through a door that has already spent its budget.
+  assert.match(s49, /revoke all on function public\.queue_position\(uuid, uuid, date, integer\) from public, anon, authenticated/);
+
+  // All three doors ask the same function, or the desk, the wall and the tab are reading three rules.
+  const callers = [...s49.matchAll(/public\.queue_position\(a\.clinic_id, a\.doctor_id, a\.scheduled_on/g)];
+  assert.equal(callers.length, 4, 'the claim, the code door and both branches of the token door share one arithmetic');
+});
+
+test('schema 49 keeps the narrow door narrow: a token, a position, and nothing that names anybody', () => {
+  const start = s49.indexOf('create or replace function public.public_queue_claim(');
+  assert.ok(start > 0, 'public_queue_claim() is missing');
+  const body = s49.slice(start, s49.indexOf('end $fn$', start));
+
+  assert.match(body, /return jsonb_build_object\('found', true, 'token_no', a\.token_no, 'status', a\.status\)\s*\|\|\s*public\.queue_position\(/);
+
+  // What the weak door must not say. A phone number is not a secret, so a lucky guess has to be worth
+  // nothing: no doctor, no time of day, no clinic name, no patient name, no reference. The name is
+  // *compared* once, in the WHERE clause, because that is how a name is checked — it is never returned.
+  assert.equal((body.match(/full_name/g) ?? []).length, 1, 'the name is read once, to match it, and never output');
+  const answers = [...body.matchAll(/return jsonb_build_object\([^;]*;/g)].map((m) => m[0]);
+  assert.equal(answers.length, (body.match(/return jsonb_build_object\(/g) ?? []).length);
+  for (const answer of answers) {
+    for (const forbidden of ["'doctor'", "'at'", "'clinic'", "'ref'", 'full_name', 'scheduled_at']) {
+      assert.ok(!answer.includes(forbidden), `a claim answer must not carry ${forbidden}: ${answer.slice(0, 90)}`);
+    }
+  }
+
+  // Every failure is the same failure: a wrong name, a phone with no booking, a cancelled booking, a
+  // booking for another day, a clinic with its page off, and a place with no number yet.
+  const refusals = [...body.matchAll(/return jsonb_build_object\('found', false\)/g)].length;
+  assert.ok(refusals >= 3, `every refusal in the narrow door answers {found:false} (found ${refusals})`);
+  assert.doesNotMatch(body, /'not_today'|'read_only'/, 'the narrow door never explains which of them it was');
+
+  // Today only, and only a place that exists.
+  assert.match(body, /a2\.scheduled_on = current_date/);
+  assert.match(body, /a2\.token_no is not null/);
+  assert.doesNotMatch(body, /p_client/, 'a key the caller types is not a budget, so the new doors do not take one');
+
+  // The budget is spent before the lookup, and it is keyed on the phone the clinic asked for.
+  const budget = body.indexOf("anon_rate_hit('claim:phone', v_digits, 5, 3600)");
+  const lookup = body.indexOf('from public.appointments a2');
+  assert.ok(budget > 0 && budget < lookup, 'the phone budget is spent before anything is looked up');
+  assert.match(body, /anon_rate_hit\('claim:caller', v_caller, 20, 3600\)/);
+});
+
+test('schema 49 opens the wide door on the code the desk already shares', () => {
+  const start = s49.indexOf('create or replace function public.public_queue_by_code(');
+  assert.ok(start > 0, 'public_queue_by_code() is missing');
+  const body = s49.slice(start, s49.indexOf('end $fn$', start));
+
+  // The credential is the booking reference: eight characters, 28^8 wide, globally unique (§23), and
+  // already printed. Not a new secret, and not a second table.
+  assert.match(body, /upper\(regexp_replace\(coalesce\(p_code, ''\), '\[\^A-Za-z0-9-\]', '', 'g'\)\)/);
+  assert.match(body, /a2\.booking_ref = v_code/);
+  assert.match(body, /split_part\(a2\.booking_ref, '-', 2\) = v_code/, 'the eight characters are enough without the prefix');
+  assert.match(body, /char_length\(v_code\) < 8/, 'a shorter string is not a guess, and is not looked up');
+
+  // This one may name the doctor and the time: it is the patient's own booking, opened with a
+  // credential that is 28^8 wide.
+  assert.match(body, /'doctor', coalesce\(d\.full_name, 'the doctor'\)/);
+  assert.match(body, /'at', to_char\(a\.scheduled_at, 'HH24:MI'\)/);
+
+  // Both doors are revoked from public before being handed to anon, the way every public door is.
+  for (const fn of ['public_queue_by_code(text)', 'public_queue_claim(text, text, text)']) {
+    const grant = s49.indexOf(`grant execute on function public.${fn} to anon, authenticated`);
+    const revoke = s49.indexOf(`revoke all on function public.${fn} from public`);
+    assert.ok(revoke > 0 && grant > revoke, `${fn} is revoked from public before it is granted to anon`);
+  }
 });

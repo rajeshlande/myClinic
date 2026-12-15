@@ -2014,6 +2014,164 @@ check('and the sixty that answered first still answered like a wrong reference',
   spoofing.slice(0, 60).every((r) => r && r.found === false));
 await db.exec('reset "request.headers"');
 
+// ---- schema 49 · the waiting room, for the patient in it
+// A clinic of its own: these checks count tokens, and every other clinic in this script has already been
+// walked through a day. The queue is built to the shape the plan argued about — three done, one in the room,
+// two checked in, one patient at token 07, and one booking whose patient has not arrived.
+const clinicQ = (await operatorRows(`insert into public.clinics (name, slug, phone, address, booking_enabled)
+  values ('QA Queue', 'qa-queue', '022-9000', 'Somewhere', true) returning id`))[0].id;
+const doctorQ = (await operatorRows(`insert into public.staff (clinic_id, full_name, role)
+  values ($1, 'Dr Queue', 'doctor') returning id`, [clinicQ]))[0].id;
+
+const personQ = async (code, name, phone) => (await operatorRows(
+  `insert into public.patients (clinic_id, code, full_name, phone) values ($1, $2, $3, $4) returning id`,
+  [clinicQ, code, name, phone]))[0].id;
+
+/**
+ * One appointment in this clinic. `ref` is the credential the wide door opens; `token` may be null, which is
+ * the patient who has booked and not been given a number.
+ */
+let slotQ = 0;   // every visit gets its own quarter hour: one doctor cannot be in two places at ten
+const visitQ = async ({ code, name, phone, status, token, day = 0, ref = null }) => {
+  const patientId = await personQ(code, name, phone);
+  const id = (await operatorRows(
+    `insert into public.appointments (clinic_id, patient_id, doctor_id, booking_ref, scheduled_on, scheduled_at,
+       duration_minutes, kind, source, status, token_no, reason)
+     values ($1,$2,$3,$4, current_date + $5::int, time '09:00' + make_interval(mins => $8::int * 15), 15, 'Walk-in', 'walk-in', $6, $7, 'private reason')
+     returning id`,
+    [clinicQ, patientId, doctorQ, ref, day, status, token, slotQ++]))[0].id;
+  return id;
+};
+
+await visitQ({ code: 'QQ-1', name: 'Queue One', phone: '9000000101', status: 'completed', token: 1 });
+await visitQ({ code: 'QQ-2', name: 'Queue Two', phone: '9000000102', status: 'completed', token: 2 });
+await visitQ({ code: 'QQ-3', name: 'Queue Three', phone: '9000000103', status: 'completed', token: 3 });
+await visitQ({ code: 'QQ-4', name: 'Queue Four', phone: '9000000104', status: 'in-consult', token: 4 });
+await visitQ({ code: 'QQ-5', name: 'Queue Five', phone: '9000000105', status: 'checked-in', token: 5 });
+await visitQ({ code: 'QQ-6', name: 'Queue Six', phone: '9000000106', status: 'checked-in', token: 6 });
+const sevenId = await visitQ({
+  code: 'QQ-7', name: 'Queue Seven', phone: '9876543210', status: 'checked-in', token: 7, ref: 'QRF0-TTTT0007',
+});
+await visitQ({ code: 'QQ-8', name: 'Queue Eight', phone: '9000000108', status: 'booked', token: 8 });
+const tomorrowId = await visitQ({
+  code: 'QQ-9', name: 'Queue Tomorrow', phone: '9000000109', status: 'booked', token: 1, day: 1, ref: 'QRF0-TTTT0009',
+});
+await visitQ({ code: 'QQ-10', name: 'Queue Ten', phone: '9000000110', status: 'booked', token: null });
+const cancelledId = await visitQ({
+  code: 'QQ-11', name: 'Queue Cancelled', phone: '9000000111', status: 'cancelled', token: 9,
+});
+
+const claim = (slug, phone, name) => attempt('public_queue_claim', [slug, phone, name]);
+
+// The card the whole release exists to show.
+const card = await claim('qa-queue', '9876543210', 'queue seven');
+check('a phone number and a name find today’s place, however the name is typed',
+  card?.found === true && card?.token_no === 7 && card?.status === 'checked-in', JSON.stringify(card));
+check('and the card reads: two ahead, the next two numbers, and the token in the room',
+  card?.ahead === 2 && JSON.stringify(card?.next) === '[5,6]' && card?.serving === 4,
+  `${card?.ahead} ahead · next ${JSON.stringify(card?.next)} · serving ${card?.serving}`);
+check('a booking whose patient has not arrived is not counted as ahead',
+  card?.ahead === 2 && (await claim('qa-queue', '9000000110', 'queue ten'))?.found === false);
+
+// The narrow door's whole payload, named, so a key added later has to be a decision.
+check('the narrow door answers with six keys and no seventh',
+  JSON.stringify(Object.keys(card).sort()) === JSON.stringify(['ahead', 'found', 'next', 'serving', 'status', 'token_no']),
+  Object.keys(card).join(', '));
+const cardText = JSON.stringify(card);
+check('and it names no doctor, no clinic, no patient, no phone, no reason and no reference',
+  !/Queue Seven|Dr Queue|QA Queue|9876543210|private reason|QRF0|TTTT0007/i.test(cardText));
+
+// Enumeration: every failure is the same failure, byte for byte.
+const wrongName = JSON.stringify(await claim('qa-queue', '9876543210', 'Someone Else'));
+const noSuchPhone = JSON.stringify(await claim('qa-queue', '9000000999', 'Queue Seven'));
+const noTokenYet = JSON.stringify(await claim('qa-queue', '9000000110', 'Queue Ten'));
+const otherDay = JSON.stringify(await claim('qa-queue', '9000000109', 'Queue Tomorrow'));
+const wasCancelled = JSON.stringify(await claim('qa-queue', '9000000111', 'Queue Cancelled'));
+const noClinic = JSON.stringify(await claim('no-such-clinic', '9876543210', 'Queue Seven'));
+const allFailures = new Set([wrongName, noSuchPhone, noTokenYet, otherDay, wasCancelled, noClinic]);
+check('a wrong name, an unknown phone, an unnumbered booking, another day, a cancelled booking and an unknown clinic all answer the same object',
+  allFailures.size === 1 && [...allFailures][0] === '{"found":false}', [...allFailures].join(' | '));
+
+// The budget: five an hour per phone, and the sixth is refused rather than answered.
+const sixth = [];
+for (let i = 0; i < 6; i += 1) sixth.push(await claim('qa-queue', '9000000101', 'Queue One'));
+const sixthRefused = sixth.findIndex((r) => /booking:slow/.test(r?.refused ?? ''));
+check('the sixth claim for one phone in an hour is refused', sixthRefused === 5,
+  `first refusal at attempt ${sixthRefused + 1} of 6`);
+check('and the five before it answered about a real place', sixth.slice(0, 5).every((r) => r?.found === true));
+const otherPhone = await claim('qa-queue', '9876543210', 'Queue Seven');
+check('another phone is unaffected — the budget is per phone, not per address',
+  otherPhone?.found === true, JSON.stringify(otherPhone));
+
+// The address dimension, with the first element of the header forged on every request: §48's hop is the key,
+// so twenty phones from one address still trip the twentieth-and-first attempt.
+const phones = [];
+for (let i = 0; i < 21; i += 1) {
+  await db.exec(`select set_config('request.headers', '{"x-forwarded-for": "203.0.113.${(i % 250) + 1}, 198.51.100.55"}', false)`);
+  phones.push(await claim('qa-queue', `97700000${String(i).padStart(2, '0')}`, 'Nobody At All'));
+}
+const addressTripped = phones.findIndex((r) => /booking:slow/.test(r?.refused ?? ''));
+check('a rotating forged first element does not reset the claim’s address budget',
+  addressTripped === 20, `first refusal at attempt ${addressTripped + 1} of 21 (limit 20)`);
+await db.exec('reset "request.headers"');
+
+// The wide door: the code the front desk already shares, and the eight characters without the prefix.
+const byCode = async (code) => (await rows('select public.public_queue_by_code($1) as r', [code]))[0].r;
+const wide = await byCode('QRF0-TTTT0007');
+const sevenAt = (await operatorRows('select to_char(scheduled_at, \'HH24:MI\') as at from public.appointments where id = $1', [sevenId]))[0].at;
+check('the booking reference opens the place, and may name the doctor and the time',
+  wide?.found === true && wide?.doctor === 'Dr Queue' && wide?.at === sevenAt && wide?.token_no === 7
+    && wide?.ahead === 2 && wide?.slug === 'qa-queue',
+  `${wide?.doctor} at ${wide?.at} · token ${wide?.token_no} · ${wide?.ahead} ahead`);
+check('the eight characters are enough on their own — the clinic prefix is not the secret',
+  (await byCode('tttt0007'))?.ref === 'QRF0-TTTT0007');
+check('a code shorter than a reference is not looked up at all', (await byCode('TTTT001'))?.found === false);
+check('an unknown code answers nothing', (await byCode('QRF0-ZZZZZZZZ'))?.found === false);
+const elsewhere = await byCode('QRF0-TTTT0009');
+check('a booking for another day is positioned against nothing',
+  elsewhere?.found === true && elsewhere?.status === 'not_today' && elsewhere?.token_no === null,
+  JSON.stringify(elsewhere));
+
+// The two timestamps, recorded by the trigger rather than by the attendance door (§42).
+const stamp = async (sql, params) => operatorRows(sql, params);
+await stamp("update public.appointments set status = 'in-consult' where patient_id = (select patient_id from public.appointments where id = $1)", [sevenId]);
+const calledAt = (await operatorRows('select called_at, completed_at from public.appointments where id = $1', [sevenId]))[0];
+check('calling a token records when it was called', calledAt.called_at instanceof Date && calledAt.completed_at === null);
+// Sent back out for a test, then called again: the first call is the one that counts as when the wait ended.
+await stamp("update public.appointments set status = 'checked-in' where id = $1", [sevenId]);
+await stamp("update public.appointments set status = 'in-consult' where id = $1", [sevenId]);
+const recalled = (await operatorRows('select called_at from public.appointments where id = $1', [sevenId]))[0].called_at;
+check('and a second call keeps the first hour, because that is when its wait ended',
+  recalled instanceof Date && recalled.getTime() === calledAt.called_at.getTime(), `${recalled}`);
+await stamp("update public.appointments set status = 'completed' where id = $1", [sevenId]);
+const doneRow = (await operatorRows('select completed_at from public.appointments where id = $1', [sevenId]))[0];
+check('completing a token records when it ended', doneRow.completed_at instanceof Date, String(doneRow.completed_at));
+await stamp("update public.appointments set status = 'no-show' where id = $1", [cancelledId]);
+const absent = (await operatorRows('select called_at, completed_at from public.appointments where id = $1', [cancelledId]))[0];
+check('a no-show is not a call and not a visit, so it records neither', absent.called_at === null && absent.completed_at === null);
+
+// The arithmetic is not a door of its own: a browser cannot ask it directly, and anon cannot call the claim's
+// helper either. This is the property that makes "one place decides ahead" true rather than aspirational.
+await db.exec('reset role');
+await db.exec("select set_config('request.jwt.claims', '', false)");
+await db.exec('set role anon');
+const directPosition = await db.query('select public.queue_position($1,$2,$3,$4)', [clinicQ, doctorQ, new Date().toISOString().slice(0, 10), 7])
+  .then(() => 'callable').catch((e) => e.message);
+check('the arithmetic itself is not callable by an anonymous caller', /permission denied/.test(directPosition), directPosition);
+const claimAsAnon = await rows('select public.public_queue_claim($1,$2,$3) as r', ['qa-queue', '9000000104', 'Queue Four']);
+await db.exec('reset role');
+check('but the door over it is, and answers the same card', claimAsAnon[0].r?.token_no === 4, JSON.stringify(claimAsAnon[0].r));
+
+// A lapsed licence governs writes, not truth: the patient is sitting in this clinic's waiting room, and §45 is
+// the door that *issues* a number. This one only reads one that already exists. Recorded as a deviation from
+// the plan, which would have refused the claim.
+await operatorRows('insert into public.clinic_subscriptions (clinic_id, plan, status) values ($1, $2, $3) on conflict (clinic_id) do update set status = excluded.status', [clinicQ, 'growth', 'read_only']);
+const lapsed = await claim('qa-queue', '9000000105', 'Queue Five');
+check('a clinic whose licence has lapsed still tells its patients where they are',
+  lapsed?.found === true && lapsed?.token_no === 5, JSON.stringify(lapsed));
+await operatorRows('delete from public.clinic_subscriptions where clinic_id = $1', [clinicQ]);
+void tomorrowId;
+
 await db.exec('reset role');
 await db.close();
 

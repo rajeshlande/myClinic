@@ -3,6 +3,37 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.85.0] — 2026-12-15 · schema 49
+
+**The waiting room stops being a wall the patient reads and becomes a place they are in.** Schema 46 published today's
+tokens to a television at reception: numbers, per doctor, and no identity. Schema 45 handed a patient their own number
+from the desk's own series. Neither answered the question the patient standing at reception actually has, which is
+*where is mine in all that* — and the answer turned out not to be a new surface but four small things on top of two
+that already exist.
+
+| | |
+|---|---|
+| **the arithmetic** | `queue_position()` decides `serving`, `ahead` and `next` in one place. `ahead` is checked in **and numbered below mine**; a `booked` token is a patient who has not arrived, and counting them would inflate the number all morning and shrink it as the desk marked people absent |
+| **the narrow door** | `public_queue_claim(slug, phone, name)` — the way in the clinic asked for. It returns the token, how many are ahead and the next two numbers. **Not the doctor, not the time, not the name** |
+| **the wide door** | `public_queue_by_code(code)` — the `booking_ref` the front desk already shares, which is 8 characters from a 28-character alphabet and globally unique, so it opens the right queue without a slug. It may say doctor and time: that is the patient's own booking |
+| **the same three numbers everywhere** | `public_booking_token` (reference + last four digits) now answers with the position too, so all three doors land on one card |
+
+- **Two timestamps, recorded though nothing reads them.** `appointments.called_at` and `completed_at`, stamped by a
+  `before update of status` trigger rather than inside `set_appointment_status`: one copy of the rule instead of a
+  hundred-and-fifty-line copy of §42, and testable without inventing a signed-in clinic. The wait estimate is deferred
+  as the clinic asked; the data it would need is not, because **a pace cannot be back-filled**.
+- **The weak door is weak, and the block says so.** A phone number is not a secret and a name is guessable, so: today
+  only, one clinic, places only; `{found: false}` byte for byte for a wrong name, a phone with no booking, a cancelled
+  booking or another day; five attempts an hour per phone (hashed into a counter slot, never stored) and twenty per
+  address; and the doctor withheld, which also happens to be what lets the tab poll the *board* instead of the claim.
+- **Polling spends the board's budget, not the claim's.** The claim is opened once; the card then re-reads
+  `public_waiting_board` at 20 s, whose budget was set at 1200 an hour for a TV that does exactly that. Calling the
+  claim every twenty seconds would have spent a five-an-hour budget in ninety seconds.
+- **Read-only clinics still answer the claim.** A lapsed licence governs writes, not truth (§46's own sentence); §45
+  issues a number, which is a write, and this only reads one that already exists.
+- **The anonymous surface goes from eight doors to ten, and `tests/database-surface.test.mjs` says so by name.** Both
+  new doors publish numbers that the public board already publishes, keyed on a secret the patient holds.
+
 ## [1.84.0] — 2026-12-14 · schema 48 (no schema change)
 
 **The charts stop being pictures of data and start being instruments.** Five readings — the revenue trend, the footfall

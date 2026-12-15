@@ -17,8 +17,9 @@ import { dirname, join } from 'node:path';
  *    and a patient's booking page answering 42883; the class is what matters, not the instance.
  * 2. Every table enables row-level security. The one policy that says `using (true)` is
  *    `medicines_read`, which is the shared drug catalogue and has no clinic in it.
- * 3. Exactly eight functions are executable by `anon`, and they are the eight patient-facing doors.
- *    A ninth arriving quietly is the defect this test names.
+ * 3. Exactly ten functions are executable by `anon`, and they are the ten patient-facing doors.
+ *    A ninth arriving quietly is the defect this test names — which is why the two that arrived in
+ *    schema 49 had to be written down here with their reasons.
  * 4. The caller key is the hop the proxy appended, not the element the caller wrote. S-6 measured the
  *    opposite and the measurement is the reason this test exists: the first element of `x-forwarded-for`
  *    is a string the caller chooses, so a limit keyed on it is a limit per request.
@@ -74,7 +75,7 @@ test('every table enables row-level security', () => {
   assert.deepEqual(unprotected, [], 'a table without row-level security is readable by every signed-in clinic');
 });
 
-test('exactly the eight patient-facing doors are executable by anon', () => {
+test('exactly the ten patient-facing doors are executable by anon', () => {
   const granted = new Set(
     [...SQL.matchAll(/grant\s+execute\s+on\s+function\s+public\.([a-z0-9_]+)\s*\([^)]*\)\s*to\s+[^;]*\banon\b/gi)]
       .map((m) => m[1]),
@@ -90,6 +91,8 @@ test('exactly the eight patient-facing doors are executable by anon', () => {
     'public_booking_token',
     'public_cancel_booking',
     'public_clinic_profile',
+    'public_queue_by_code',
+    'public_queue_claim',
     'public_waiting_board',
   ], 'the anonymous surface changed');
 });

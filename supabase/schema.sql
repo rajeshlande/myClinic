@@ -41,6 +41,7 @@
 --  §27  a confirmed email claims a seat  accept_invite() refuses an unverified address
 --  §28  the schema version is not public  metadata off the wire; guardian consent
 --  §48  the caller dimension is a hop  the edge's address, not the caller's claim
+--  §49  the waiting room, for the patient   their token, the count, the next two
 --
 -- ── Versioning ───────────────────────────────────────────────────────────────
 --   `public.app_schema_version()` reports this schema. The app compares it with
@@ -100,6 +101,7 @@
 --    46  the waiting room, without the names  v1.67.0
 --    47  the boundary asks for the factor      v1.80.0
 --    48  the caller dimension is a hop        v1.83.0
+--    49  the waiting room, for the patient   v1.85.0
 --
 -- To add a migration: append a numbered block at the end of the file, inside its
 -- own `do $migration$ … $migration$` guard (it returns early when
@@ -12764,5 +12766,392 @@ begin
     notes = 'the caller dimension is a hop, not a claim: the address budgets read the header the edge writes, so rotating a spoofed x-forwarded-for no longer resets a public booking, lookup, token or cancel budget'
    where schema_version < 48;
 end $migration48$;
+
+commit;
+
+-- =====================================================================================================
+-- §49 · THE WAITING ROOM, FOR THE PATIENT IN IT (schema 49)
+-- =====================================================================================================
+-- §46 published the room to the wall: today's tokens, per doctor, as numbers. §45 gave a patient their own
+-- number from the same series the desk uses. Neither answers the question the patient actually has, which is
+-- "where is mine in all that?" — and the answer is not a new surface. It is four small things on top of the
+-- two that exist.
+--
+--   1. TWO TIMESTAMPS. `called_at` and `completed_at`, on `appointments`.
+--   2. ONE ARITHMETIC. `queue_position()`, the only place "how many are ahead of me" is decided.
+--   3. TWO DOORS. `public_queue_claim(slug, phone, name)` — the one the clinic asked for — and
+--      `public_queue_by_code(code)` for the link the front desk shares.
+--   4. ONE EXTENSION. `public_booking_token` gains the same three numbers, so the patient who already
+--      holds a reference and the last four digits gets the same card as everybody else.
+--
+-- -----------------------------------------------------------------------------------------------------
+-- The arithmetic, decided once and written down, because it is the whole feature:
+--
+--   serving  the token in the room now — status `in-consult`, the lowest if a doctor has two
+--   ahead    how many tokens are checked in (`checked-in`) and numbered below mine
+--   next     the two lowest of those — the numbers that will be called next
+--
+-- **A token that is `booked` is not ahead of you.** It is a booking whose patient has not arrived; the board
+-- already counts those separately as `not_arrived`, and if they were added to this number the count would be
+-- inflated all morning by people who never come, and would fall as the desk marked them absent. Today's
+-- `ahead` therefore means *people in the queue*, which is the number a patient can act on. The cost is that
+-- `ahead` can be smaller than the difference between two token numbers, and the card shows the next two
+-- numbers precisely so that a reader can see why.
+--
+-- **`next` is the next two to be called, not the two immediately before you.** With three ahead and a token
+-- of 07, the card says `3 · 05 · 06`, which is true and useful; `03 · 05` would be a lie about what happens
+-- next.
+--
+-- -----------------------------------------------------------------------------------------------------
+-- **The timestamps are recorded now, although nothing reads them.** A wait estimate is the obvious reader and
+-- the clinic has asked for it later, not now (`clinics.show_wait_estimate`, default off). The reason to add
+-- the columns today anyway is that a pace cannot be back-filled: a clinic that switches the estimate on in
+-- March would have no February to base it on. Two nullable columns cost nothing and are the only irreversible
+-- part of this plan, so they land first and alone.
+--
+-- **Stamped by a trigger, not by the RPC.** The plan said `set_appointment_status` (§42). It is the only door
+-- a desk uses, and adding two assignments to it means a migration that carries a copy of a hundred and fifty
+-- lines to change two of them — which is how the two copies start to drift. `appointments_stamp_times` is one
+-- copy of the rule, it catches every writer including a service-role script, and it can be executed in a test
+-- without inventing a signed-in clinic. Recorded here as a deliberate deviation, not an oversight.
+--
+-- `called_at = coalesce(called_at, now())`: a token sent back out for a test and called again keeps the hour
+-- it was first called, because that is when its wait ended. `completed_at` likewise records the first
+-- completion. A no-show sets neither, and a cancelled token is not in a queue at all.
+--
+-- -----------------------------------------------------------------------------------------------------
+-- **The weak door, and what it is allowed to say.** A mobile number and a name are both guessable; a phone
+-- number is not a secret. The clinic asked for this way in, and four rules are what make it safe:
+--
+--   * today only, this clinic only, and only for a place that exists (`token_no is not null`);
+--   * `{found: false}` is the answer for a wrong name, a phone with no booking, a cancelled booking and a
+--     booking for another day alike — byte for byte the same object, so the door is not a directory of who is
+--     in the clinic today;
+--   * it returns the token, the position and nothing else: no doctor, no time, no name, no reference. A
+--     successful guess therefore buys a number that is already on the TV in the waiting room;
+--   * five attempts an hour per phone, twenty per address. `anon_rate_hit()` hashes the key into a slot, so a
+--     phone number is never stored in the table, in the clear or otherwise.
+--
+-- The doctor is withheld on purpose, and it costs the tab nothing: the tab finds its own token in the public
+-- board's numbers (`called[]`, `waiting[]`, `serving`), which is also *why* it can poll the board instead of
+-- this door — see the paragraph after the code door.
+--
+-- **Neither new door takes the device key.** §47 and §48 established that `p_client` is a value the caller
+-- chooses, so a budget keyed on it is a budget per request. The two keys that mean something are the phone and
+-- the address, and those are the two budgets each new door spends.
+--
+-- -----------------------------------------------------------------------------------------------------
+-- **The code door is the booking reference, not a new secret.** `booking_ref` is eight characters drawn from a
+-- 28-character alphabet by `new_booking_ref()` (§23), it is already printed on the slip, and it is already in
+-- the manage link. It is also globally unique, so it identifies one booking in one clinic without a slug —
+-- which is what lets a patient open a link the front desk sent by WhatsApp or email and land in the right
+-- queue. A patient who types the eight characters without the clinic prefix is understood too: the prefix is
+-- derived from the clinic's name and is not the secret.
+--
+-- The code door says more than the weak one, and it may: doctor, time, clinic and the booking's own reference
+-- are the patient's own booking, opened with a credential that is 28^8 wide.
+--
+-- -----------------------------------------------------------------------------------------------------
+-- **Polling is the board, not the claim.** A claimed card has to stay current, and the obvious implementation —
+-- call the claim every twenty seconds — would spend a five-an-hour budget in ninety seconds. So it does not:
+-- the claim is opened once, and the tab then re-reads `public_waiting_board`, whose budget was set at 1200 an
+-- hour per clinic for a television that polls every twenty seconds. The patient's own token number is the key
+-- into that payload: the board already publishes `serving`, `called[]` and `waiting[]` per doctor, so the card
+-- can recompute `ahead` and `next` from numbers it is allowed to have. `src/lib/waiting-board.mjs` is the one
+-- function that does it, for the desk, the wall and now the tab.
+--
+-- **Read-only clinics still answer the claim.** The plan said a lapsed clinic refuses it, by analogy with §45's
+-- token issuance. §45 issues a number, which is a write; this only reads one that already exists, and the
+-- clinic's patients are sitting in its waiting room while the licence is lapsed (§46's own sentence: the
+-- licence governs writes, not truth). One line moves it back if the clinic would rather refuse.
+--
+-- **Not in this block.** No estimate columns, no `show_wait_estimate`, no push, no subscription table. The first
+-- is deferred and the rest belong to schema 50.
+do $migration49$
+begin
+  if public.app_schema_version() >= 49 then
+    return;
+  end if;
+
+  execute $sql49a$
+
+  -- ------------------------------------------------ 1. when it was called, when it ended
+  alter table public.appointments add column if not exists called_at timestamptz;
+  alter table public.appointments add column if not exists completed_at timestamptz;
+
+  comment on column public.appointments.called_at is
+    'The first moment this token was called into the room (status in-consult). Stamped by appointments_stamp_times(), schema 49. Nothing reads it yet: it is recorded because a pace cannot be back-filled.';
+  comment on column public.appointments.completed_at is
+    'The first moment this token left the queue (status completed). Stamped by appointments_stamp_times(), schema 49, for the wait estimate the clinic has deferred.';
+
+  create or replace function public.appointment_stamp_times()
+  returns trigger language plpgsql security definer set search_path = public as $fn$
+  begin
+    if new.status is distinct from old.status then
+      if new.status = 'in-consult' then
+        -- A token sent back out for a test and called again keeps the hour it was first called.
+        new.called_at := coalesce(old.called_at, now());
+      elsif new.status = 'completed' then
+        new.completed_at := coalesce(old.completed_at, now());
+      end if;
+    end if;
+    return new;
+  end $fn$;
+
+  -- Trigger functions need no grant; none is given, and none is needed.
+  revoke all on function public.appointment_stamp_times() from public, anon, authenticated;
+
+  drop trigger if exists appointments_stamp_times on public.appointments;
+  create trigger appointments_stamp_times
+    before update of status on public.appointments
+    for each row execute function public.appointment_stamp_times();
+
+  -- ------------------------------------------------ 2. the arithmetic, in one place
+  -- Called by the three doors below. Internal: revoked from every browser role, so the only way to reach it is
+  -- through a door that has already spent its budget.
+  create or replace function public.queue_position(
+    p_clinic uuid,
+    p_doctor uuid,
+    p_day date,
+    p_token integer)
+  returns jsonb language sql stable security definer set search_path = public as $fn$
+    select jsonb_build_object(
+      'serving', (select a.token_no from public.appointments a
+                   where a.clinic_id = p_clinic and a.doctor_id = p_doctor
+                     and a.scheduled_on = p_day and a.status = 'in-consult'
+                     and a.token_no is not null
+                   order by a.token_no limit 1),
+      'ahead', (select count(*)::int from public.appointments a
+                 where a.clinic_id = p_clinic and a.doctor_id = p_doctor
+                   and a.scheduled_on = p_day and a.status = 'checked-in'
+                   and a.token_no is not null and p_token is not null
+                   and a.token_no < p_token),
+      'next', coalesce((select jsonb_agg(x.token_no order by x.token_no)
+                          from (select a.token_no from public.appointments a
+                                 where a.clinic_id = p_clinic and a.doctor_id = p_doctor
+                                   and a.scheduled_on = p_day and a.status = 'checked-in'
+                                   and a.token_no is not null and p_token is not null
+                                   and a.token_no < p_token
+                                 order by a.token_no limit 2) x), '[]'::jsonb));
+  $fn$;
+
+  revoke all on function public.queue_position(uuid, uuid, date, integer) from public, anon, authenticated;
+
+  -- ------------------------------------------------ 3. the wide door: the code the desk shares
+  create or replace function public.public_queue_by_code(p_code text)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    a public.appointments;
+    c public.clinics;
+    d public.staff;
+    v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9-]', '', 'g'));
+    v_caller text := public.anon_caller_ip();
+    v_base jsonb;
+    v_empty jsonb := jsonb_build_object('token_no', null, 'serving', null, 'ahead', 0, 'next', '[]'::jsonb);
+  begin
+    -- Spent before the work, like every other public door: a flood of malformed attempts costs its sender what
+    -- real ones cost. Wide enough for a patient who mistypes a character twice.
+    if public.anon_rate_hit('code:ref', v_code, 10, 3600)
+       or (v_caller <> '' and public.anon_rate_hit('code:caller', v_caller, 20, 3600)) then
+      raise exception 'booking:slow' using errcode = 'P0001';
+    end if;
+
+    -- Shorter than the eight characters a reference carries: nothing to look up, and nothing to learn.
+    if char_length(v_code) < 8 then
+      return jsonb_build_object('found', false);
+    end if;
+
+    -- With the clinic prefix, or just the eight characters the desk wrote down. `booking_ref` is globally
+    -- unique (§23), so this identifies one booking without a slug.
+    select a2.* into a
+      from public.appointments a2
+     where a2.booking_ref = v_code
+        or (position('-' in v_code) = 0 and split_part(a2.booking_ref, '-', 2) = v_code)
+     limit 1;
+    if a.id is null then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select * into c from public.clinics where id = a.clinic_id;
+    -- The board follows the page (§46): a clinic that has taken its public page down answers nothing here.
+    if c.id is null or not c.booking_enabled then
+      return jsonb_build_object('found', false);
+    end if;
+    select * into d from public.staff where id = a.doctor_id;
+
+    -- The patient's own booking, opened with a credential 28^8 wide: name, time and clinic are theirs to see.
+    v_base := jsonb_build_object(
+      'found', true,
+      'ref', a.booking_ref,
+      'slug', c.slug,
+      'clinic', coalesce(c.name, 'the clinic'),
+      'doctor', coalesce(d.full_name, 'the doctor'),
+      'iso', a.scheduled_on,
+      'at', to_char(a.scheduled_at, 'HH24:MI'));
+
+    if a.status = 'cancelled' then
+      return v_base || v_empty || jsonb_build_object('status', 'cancelled');
+    end if;
+    if a.scheduled_on <> current_date then
+      return v_base || v_empty || jsonb_build_object('status', 'not_today');
+    end if;
+    if a.token_no is null then
+      -- Booked, and the desk has not handed out a number: nothing to be positioned against yet.
+      return v_base || v_empty || jsonb_build_object('status', coalesce(a.status, 'booked'));
+    end if;
+
+    return v_base || jsonb_build_object('status', a.status, 'token_no', a.token_no)
+           || public.queue_position(a.clinic_id, a.doctor_id, a.scheduled_on, a.token_no);
+  end $fn$;
+
+  revoke all on function public.public_queue_by_code(text) from public;
+  grant execute on function public.public_queue_by_code(text) to anon, authenticated;
+
+  -- ------------------------------------------------ 4. the narrow door: a phone number and a name
+  create or replace function public.public_queue_claim(p_slug text, p_phone text, p_name text)
+  returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    a public.appointments;
+    c public.clinics;
+    v_digits text := right(regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g'), 10);
+    v_name text := lower(regexp_replace(btrim(coalesce(p_name, '')), '\s+', ' ', 'g'));
+    v_caller text := public.anon_caller_ip();
+  begin
+    -- The phone is the key the clinic asked to be keyed on, and it is hashed into a counter slot rather than
+    -- stored. Five an hour is enough for a claim, a second look, and three typos.
+    if public.anon_rate_hit('claim:phone', v_digits, 5, 3600)
+       or (v_caller <> '' and public.anon_rate_hit('claim:caller', v_caller, 20, 3600)) then
+      raise exception 'booking:slow' using errcode = 'P0001';
+    end if;
+
+    if char_length(v_digits) <> 10 or v_name = '' then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select * into c from public.clinics where slug = lower(btrim(coalesce(p_slug, '')));
+    if c.id is null or not c.booking_enabled then
+      return jsonb_build_object('found', false);
+    end if;
+
+    -- One live place for this patient today, and the name has to match as booked — trimmed and case folded,
+    -- not phonetically, not by prefix. A patient whose booking has no number yet is not in the queue, so there
+    -- is nothing to answer and the door says so in the same words it uses for everything else.
+    select a2.* into a
+      from public.appointments a2
+      join public.patients p2 on p2.id = a2.patient_id
+     where a2.clinic_id = c.id
+       and a2.scheduled_on = current_date
+       and coalesce(a2.status, '') <> 'cancelled'
+       and a2.token_no is not null
+       and right(regexp_replace(coalesce(p2.phone, ''), '[^0-9]', '', 'g'), 10) = v_digits
+       and lower(regexp_replace(btrim(coalesce(p2.full_name, '')), '\s+', ' ', 'g')) = v_name
+     order by a2.token_no
+     limit 1;
+
+    if a.id is null then
+      return jsonb_build_object('found', false);
+    end if;
+
+    -- The token and the position. Not the doctor, not the time, not the name, not the reason.
+    return jsonb_build_object('found', true, 'token_no', a.token_no, 'status', a.status)
+           || public.queue_position(a.clinic_id, a.doctor_id, a.scheduled_on, a.token_no);
+  end $fn$;
+
+  revoke all on function public.public_queue_claim(text, text, text) from public;
+  grant execute on function public.public_queue_claim(text, text, text) to anon, authenticated;
+
+  -- ------------------------------------------------ 5. the existing door, with the same three numbers
+  -- §45's own body, carried forward with one addition: the position for a token that exists. Everything above
+  -- it — the budgets, the lock, the series, the refusals — is unchanged, and the §47 wrapper still calls this
+  -- body, so the address budget in front of it is still the address budget in front of it.
+  create or replace function public.public_booking_token_impl(
+    p_ref text,
+    p_last4 text,
+    p_client text default null
+  ) returns jsonb language plpgsql security definer set search_path = public as $fn$
+  declare
+    a public.appointments;
+    c public.clinics;
+    d public.staff;
+    v_ref text := upper(btrim(coalesce(p_ref, '')));
+    v_digits text := regexp_replace(coalesce(p_last4, ''), '[^0-9]', '', 'g');
+    v_caller text := coalesce(nullif(btrim(coalesce(p_client, '')), ''), public.anon_caller_ip());
+    v_no integer;
+  begin
+    if public.anon_rate_hit('token:ref', v_ref, 10, 3600)
+       or (v_caller <> '' and public.anon_rate_hit('token:caller', v_caller, 20, 3600))
+       or (v_caller <> '' and public.anon_rate_hit('token:pair', v_ref || '|' || v_caller, 5, 3600)) then
+      raise exception 'booking:slow' using errcode = 'P0001';
+    end if;
+
+    if char_length(v_digits) <> 4 or v_ref = '' then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select a2.* into a
+      from public.appointments a2
+      join public.patients p2 on p2.id = a2.patient_id
+     where a2.booking_ref = v_ref
+       and right(regexp_replace(coalesce(p2.phone, ''), '[^0-9]', '', 'g'), 4) = v_digits
+     limit 1
+       for update of a2;
+    if not found then
+      return jsonb_build_object('found', false);
+    end if;
+
+    select * into c from public.clinics where id = a.clinic_id;
+    select * into d from public.staff where id = a.doctor_id;
+
+    declare
+      v_base jsonb := jsonb_build_object(
+        'found', true,
+        'ref', a.booking_ref,
+        'iso', a.scheduled_on,
+        'at', to_char(a.scheduled_at, 'HH24:MI'),
+        'doctor', coalesce(d.full_name, 'the doctor'),
+        'clinic', coalesce(c.name, 'the clinic'));
+    begin
+      if a.status = 'cancelled' then
+        return v_base || jsonb_build_object('token', false, 'status', 'cancelled');
+      end if;
+      if a.scheduled_on <> current_date then
+        return v_base || jsonb_build_object('token', false, 'status', 'not_today');
+      end if;
+      if not public.clinic_can_write(a.clinic_id) then
+        return v_base || jsonb_build_object('token', false, 'status', 'read_only');
+      end if;
+
+      if a.token_no is not null then
+        return v_base || jsonb_build_object('token', true, 'token_no', a.token_no, 'already', true)
+               || public.queue_position(a.clinic_id, a.doctor_id, a.scheduled_on, a.token_no);
+      end if;
+
+      perform pg_advisory_xact_lock(hashtext(a.doctor_id::text || '|' || a.scheduled_on::text));
+      select coalesce(max(token_no), 0) + 1 into v_no
+        from public.appointments
+       where doctor_id = a.doctor_id and scheduled_on = a.scheduled_on;
+
+      update public.appointments
+         set token_no = v_no, updated_at = now()
+       where id = a.id;
+
+      return v_base || jsonb_build_object('token', true, 'token_no', v_no, 'already', false)
+             || public.queue_position(a.clinic_id, a.doctor_id, a.scheduled_on, v_no);
+    end;
+  end $fn$;
+
+  revoke all on function public.public_booking_token_impl(text, text, text) from public, anon, authenticated;
+  $sql49a$;
+
+  -- ------------------------------------------------------------ the ledger and the version
+  insert into public.schema_migrations (version, name, app_version, summary)
+  values (49, 'waiting-room-claim', '1.85.0',
+          'the waiting room, for the patient in it: called_at and completed_at are stamped by a trigger on every status change so a wait estimate can be measured later; queue_position() decides serving, ahead and next in one place; public_queue_claim(slug, phone, name) opens the narrow door that returns the token and the position and nothing else - no doctor, no time, no name - with five attempts an hour per phone and twenty per address and one identical refusal for every failure; public_queue_by_code(code) opens the wide door with the booking reference the front desk already shares; public_booking_token returns the same three numbers; read-only clinics still answer, because a claim reads a number that already exists')
+  on conflict (version) do nothing;
+
+  update public.app_meta set schema_version = 49, applied_at = now(),
+    notes = 'the waiting room, for the patient in it: two timestamps recorded now for an estimate that comes later, one arithmetic for serving, ahead and next, a narrow door on a phone number and a name, a wide door on the code the desk shares — and numbers only, as before'
+   where schema_version < 49;
+end $migration49$;
 
 commit;
