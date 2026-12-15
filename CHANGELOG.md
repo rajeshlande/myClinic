@@ -14,20 +14,39 @@ the call, and the desk's own request sends it.
 | | |
 |---|---|
 | **the intent** | an `after update of status` trigger on `appointments` writes one `push_outbox` row when a token goes `in-consult`. `unique (appointment_id, kind, day)` is the whole "once" rule — the button pressed twice writes the same row twice-over |
-| **the subscription** | `push_subscriptions` holds one device endpoint against one appointment: `p256dh`, `auth`, the booking day, and **nothing about a person**. It dies with the booking (`on delete cascade`) and with its day (deleted by the drain) |
+| **the subscription** | `push_subscriptions` holds one device endpoint against one appointment: `p256dh`, `auth`, the booking day, and **nothing about a person**. It dies with the booking (`on delete cascade`) and with its day (retired by the drain, never deleted — this schema issues no `DELETE`) |
 | **the proof** | `push_subscribe` binds an endpoint to a token only with the booking reference the patient already holds, or its last eight characters (§23). A guessed endpoint cannot be attached to somebody else's number |
-| **the drain** | `push_drain(clinic)` claims pending rows with `for update skip locked` — two desks calling in the same second cannot both send one patient's ping — deletes expired subscriptions inline, and returns a payload of **a token number and a slug** |
-| **no cron** | there is no schedule, no job, no scan. Pending work only exists while staff are in the app, which is exactly when it can be drained |
+| **the drain** | `push_drain(clinic)` claims pending rows with `for update skip locked` — two desks calling in the same second cannot both send one patient's ping — retires expired subscriptions inline, and returns a payload of **a token number and a slug** |
+| **the sender** | `supabase/functions/waiting-push`, four actions. `key` hands out the public half of the VAPID pair; `subscribe` and `unsubscribe` carry a patient's own booking code; `send` is the desk's, proved by their session and an active seat. The private key never leaves the function's environment |
+| **no cron** | there is no schedule, no job, no scan, no `Deno.cron`. Pending work only exists while staff are in the app, which is exactly when it can be drained |
 
-**Nothing in this release is reachable from a browser.** RLS is on with **no policies at all** on both tables — a policy
+**Nothing in the schema is reachable from a browser.** RLS is on with **no policies at all** on both tables — a policy
 is a grant to somebody, and these are reachable only by the owner and the service role. The four functions are revoked
 from `public, anon, authenticated` and granted to `service_role`, so the anonymous surface stays at **ten**, and
 `tests/database-surface.test.mjs` still names all ten.
 
-**No notification is sent yet.** This is the schema half of §7 of the plan: the Edge Function (`waiting-push`, four
-actions), the service-worker `push` handler, the "Notify me when it's my turn" button and the iOS fallback are the next
-commit. The card is already complete without them — the poll carries the load, and the plan's rule is that a
-notification is a second channel over the same state and never the only one.
+**What a notification says, and what it may never say.** A token number, a clinic slug, and *"Please go to the counter."*
+No name, no phone, no doctor, no reason. This is the first screen in the product that prints on a lock screen, and a lock
+screen is readable by whoever is nearest to it — so it may say a number. The `tag` is the token, so a phone that was
+offline while the desk pressed the button twice shows one card rather than four.
+
+**The permission is asked on a tap, once.** A browser asked on load answers *block* for the whole site and cannot be
+asked again, so the question lives behind one button — *Notify me when it's my turn* — and a patient who never taps is
+never asked. Turning it on subscribes the device (one subscription per device, reused if it already exists) and tells
+the function which booking it belongs to.
+
+**And the honest answer for an iPhone.** Safari delivers web push only to a page added to the Home Screen (16.4 and
+later), and nothing at all to a tab. There the card offers **no button** — a button that cannot work is a lie with an
+icon on it — and says instead that the room updates on its own and calls the number here. A site the patient has already
+refused gets the same treatment: no button, one sentence, and the page that works regardless.
+
+**404 and 410 retire a device; anything else does not.** Those two are the push service saying the endpoint is gone, so
+it is retired (`active = false`). A 429, a 5xx or a timeout is a bad minute somewhere else, and retiring on it would
+silently unsubscribe a patient who did nothing wrong — so the subscription stays and the next call tries again.
+
+**The poll is still the feature.** With no keys, no function, no permission or no service worker, the waiting room is
+exactly what it was in 1.85.0: numbers, the poll, and a sentence about keeping the page open. The ping is the one case
+the poll cannot cover — a phone in a pocket with the screen off — and never the only channel.
 
 ## [1.85.0] — 2026-12-15 · schema 49
 

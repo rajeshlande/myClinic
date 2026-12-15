@@ -177,8 +177,9 @@ test('no time is ever promised, and the only assertive thing is a token being ca
   assert.match(panel, /if \(!card \|\| !live\?\.inRoom \|\| card\.seen\) return;/,
     'and entering the room only remembers it');
 
-  // Nothing promises a notification either: schema 50 is the ping, and until it ships the honest
-  // sentence is that this page has to be open.
+  // Nothing promises a notification either. The ping (schema 50, 1.86.0) is a *button*, and the
+  // sentence it comes with says one notification and keep the tab open — the two things that are
+  // true whether or not the phone will take a push.
   assert.doesNotMatch(panel, /we will notify you|send you a notification|push notification/i);
   assert.match(panel, /keep this page open/i);
 });

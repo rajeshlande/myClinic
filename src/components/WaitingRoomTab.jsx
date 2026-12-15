@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { AlertCircle, ArrowRight, CheckCircle2, Hash, Phone, RefreshCw, Ticket, Volume2, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, BellRing, BellOff, CheckCircle2, Hash, Phone, RefreshCw, Ticket, Volume2, X } from 'lucide-react';
 import { Button, Field, Input } from './ui.jsx';
 import { bookingApi, dayLabel } from '../lib/public-booking.mjs';
 import { ageText, isStale, PATIENT_REFRESH_MS, patientPosition } from '../lib/waiting-board.mjs';
 import { tokenLabel } from '../lib/queue.mjs';
 import { today } from '../lib/logic.mjs';
+import { supabase } from '../lib/supabase.js';
+import {
+  PING_COPY, PING_FUNCTION, disablePing, enablePing, pingOffer, pushVerdict, readPingFlag, writePingFlag,
+} from '../lib/waiting-push.mjs';
 
 /**
  * The waiting room, for the patient in it.
@@ -29,8 +33,11 @@ import { today } from '../lib/logic.mjs';
  * its own number in the numbers it is allowed to have (`patientPosition`). That is also why the
  * narrow door may withhold the doctor: the token number is the key, and the doctor is not needed.
  *
- * Nothing here promises a notification. Schema 50 is the ping; until it ships, the honest sentence
- * is that this page shows the moment it is called, and the page has to be open to show it.
+ * Nothing here promises a notification. Schema 50 is the ping, and it is offered as a button — one
+ * tap, one ask, and only when the phone can actually receive one: a Safari tab on an iPhone cannot,
+ * so there the card says keep the tab open rather than offering a button that would do nothing. The
+ * poll below is not a fallback for the ping: it is the feature, and the ping is the case it cannot
+ * cover (a phone in a pocket with the screen off).
  */
 
 const STORE_PREFIX = 'myclinic.waiting.v1.';
@@ -92,6 +99,13 @@ export default function WaitingRoomTab({ slug, clinic = null, active }) {
   const [notice, setNotice] = useState('');
 
   const autoTried = useRef(false);
+
+  /* --------------------------------------------------------------- the ping (schema 50)
+   * `verdict` is what this browser can do, decided once from a handful of facts; `flag` is whether
+   * this patient has already turned it on for this clinic; `note` is the one sentence a failure is
+   * allowed. All three are local — nothing here asks the clinic anything.
+   */
+  const [ping, setPing] = useState({ verdict: '', flag: null, busy: false, note: '' });
 
   /* --------------------------------------------------------------- the claim, once */
   function land(nextCard) {
@@ -207,6 +221,84 @@ export default function WaitingRoomTab({ slug, clinic = null, active }) {
     document.addEventListener('visibilitychange', onVisible);
     return () => { alive = false; if (timer) clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); };
   }, [active, slug]);
+
+  useEffect(() => {
+    const nav = globalThis.navigator ?? {};
+    const verdict = pushVerdict({
+      ua: nav.userAgent ?? '',
+      maxTouchPoints: nav.maxTouchPoints ?? 0,
+      hasServiceWorker: 'serviceWorker' in nav,
+      hasPushManager: typeof globalThis.PushManager !== 'undefined',
+      hasNotification: 'Notification' in globalThis,
+      // The demo clinic runs on localStorage with no project behind it: there is no function to ask
+      // for a key, so there is nothing to offer and nothing to explain.
+      hasBackend: Boolean(supabase),
+      secure: globalThis.isSecureContext !== false,
+      // An iPhone delivers web push only to a page added to the Home Screen; `standalone` is how that
+      // page can tell, and it is the whole difference between a button and an honest sentence.
+      standalone: Boolean(globalThis.matchMedia?.('(display-mode: standalone)')?.matches)
+        || nav.standalone === true,
+      permission: globalThis.Notification?.permission ?? 'default',
+    });
+    setPing((prev) => ({ ...prev, verdict, flag: slug ? readPingFlag(slug) : null }));
+  }, [slug]);
+
+  /**
+   * The runtime the ping needs, in one place.
+   *
+   * `register` reuses the worker `pwa.jsx` already registered and only registers one itself if there
+   * is none — the public booking page is served by the same build, and it must not end up with a
+   * second service worker registered against a different scope.
+   */
+  const pingRuntime = () => ({
+    invoke: supabase ? (body) => supabase.functions.invoke(PING_FUNCTION, { body }) : null,
+    register: async () => {
+      // The scope the app is served from, taken from the page rather than from the build's `BASE_URL`
+      // so that this file stays readable by the copy tests, and so `/`, `/repo/` and a custom domain
+      // all resolve to the same worker `pwa.jsx` registered.
+      const base = new URL('.', globalThis.location.href).pathname;
+      const existing = await globalThis.navigator.serviceWorker.getRegistration(base);
+      if (existing) return existing;
+      await globalThis.navigator.serviceWorker.register(`${base}sw.js`, { scope: base });
+      return globalThis.navigator.serviceWorker.ready;
+    },
+    askPermission: () => globalThis.Notification.requestPermission(),
+  });
+
+  async function turnOnPing() {
+    if (!card?.ref || ping.busy) return;
+    setPing((prev) => ({ ...prev, busy: true, note: '' }));
+    const result = await enablePing({
+      code: card.ref,
+      ua: globalThis.navigator?.userAgent ?? '',
+      runtime: pingRuntime(),
+    });
+    if (result.state === 'on') {
+      const flag = { endpoint: result.endpoint, at: Date.now() };
+      writePingFlag(slug, flag);
+      // `ready` as well as the flag: the permission is what the button reads, and leaving it at 'ask'
+      // would keep offering "Notify me" to somebody who has just turned it on.
+      setPing((prev) => ({ ...prev, busy: false, verdict: 'ready', flag, note: '' }));
+    } else if (result.state === 'denied') {
+      setPing((prev) => ({ ...prev, busy: false, verdict: 'blocked', note: '' }));
+    } else if (result.state === 'refused') {
+      setPing((prev) => ({ ...prev, busy: false, note: PING_COPY.refused.note }));
+    } else {
+      setPing((prev) => ({ ...prev, busy: false, note: PING_COPY.failed.note }));
+    }
+  }
+
+  async function turnOffPing() {
+    if (ping.busy) return;
+    setPing((prev) => ({ ...prev, busy: true, note: '' }));
+    await disablePing({
+      code: card?.ref ?? '',
+      endpoint: ping.flag?.endpoint ?? '',
+      runtime: pingRuntime(),
+    });
+    writePingFlag(slug, null);
+    setPing((prev) => ({ ...prev, busy: false, flag: null, note: '' }));
+  }
 
   /* --------------------------------------------------------------- what the card says now */
   const live = useMemo(() => {
@@ -416,6 +508,39 @@ export default function WaitingRoomTab({ slug, clinic = null, active }) {
                   <dd className="mono">{(live?.serving ?? card.serving) == null ? '—' : tokenLabel(live?.serving ?? card.serving)}</dd>
                 </div>
               </dl>
+
+              {/* The ping: a button, or an honest sentence, or nothing at all. Never a promise. */}
+              {ping.verdict && ping.verdict !== 'unsupported' ? (
+                <div className="pub-note">
+                  <BellRing size={15} />
+                  <span className="stack" style={{ gap: 8 }}>
+                    {ping.verdict === 'ready' && ping.flag ? (
+                      <>
+                        <span>
+                          {PING_COPY.on.note}
+                        </span>
+                        <span>
+                          <Button variant="ghost" size="sm" icon={BellOff} loading={ping.busy} onClick={turnOffPing}>
+                            {PING_COPY.on.action}
+                          </Button>
+                        </span>
+                      </>
+                    ) : pingOffer({ verdict: ping.verdict, inQueue: true, hasCode: Boolean(card.ref) }) ? (
+                      <>
+                        <span>{PING_COPY.ask.note}</span>
+                        <span>
+                          <Button variant="subtle" size="sm" icon={BellRing} loading={ping.busy} onClick={turnOnPing}>
+                            {PING_COPY.ask.label}
+                          </Button>
+                        </span>
+                      </>
+                    ) : (
+                      <span>{PING_COPY[ping.verdict]?.note ?? ''}</span>
+                    )}
+                    {ping.note ? <span className="small muted" role="alert">{ping.note}</span> : null}
+                  </span>
+                </div>
+              ) : null}
 
               <p className="tiny muted" style={{ margin: 0 }}>
                 {stale && freshness ? `${freshness} — this page has not caught up yet.` : freshness}

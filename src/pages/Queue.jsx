@@ -14,6 +14,8 @@ import MessageSheet from '../components/MessageSheet.jsx';
 import ShareWaitingLink from '../components/ShareWaitingLink.jsx';
 import WaitingBoardView from '../components/WaitingBoardView.jsx';
 import { tokenMessage } from '../lib/messages.mjs';
+import { supabase } from '../lib/supabase.js';
+import { PING_FUNCTION, sendPing } from '../lib/waiting-push.mjs';
 import { appointmentInvoiceState, attendanceCounts, attendanceOf, isArrivingLate } from '../lib/token-policy.mjs';
 import { AttendanceBadge, AttendanceSummary, MissedTokens, PriorityBadge, attendanceActionsFor } from '../components/TokenAttendance.jsx';
 import { PanelList } from '../components/lists/PanelList.jsx';
@@ -90,6 +92,14 @@ export default function Queue() {
     try {
       const row = await store.setAppointmentStatus(appt, { status, late });
       toast.success(row?.changed === false ? `${tokenLabel(appt.token_no)} is already ${status}.` : message);
+
+      /* The ping (§50). The trigger wrote the intent in the same transaction as the call, so there is
+         nothing to schedule and nothing to remember here: this only asks the function to drain it.
+         Fire-and-forget on purpose — a push service having a bad minute must never become an error
+         under the finger that pressed, and a row left pending is drained by the next staff action. */
+      if (status === 'in-consult' && row?.changed !== false) {
+        void sendPing((body) => supabase?.functions.invoke(PING_FUNCTION, { body }));
+      }
     } catch (e) { toast.error(e.message ?? 'Could not update the queue.'); }
   }
 
