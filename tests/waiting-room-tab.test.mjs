@@ -195,8 +195,14 @@ test('the tablist is a real one: two tabs, two panels, and the panels are both i
   assert.match(tabs, /export const PANEL_IDS = \{ book: 'pub-panel-book', waiting: 'pub-panel-waiting' \}/);
 
   const page = code('src/pages/PublicBooking.jsx');
-  assert.match(page, /id="pub-panel-book"/);
-  assert.match(page, /aria-labelledby="pub-tab-book"/);
+  // 1.88.0 — the sample page renders the diary with no tablist above it, so the panel there must not claim
+  // to be one: an `aria-labelledby` pointing at a tab that was not drawn is the same broken promise as the
+  // `aria-controls` this test was written for, read backwards. On a real clinic's link both are rendered.
+  assert.match(page, /id=\{sample \? undefined : 'pub-panel-book'\}/,
+    'the booking panel is a panel on a real clinic, and not one on a sample');
+  assert.match(page, /aria-labelledby=\{sample \? undefined : 'pub-tab-book'\}/);
+  assert.match(page, /role=\{sample \? undefined : 'tabpanel'\}/);
+  assert.match(page, /hidden=\{sample \? undefined : tab !== 'book'\}/, 'and it is the tab that hides it');
   assert.match(page, /<PublicTabs slug=\{[^}]+\} active=\{tab\} \/>/);
   assert.match(page, /const tab = \/\\\/waiting\\\/\?\$\/\.test\(location\.pathname\) \? 'waiting' : 'book'/,
     'the URL decides the tab, so a tab can be sent to a patient');

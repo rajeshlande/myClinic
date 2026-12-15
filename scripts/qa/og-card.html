@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  /* The card a link preview shows. Sized for og:image (1200x630), drawn in the product's own palette so a
+     clinic owner who taps the link sees the same thing a stranger would. Rendered to PNG by
+     scripts/qa/og-card.mjs — this file is the source of the picture, not a page anyone browses. */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    width: 1200px; height: 630px; display: flex; flex-direction: column; justify-content: space-between;
+    padding: 62px 68px; background: #0c2f2b; color: #f4f8f7;
+    font-family: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    background-image: radial-gradient(900px 460px at 88% -8%, #14635b 0%, rgba(20, 99, 91, 0) 62%);
+  }
+  .top { display: flex; align-items: center; gap: 16px; }
+  .mark {
+    width: 54px; height: 54px; border-radius: 13px; background: #0b5d56; display: grid; place-items: center;
+    border: 1.5px solid rgba(255,255,255,0.28);
+  }
+  .mark svg { width: 30px; height: 30px; }
+  .wordmark { font-size: 27px; font-weight: 800; letter-spacing: -0.01em; }
+  .wordmark span { display: block; font-size: 13.5px; font-weight: 500; color: #9fc3bd; letter-spacing: 0.16em; text-transform: uppercase; margin-top: 3px; }
+  .eyebrow { font-size: 14px; letter-spacing: 0.18em; text-transform: uppercase; color: #8fd0c6; font-weight: 700; margin-bottom: 18px; }
+  h1 { font-size: 62px; line-height: 1.06; letter-spacing: -0.024em; font-weight: 800; max-width: 780px; }
+  h1 em { font-style: normal; color: #7fe0cf; }
+  .bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; }
+  .facts { display: flex; gap: 26px; font-size: 17px; color: #b9d6d1; }
+  .facts b { color: #fff; font-weight: 700; }
+  .token {
+    background: #ffffff; color: #12312c; border-radius: 12px; padding: 18px 22px; min-width: 250px;
+    box-shadow: 0 18px 44px rgba(0,0,0,0.28); font-variant-numeric: tabular-nums;
+  }
+  .token small { display: block; font-size: 11.5px; letter-spacing: 0.16em; text-transform: uppercase; color: #6b8480; font-weight: 700; }
+  .token .no { font-size: 46px; font-weight: 800; line-height: 1; margin-top: 8px; letter-spacing: -0.02em; }
+  .token .who { font-size: 13px; color: #455c58; margin-top: 8px; }
+  .rule { height: 5px; width: 132px; background: #7fe0cf; border-radius: 3px; margin-top: 26px; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round">
+        <path d="M3 12h3l2.5-6 3 12 2.5-6H21" />
+      </svg>
+    </span>
+    <div class="wordmark">myClinic<span>OPD management</span></div>
+  </div>
+
+  <div>
+    <p class="eyebrow">One clinic, from the first token to the closed day</p>
+    <h1>Your clinic day, from first token to <em>signed prescription</em>.</h1>
+    <div class="rule"></div>
+  </div>
+
+  <div class="bottom">
+    <div class="facts">
+      <span><b>Tokens</b> that call themselves</span>
+      <span><b>GST</b> invoices</span>
+      <span><b>Works</b> offline</span>
+    </div>
+    <div class="token">
+      <small>Now serving</small>
+      <div class="no">T-17</div>
+      <div class="who">Dr. A. Kulkarni · OPD</div>
+    </div>
+  </div>
+</body>
+</html>

@@ -165,12 +165,64 @@ function swVersion() {
   };
 }
 
+/**
+ * The site's own address, written once (1.88.0).
+ *
+ * Two things need an absolute URL and neither can invent one: a link preview (`og:url`, `og:image`,
+ * `twitter:image`) and the two files a crawler looks for. They used to be absent entirely, which is why a
+ * link pasted into WhatsApp showed a grey box, and `/robots.txt` and `/sitemap.xml` answered 404.
+ *
+ * `VITE_SITE_URL` decides it at build time; the default is the deployment that exists today. Moving hosts is
+ * one environment variable — `VITE_BASE` already works the same way for the path — and robots.txt and
+ * sitemap.xml are generated from the same value so they cannot drift from the `og:` tags beside them.
+ */
+function siteFiles() {
+  const raw = process.env.VITE_SITE_URL ?? 'https://rajeshlande.github.io/myClinic/';
+  const site = raw.endsWith('/') ? raw : `${raw}/`;
+  return {
+    name: 'site-files',
+    transformIndexHtml(html) {
+      if (!html.includes('%SITE_URL%')) return html;
+      return html.replaceAll('%SITE_URL%', site);
+    },
+    generateBundle() {
+      // A hash route is not a URL: `/#/pricing` is the same document as `/`, so there is nothing else to
+      // list and nothing to hide. Saying so is better than a sitemap with one line and no explanation.
+      const robots = [
+        'User-agent: *',
+        'Allow: /',
+        '',
+        '# The clinic workspace lives behind the hash (/#/app/...) and needs a session, so there is no',
+        '# crawlable page in it. The marketing page and the sample booking page are the surface.',
+        '',
+        `Sitemap: ${site}sitemap.xml`,
+        '',
+      ].join('\n');
+      const today = new Date().toISOString().slice(0, 10);
+      const sitemap = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        '  <url>',
+        `    <loc>${site}</loc>`,
+        `    <lastmod>${today}</lastmod>`,
+        '    <changefreq>weekly</changefreq>',
+        '    <priority>1.0</priority>',
+        '  </url>',
+        '</urlset>',
+        '',
+      ].join('\n');
+      this.emitFile({ type: 'asset', fileName: 'robots.txt', source: robots });
+      this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap });
+    },
+  };
+}
+
 const override = process.env.VITE_BASE;
 const base = override ? (override.endsWith('/') ? override : `${override}/`) : './';
 
 export default defineConfig({
   base,
-  plugins: [react(), tailwindcss(), scopedObfuscation(), securityHeaders(), swVersion()],
+  plugins: [react(), tailwindcss(), scopedObfuscation(), securityHeaders(), swVersion(), siteFiles()],
   // Spike only: BoardUI components import through "@/". The rest of the app keeps
   // its relative imports.
   resolve: {

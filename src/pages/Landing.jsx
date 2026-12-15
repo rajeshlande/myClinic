@@ -118,7 +118,7 @@ export default function Landing({ anchor }) {
               <a key={href} href={href} onClick={() => setMenuOpen(false)}>{label}</a>
             ))}
             <Link to="/setup" onClick={() => setMenuOpen(false)}>Deployment guide</Link>
-            <Link to="/book/sunrise-multispecialty" onClick={() => setMenuOpen(false)}>Patient booking page</Link>
+            <Link to="/sample/booking" onClick={() => setMenuOpen(false)}>Sample booking page</Link>
           </div>
         ) : null}
       </nav>

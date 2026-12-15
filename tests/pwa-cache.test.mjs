@@ -16,7 +16,9 @@ test('the service worker is stamped by the build, not typed by hand', () => {
   assert.match(config, /source\.replace\("'__BUILD_ID__'", `'\$\{build\}'`\)/);
   // A stamp that silently stopped happening is worse than none: it looks like the fix is in.
   assert.match(config, /was NOT stamped/);
-  assert.match(config, /swVersion\(\)\]/, 'the plugin is registered on the build');
+  // The list gained a plugin in 1.88.0 (`siteFiles`, which writes robots.txt and sitemap.xml), so this
+  // asserts membership rather than the closing bracket: the point was never that it is last.
+  assert.match(config, /plugins: \[[^\]]*swVersion\(\)/, 'the plugin is registered on the build');
 });
 
 test('the update check is pointed at the current version', () => {

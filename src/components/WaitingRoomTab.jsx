@@ -259,7 +259,8 @@ export default function WaitingRoomTab({ slug, clinic = null, active }) {
       const base = new URL('.', globalThis.location.href).pathname;
       const existing = await globalThis.navigator.serviceWorker.getRegistration(base);
       if (existing) return existing;
-      await globalThis.navigator.serviceWorker.register(`${base}sw.js`, { scope: base });
+      // Same rule as the app's own registration: the worker script is never read from the HTTP cache.
+      await globalThis.navigator.serviceWorker.register(`${base}sw.js`, { scope: base, updateViaCache: 'none' });
       return globalThis.navigator.serviceWorker.ready;
     },
     askPermission: () => globalThis.Notification.requestPermission(),

@@ -51,7 +51,7 @@ export const FOOTER_GROUPS = [
     // from a list of links — a second entry point dilutes the pitch and drops a
     // visitor into sample data when they meant to read pricing.
     links: [
-      { label: 'Patient booking page', to: '/book/sunrise-multispecialty' },
+      { label: 'Sample booking page', to: '/sample/booking' },
       { label: 'Deployment guide', to: '/setup' },
     ],
   },

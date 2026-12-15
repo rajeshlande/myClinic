@@ -72,7 +72,10 @@ test('each footer link is either an in-page anchor or an app route, never both',
 
 test('footer routes point at screens that exist', () => {
   const known = new Set([
-    '/login', '/signup', '/setup', '/app/dashboard', '/book/sunrise-multispecialty',
+    '/login', '/signup', '/setup', '/app/dashboard',
+    // 1.88.0 — `/book/sunrise-multispecialty` was in this list and was never a screen on the deployment:
+    // the slug exists only in the demo workspace, so the link that pointed here dead-ended.
+    '/sample/booking',
   ]);
   for (const link of footerLinks()) {
     if (link.to) assert.ok(known.has(link.to), `${link.label} → ${link.to} is not a known route`);

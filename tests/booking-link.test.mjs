@@ -151,7 +151,9 @@ test('a truncated link is not answered with the demo clinic', () => {
   assert.doesNotMatch(body, /useParams\(\);\s*const \{ slug = BOOKING_SLUG_FALLBACK \}/);
   assert.match(body, /const \{ slug: routeSlug \} = useParams\(\)/);
   // the fallback is only reached when there is no Supabase client (demo build)
-  assert.match(body, /routeSlug \|\| \(\(await bookingApi\.mode\(\)\) === 'demo' \? BOOKING_SLUG_FALLBACK : ''\)/);
+  // 1.88.0 — the page asks whichever source it was handed (`sampleBookingApi` on /sample/booking, the
+  // live API everywhere else), so the guard reads `api.mode()`; the rule it checks is unchanged.
+  assert.match(body, /routeSlug \|\| \(\(await api\.mode\(\)\) === 'demo' \? BOOKING_SLUG_FALLBACK : ''\)/);
   assert.match(body, /setLoadError\('This link is missing the clinic/);
 });
 

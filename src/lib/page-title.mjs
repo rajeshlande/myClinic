@@ -34,6 +34,7 @@ export const WORKSPACE_PAGES = [
  */
 export const OTHER_PAGES = [
   ['/book', 'Book an appointment'],
+  ['/sample', 'Sample booking page'],
   ['/booking', 'Your booking'],
   ['/board', 'Waiting board'],
   ['/invoice', 'Invoice'],

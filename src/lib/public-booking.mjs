@@ -706,6 +706,41 @@ function client() {
 
 /* --------------------------------------------------------------------- api */
 
+/**
+ * The sample clinic, read-only — what the marketing page links to (1.88.0).
+ *
+ * The landing page used to point "Patient booking page" at `/book/sunrise-multispecialty`: a slug that
+ * exists only inside the demo workspace in this browser. On the deployed site there *is* a Supabase
+ * client, so that link went live, found nothing, and answered "No clinic is published at this address" —
+ * the one link on the marketing page that promises "this is what your patient sees" refused.
+ *
+ * Two honest ways out: publish a demo clinic in the real database (which then accepts *actual* bookings
+ * from the public), or render the sample from the demo workspace, in the browser, read-only. This is the
+ * second. Nothing here reaches a network, and every word that writes — book, cancel, claim — refuses.
+ */
+export const SAMPLE_SLUG = BOOKING_SLUG_FALLBACK;
+
+const sampleRefusal = () => {
+  throw new Error('This is a sample — booking is switched off here, and nothing was saved.');
+};
+
+export const sampleBookingApi = {
+  async mode() { return 'sample'; },
+  // The sample clinic answers on its own one address and on no other: a stranger typing a real clinic's
+  // slug into the sample route must not be shown a fictional practice wearing that name.
+  async profile(slug) { return demoProfile(slug === SAMPLE_SLUG ? slug : SAMPLE_SLUG); },
+  async busy(slug, doctorId) { return demoBusy(SAMPLE_SLUG, doctorId); },
+  async board() { return demoBoard(SAMPLE_SLUG); },
+  // Reads are free: looking up a reference or reading the board discloses nothing and writes nothing.
+  async lookup(ref, last4) { return demoLookup(ref, last4); },
+  async token(ref, last4) { return demoToken(ref, last4); },
+  async byCode(code) { return demoByCode(code); },
+  // Writes refuse. A fake reference on a marketing page would be worse than no page at all.
+  async book() { return sampleRefusal(); },
+  async cancel() { return sampleRefusal(); },
+  async claim() { return sampleRefusal(); },
+};
+
 export const bookingApi = {
   /** 'live' or 'demo' — only used for the "running on the sample clinic" hint. */
   async mode() {

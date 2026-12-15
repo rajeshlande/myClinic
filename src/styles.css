@@ -1123,6 +1123,16 @@ body[data-printview='true'] .syncbar { display: none !important; }
   }
 }
 
+/* ------------------------------------------------------ the sample booking page (1.88.0)
+   A marketing link that opens the real booking screen, read from the demo workspace. The band has to
+   be impossible to mistake for a clinic's own page, and it has to survive a monochrome screenshot —
+   so it is a full outline and a word, not a colour. */
+.pub-sample {
+  margin: 0 0 10px; padding: 10px 14px; border: 1.5px solid #b9a271; border-radius: 2px;
+  background: #fdf7e8; color: #5a4520; font-size: 0.82rem; line-height: 1.5;
+}
+.pub-sample strong { letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.76rem; }
+
 /* ------------------------------------------------------ the day close sheet (1.87.0)
    A printable record, not a screen: it is filed, signed, and read months later by somebody who was
    not there. So the figures are the loudest thing on the page, the bands that say "not a record yet"

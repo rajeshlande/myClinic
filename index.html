@@ -26,9 +26,27 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="myClinic" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <!-- What a link preview is made of. This product will spread as a link pasted into WhatsApp, and until
+         1.88.0 that link was a grey box with two lines of text: there was no image, no canonical address and
+         no site name. The picture is `public/og-image.png` (1200x630, drawn from
+         scripts/qa/og-card.html); the address comes from `%SITE_URL%`, which `vite.config.js` fills in from
+         `VITE_SITE_URL` at build time, so moving hosts is one environment variable and not six edits. -->
     <meta property="og:title" content="myClinic — Everything you need for smarter OPD clinic management" />
     <meta property="og:description" content="Appointments, patient records, consultations, billing and follow-ups in one platform. Built for single and multi-doctor OPDs." />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="myClinic" />
+    <meta property="og:url" content="%SITE_URL%" />
+    <meta property="og:image" content="%SITE_URL%og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="myClinic — your clinic day, from first token to signed prescription" />
+    <meta property="og:locale" content="en_IN" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="myClinic — OPD clinic management" />
+    <meta name="twitter:description" content="Tokens, appointments, prescriptions, billing and the day close in one workspace — on a desk, a tablet, or a phone." />
+    <meta name="twitter:image" content="%SITE_URL%og-image.png" />
+    <link rel="canonical" href="%SITE_URL%" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon-192.png" />

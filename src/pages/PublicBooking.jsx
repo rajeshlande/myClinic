@@ -10,7 +10,7 @@ import PublicTabs from '../components/PublicTabs.jsx';
 import WaitingRoomTab from '../components/WaitingRoomTab.jsx';
 import { formatMoney, initials } from '../lib/logic.mjs';
 import {
-  availabilityByDay, BOOKING_HORIZON_DAYS, BOOKING_SLUG_FALLBACK, bookingApi, bookingDays, cleanRef, dayLabel, groupedSlots, isBookingRef, rememberBookingPhone, slotLabel, slotsForDay, validateBooking, whatsappShare,
+  availabilityByDay, BOOKING_HORIZON_DAYS, BOOKING_SLUG_FALLBACK, bookingApi, bookingDays, cleanRef, dayLabel, groupedSlots, isBookingRef, rememberBookingPhone, SAMPLE_SLUG, sampleBookingApi, slotLabel, slotsForDay, validateBooking, whatsappShare,
 } from '../lib/public-booking.mjs';
 
 /**
@@ -20,8 +20,12 @@ import {
  * security-definer RPCs) and never loads the clinic's workspace, so nothing about
  * the practice leaks into a page a stranger can open.
  */
-export default function PublicBooking() {
+export default function PublicBooking({ sample = false } = {}) {
   const { slug: routeSlug } = useParams();
+  // One page, two sources. `sample` is the marketing page's own link (`/sample/booking`): the same screen,
+  // read from the demo workspace in this browser, with every write refused. It is a prop rather than a
+  // query parameter on purpose — the address a real patient is sent must never be able to become a sample.
+  const api = sample ? sampleBookingApi : bookingApi;
   const location = useLocation();
   // Two panels, one page: `/book/<slug>` is the diary, `/book/<slug>/waiting` is the room. Both
   // panels are rendered and one is hidden, which is what makes the `tablist` in PublicTabs a real
@@ -77,7 +81,9 @@ export default function PublicBooking() {
     (async () => {
       // Only the demo workspace (no Supabase configured) has a clinic to fall
       // back to; a live build answers a truncated link honestly.
-      const address = routeSlug || ((await bookingApi.mode()) === 'demo' ? BOOKING_SLUG_FALLBACK : '');
+      const address = sample
+        ? SAMPLE_SLUG
+        : (routeSlug || ((await api.mode()) === 'demo' ? BOOKING_SLUG_FALLBACK : ''));
       if (!alive) return;
       if (!address) {
         setLoadError('This link is missing the clinic’s address. Ask the clinic to send the full link.');
@@ -85,7 +91,7 @@ export default function PublicBooking() {
         return;
       }
       setSlug(address);
-      const data = await bookingApi.profile(address);
+      const data = await api.profile(address);
       if (!alive) return;
       if (!data) { setLoadError('No clinic is published at this address.'); return; }
       setProfile(data);
@@ -103,7 +109,7 @@ export default function PublicBooking() {
     if (!doctorId) return undefined;
     let alive = true;
     setBusyLoading(true);
-    bookingApi.busy(slug, doctorId)
+    api.busy(slug, doctorId)
       .then((list) => {
         if (!alive) return;
         setBusy(list ?? []);
@@ -144,7 +150,7 @@ export default function PublicBooking() {
     }
     setSubmitting(true);
     try {
-      const result = await bookingApi.book({
+      const result = await api.book({
         slug, doctorId: doctor.id, iso: dayIso, time, name, phone, reason, clientId: attemptRef.current,
       });
       setConfirmed({ ...result, doctorName: result.doctor ?? doctor.full_name, time });
@@ -152,13 +158,13 @@ export default function PublicBooking() {
       // patient just typed the number, so hand them to the manage page for this tab.
       rememberBookingPhone(result.ref, phone);
       setTime(null);
-      setBusy(await bookingApi.busy(slug, doctor.id));
+      setBusy(await api.busy(slug, doctor.id));
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) {
       if (e.code === 'slot-taken') {
         toast.error('That slot was just taken — pick another.');
         setTime(null);
-        setBusy(await bookingApi.busy(slug, doctor.id).catch(() => busy));
+        setBusy(await api.busy(slug, doctor.id).catch(() => busy));
       } else {
         toast.error(e.message ?? 'Could not book that slot.');
       }
@@ -298,15 +304,21 @@ export default function PublicBooking() {
 
   return (
     <Shell clinic={profile.clinic}>
-      <PublicTabs slug={profile.clinic.slug || slug} active={tab} />
+      {sample ? (
+        <p className="pub-sample" role="note">
+          <strong>Sample</strong> — a fictional clinic, rendered in this browser. The diary and the times are
+          real demo data; confirming is switched off, and nothing here reaches a clinic or is saved.
+        </p>
+      ) : null}
+      {sample ? null : <PublicTabs slug={profile.clinic.slug || slug} active={tab} />}
 
       <div
         className="pub-card pad stack"
         style={{ gap: 18 }}
-        role="tabpanel"
-        id="pub-panel-book"
-        aria-labelledby="pub-tab-book"
-        hidden={tab !== 'book'}
+        role={sample ? undefined : 'tabpanel'}
+        id={sample ? undefined : 'pub-panel-book'}
+        aria-labelledby={sample ? undefined : 'pub-tab-book'}
+        hidden={sample ? undefined : tab !== 'book'}
       >
         <div>
           <h1 className="pub-h1" tabIndex={-1} ref={headingRef}>Book an appointment</h1>
@@ -449,7 +461,13 @@ export default function PublicBooking() {
               )}
             </div>
 
-            <Button type="submit" variant="primary" size="lg" block loading={submitting} disabled={!time}>
+            {sample ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                In a real clinic this button books the slot and returns a reference. On this sample it is
+                switched off.
+              </p>
+            ) : null}
+            <Button type="submit" variant="primary" size="lg" block loading={submitting} disabled={!time || sample}>
               Confirm appointment
             </Button>
             <p className="tiny faint" style={{ margin: 0 }}>
@@ -463,7 +481,7 @@ export default function PublicBooking() {
         {/* The waiting room, read-only: token numbers and nothing else. Deliberately a plain
             link and not a card with a button — there is nothing to do on that screen but look
             at it, and nothing here may look like a second way to book. */}
-        {profile.clinic.slug ? (
+        {profile.clinic.slug && !sample ? (
           <p className="tiny muted" style={{ margin: 0 }}>
             Waiting at the clinic now? <Link to={`/board/${encodeURIComponent(profile.clinic.slug)}`}>See today’s token numbers</Link>
             {' '}— numbers only, nothing to fill in.
@@ -478,9 +496,13 @@ export default function PublicBooking() {
         </div>
       </div>
 
-      <WaitingRoomTab slug={profile.clinic.slug || slug} clinic={profile.clinic} active={tab === 'waiting'} />
+      {sample ? null : (
+        <WaitingRoomTab slug={profile.clinic.slug || slug} clinic={profile.clinic} active={tab === 'waiting'} />
+      )}
 
-      {/* manage an existing booking, without an account */}
+      {/* manage an existing booking, without an account — and not on a sample, where the reference
+          would lead to a live lookup that can only say "not found" */}
+      {sample ? null : (
       <div className="pub-card pad stack" style={{ gap: 8 }} hidden={tab !== 'book'}>
         <div className="row" style={{ gap: 8 }}>
           <span className="kpi-icon"><Ticket size={15} /></span>
@@ -509,6 +531,7 @@ export default function PublicBooking() {
           </Button>
         </div>
       </div>
+      )}
 
       <p className="pub-legal tiny faint">
         Powered by myClinic · <Link to="/">clinic software for OPD practices</Link>

@@ -56,8 +56,11 @@ export function PWAProvider({ children, register = true }) {
 
     // The version in the URL is what makes an update check land on a fresh script even while the host is
     // still serving the previous sw.js from its own cache (GitHub Pages ignores public/_headers).
+    // `updateViaCache: 'none'` is the other half of the same sentence: the browser may not answer for
+    // sw.js out of its own HTTP cache either, so a host that says `max-age=600` cannot pin a clinic to
+    // yesterday's build for ten minutes after a deploy.
     const script = `${base}sw.js?v=${encodeURIComponent(APP_VERSION)}`;
-    navigator.serviceWorker.register(script, { scope: base }).then((reg) => {
+    navigator.serviceWorker.register(script, { scope: base, updateViaCache: 'none' }).then((reg) => {
       if (cancelled) return;
       if (navigator.serviceWorker.controller) setOfflineReady(true);
       const offer = (worker) => setUpdateReady(worker);

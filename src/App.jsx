@@ -124,6 +124,10 @@ function PublicScreen() {
               and reached with the back button. Both panel routes render the same page. */}
           <Route path="/book/:slug/waiting" element={<PublicBooking />} />
           <Route path="/booking/:ref" element={<BookingManage />} />
+          {/* The marketing page's "Patient booking page" link. The same screen as `/book/:slug`, read
+              from the demo workspace in this browser, with every write refused — so the one link that
+              promises "this is what your patient sees" shows something instead of a refusal. */}
+          <Route path="/sample/booking" element={<PublicBooking sample />} />
           <Route path="/board" element={<WaitingBoard />} />
           <Route path="/board/:slug" element={<WaitingBoard />} />
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -133,8 +137,16 @@ function PublicScreen() {
   );
 }
 
-/** Every path a patient, not a member of staff, can open. */
-const PUBLIC_SCREEN = /^\/(book(\/|$)|booking\/|board(\/|$))/;
+/**
+ * Every path a patient, not a member of staff, can open.
+ *
+ * The sample booking page (1.88.0) belongs here for a reason that is not cosmetic: everything outside this
+ * list is mounted in the staff shell — a session, a store, a data gate — and `/sample/booking` has no
+ * session to mount with. Left out, the route fell through to the catch-all and quietly redirected to the
+ * marketing page, which is how a link that works in a demo build can answer with the wrong screen in the
+ * deployed one. `tests/sample-booking.test.mjs` evaluates this pattern rather than trusting its spelling.
+ */
+const PUBLIC_SCREEN = /^\/(book(\/|$)|booking\/|board(\/|$)|sample(\/|$))/;
 
 export default function App() {
   const { pathname } = useLocation();
