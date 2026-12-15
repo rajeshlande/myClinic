@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.83.0';
+export const APP_VERSION = '1.84.0';
 export const SCHEMA_VERSION = 48;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.84.0', date: '2026-12-14', schema: 48,
+    highlights: [
+      'The reports and dashboard charts are rebuilt as instruments: a real value axis, the number written beside every bar, and a track behind a column so the empty part reads as headroom.',
+      'Labels stay upright at every width — the old chart stretched its own month names and data points with the container.',
+      'Nothing about the data changed: the same six months, the same money, the same table underneath for a screen reader.',
+    ],
+  },
   {
     version: '1.83.0', date: '2026-12-14', schema: 48,
     highlights: [

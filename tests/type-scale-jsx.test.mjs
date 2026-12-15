@@ -94,7 +94,6 @@ const INLINE_SIZES = [
   { file: 'src/pages/Subscription.jsx', value: "'1.05rem'", count: 3, why: "a date and a plan name that must sit level with each other on the renewal card" },
 
   // Drawn into an SVG, where the app already writes px (`.chart .axis-label` is 12px for the same reason).
-  { file: 'src/components/Charts.jsx', value: "17", count: 1, svg: true, why: "the donut centre value, drawn as SVG text and sized against the ring, not against the page" },
 
   // Computed, so there is no number to put on a ramp.
   { file: 'src/components/Branding.jsx', value: "Math.round(size * 0.4)", count: 1, computed: true, why: "the avatar initial is 40% of the avatar: a function of size rather than a step" },
@@ -158,7 +157,12 @@ test('the count of hand-written sizes may only shrink', () => {
   // The ramp is the answer; this number is the size of the question that is left. 1.77.0 converted the two that were
   // exactly `--fs-tiny` (12px) written as a number, recorded the other thirty-three, and 1.79.0 converted the last
   // two that were under 12px outright. Lowering this number means converting; raising it needs a sentence in INLINE_SIZES and this line.
+  //
+  // 1.83.0's chart pass lowered it to thirty by deleting the donut's centre value rather than converting it: the
+  // centre is HTML sized by `.donut-center` now, so there is no inline size there to account for at all. The four
+  // ramp-valued inline sizes that used to live in `Charts.jsx` went the same way — into classes — which is why the
+  // "stay converted" floor that used to sit here has nothing left to guard. The test beside this one is what keeps a
+  // ramp step from being written inline again.
   const byHand = found.filter((size) => !size.value.startsWith("'var(--fs-"));
-  assert.ok(byHand.length <= 31, `${byHand.length} inline sizes written by hand — this may only shrink`);
-  assert.ok(found.length - byHand.length >= 4, 'the four ramp-valued inline sizes stay converted');
+  assert.ok(byHand.length <= 30, `${byHand.length} inline sizes written by hand — this may only shrink`);
 });

@@ -131,7 +131,27 @@ drops glyph maps for some variable-font faces, making printed text unsearchable.
 decision and is waived where the detector reads it (§8). Guides: [`docs/DOCUMENT-PRINT-GUIDE.md`](docs/DOCUMENT-PRINT-GUIDE.md),
 [`docs/PRINT-LAYOUT-FINDING.md`](docs/PRINT-LAYOUT-FINDING.md), [`docs/PRESCRIPTION-FORMAT.md`](docs/PRESCRIPTION-FORMAT.md).
 
-## 8. Turning a design tool's finding into a decision
+## 8. Charts are instruments, not posters
+
+Five readings live in `src/components/Charts.jsx` and they share one contract, because a chart in this app is something
+a clinic reads a number off, not a thing that decorates a card:
+
+- **No text inside a stretched SVG.** The geometry is drawn in a `preserveAspectRatio="none"` viewBox, and every label,
+  value and marker is HTML on top of it. The previous version stretched its own month names and data points — at
+  1440 px the labels were wider than at 390 px and the round dots were ellipses. `vectorEffect="non-scaling-stroke"`
+  keeps line weights honest.
+- **The value is written out.** A trend says its last figure in the meta row, the columns print every count above its
+  bar, the bars print the number and its share, the donut prints each slice in the legend. Colour never carries the
+  only copy of a number.
+- **One accent, one hairline.** `--brand-600` for the primary series, `--chart-secondary` dashed for the second,
+  `--border` for gridlines, a 10 % wash under an area. No gradients (the gate would take a waiver), no chart that
+  needs a legend of more than two swatches.
+- **A track behind a bar.** Columns sit in a `--surface-2` track so the empty part reads as headroom, with the mean as a
+  dashed rule and its number in the footer under a hairline. The current month is `--brand-600`, the rest `--brand-500`.
+- **A table underneath.** Every chart keeps an `sr-only` table of the same numbers, and its own `aria-label` says what
+  it is and that the table follows (`tests/chart-a11y.test.mjs` holds the wording).
+
+## 9. Turning a design tool's finding into a decision
 
 The design detector (impeccable) runs through one command, locally and in CI: **`node scripts/design-check.mjs`**
 (`npm run design:check`, and `npm run design:waivers` for the stale-waiver pass). `.github/workflows/design.yml` runs
@@ -179,7 +199,7 @@ what a screen *says*. That last one is mechanical: [`tests/queue-room.test.mjs`]
 waiting-room board and fails on any word it prints that is not in a frozen list, which is why no pass can put a
 sentence of its own invention on a wall full of strangers.
 
-## 9. Do not invent
+## 10. Do not invent
 
 The tells this project rejects, and the mechanism that catches each:
 

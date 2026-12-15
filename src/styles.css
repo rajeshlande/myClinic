@@ -911,10 +911,112 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .timeline-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--brand-500); margin-top: 5px; box-shadow: 0 0 0 3px var(--brand-50); }
 :root[data-theme='dark'] .timeline-dot { box-shadow: 0 0 0 3px var(--brand-100); }
 
-/* charts */
-.chart { width: 100%; overflow: visible; }
-.chart .grid-line { stroke: var(--border); stroke-dasharray: 3 4; }
-.chart .axis-label { fill: var(--muted); font-size: 12px; font-weight: 600; }
+/* charts — one instrument, five readings
+ *
+ * The geometry is a stretched SVG and the text is HTML beside it, so no label is ever distorted by
+ * the container's width. Every colour here is a token, every rule is a hairline, and nothing encodes
+ * a value by colour alone: the numbers are written out.
+ */
+.chart-wrap { display: grid; gap: 10px; }
+.chart-meta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: var(--fs-tiny); color: var(--muted); }
+.chart-key { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text-2); }
+.chart-key i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.chart-key i.dash { height: 0; border-top: 2px dashed; border-radius: 0; }
+.chart-latest { font-variant-numeric: tabular-nums; color: var(--muted); }
+.chart-latest strong { color: var(--text); font-weight: 700; }
+
+.chart-body { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+.chart-y {
+  display: flex; flex-direction: column; justify-content: space-between;
+  height: var(--chart-h, 180px); text-align: right;
+  font-size: var(--fs-tiny); color: var(--faint); font-variant-numeric: tabular-nums;
+}
+.chart-plot { display: grid; grid-template-rows: var(--chart-h, 180px) auto; gap: 6px; min-width: 0; }
+.chart { width: 100%; height: var(--chart-h, 180px); display: block; overflow: visible; }
+.chart-grid { stroke: var(--border); stroke-width: 1; }
+.chart-line { stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.chart-line-2 { stroke-width: 1.5; stroke-dasharray: 5 4; opacity: 0.75; }
+.chart-plot { position: relative; }
+.chart-markers { position: absolute; top: 0; left: 0; right: 0; height: var(--chart-h, 180px); pointer-events: none; }
+.chart-marker {
+  position: absolute; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--surface); border: 2.5px solid var(--brand-600); transform: translate(-50%, -50%);
+}
+.chart-marker.now { width: 11px; height: 11px; }
+.chart-x { display: flex; justify-content: space-between; gap: 4px; font-size: var(--fs-tiny); color: var(--faint); }
+.chart-x span { flex: 1 1 0; text-align: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-x span:first-child { text-align: left; }
+.chart-x span:last-child { text-align: right; }
+.chart-x span.now { color: var(--text); font-weight: 700; }
+
+/* ranked bars */
+.bar-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.bar-row { display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 10px; }
+.bar-rank { font-size: var(--fs-tiny); color: var(--faint); font-variant-numeric: tabular-nums; text-align: right; }
+.bar-main { display: grid; gap: 5px; min-width: 0; }
+.bar-head { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px; }
+.bar-label {
+  font-size: var(--fs-small); font-weight: 600; color: var(--text);
+  /* Two lines, never an ellipsis: a diagnosis a reader cannot finish is a row they cannot use. */
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+.bar-value { font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; text-align: right; }
+.bar-unit { color: var(--faint); font-weight: 500; }
+.bar-track { height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.bar-track > span { display: block; height: 100%; border-radius: 3px; }
+.bar-share { font-size: var(--fs-tiny); color: var(--faint); min-width: 30px; text-align: right; }
+
+/* donut */
+.donut { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.donut-figure { position: relative; display: grid; place-items: center; }
+.donut-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 2px; }
+.donut-center strong { font-family: var(--font-display); font-size: 1.05rem; font-weight: 800; color: var(--text); }
+.donut-center span { font-size: var(--fs-tiny); color: var(--faint); font-weight: 600; }
+.donut-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; flex: 1 1 150px; min-width: 140px; }
+.donut-legend li { display: grid; grid-template-columns: 9px 1fr auto auto; align-items: center; gap: 8px; font-size: var(--fs-small); }
+.donut-legend i { width: 9px; height: 9px; border-radius: 3px; }
+.donut-name { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.donut-value { color: var(--text); font-size: var(--fs-tiny); }
+.donut-share { color: var(--faint); font-size: var(--fs-tiny); min-width: 30px; text-align: right; }
+
+/* columns, drawn over a track so empty space reads as headroom */
+.cols-plot {
+  position: relative; display: flex; align-items: flex-end; justify-content: space-around;
+  gap: 10px; height: var(--cols-h, 120px); padding-top: 18px;
+}
+.cols-mean { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--border); pointer-events: none; }
+.cols-note {
+  font-size: var(--fs-tiny); color: var(--faint); display: flex; gap: 12px; align-items: center;
+  /* A footer, not another axis label: the hairline is what stops it reading as part of "Jul". */
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+}
+.cols-note b { font-weight: 700; color: var(--text-2); }
+.col { flex: 1 1 0; max-width: 88px; height: 100%; display: grid; grid-template-rows: 14px 1fr 16px; justify-items: center; gap: 4px; }
+.col-value { font-size: var(--fs-tiny); color: var(--muted); }
+.col-track { width: 100%; height: 100%; display: flex; align-items: flex-end; background: var(--surface-2); border-radius: var(--radius-sm); overflow: hidden; }
+.col-fill { width: 100%; border-radius: var(--radius-sm); background: var(--brand-500); }
+.col-fill.now { background: var(--brand-600); }
+.col-label { font-size: var(--fs-tiny); color: var(--faint); white-space: nowrap; }
+
+/* 7-day heat strip */
+.week-strip { display: grid; grid-auto-flow: column; gap: 6px; }
+.wk { display: grid; gap: 5px; text-align: center; }
+.wk-cell {
+  height: 44px; border-radius: var(--radius-sm); display: grid; place-items: center;
+  border: 1px solid var(--border); color: var(--text);
+  font-family: var(--font-display); font-weight: 700; font-size: var(--fs-tiny);
+}
+.wk.today .wk-cell { border-color: var(--brand-500); box-shadow: var(--ring); }
+.wk-day { font-size: var(--fs-tiny); color: var(--faint); }
+
+@media (max-width: 560px) {
+  /* A label per month in 300 px is a smear; every other one is still a calendar. */
+  .chart-x span:nth-child(even) { visibility: hidden; }
+  .chart-x span.now { visibility: visible; }
+  .bar-row { grid-template-columns: 1fr auto; }
+  .bar-rank { display: none; }
+}
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.76rem; color: var(--muted); }
 .legend .swatch { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-right: 5px; }
 

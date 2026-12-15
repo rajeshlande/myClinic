@@ -147,7 +147,6 @@ test('the sizes that are not in rem at all are the platform ones, and named', ()
     { selector: "body[data-density='compact']", value: '14px', why: 'the print palette restates the compact density; same value, on paper' },
     { selector: 'input, textarea, select, .input, .select, .textarea', value: 'max(16px, var(--fs-body))', why: 'iOS zooms the page on focus below 16px: a platform floor, not a type step' },
     { selector: ".input, .select, textarea, input[type='text'], input[type='search'], input[type='number'], input[type='date'], input[type='time']", value: '16px', why: 'the same floor under (pointer: coarse)' },
-    { selector: '.chart .axis-label', value: '12px', why: 'recharts draws its axes into an SVG, where rem does not resolve' },
     { selector: '.document-demo', value: '11px', why: 'the DEMO banner is deliberately outside the ramp so nobody mistakes it for content' },
     { selector: '.grid.kpi-compactable .kpi-value', value: '1.16rem !important', why: 'must beat inline fontSize on three screens; the only !important font-size in the app' },
   ];

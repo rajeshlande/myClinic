@@ -262,8 +262,8 @@ export default function Dashboard() {
 
           {canSeeMoney ? (
           <Card>
-            <CardHead title="Revenue vs billed" sub="Last six months · paid amounts grouped by invoice issue month" icon={TrendingUp}
-              action={<div className="legend"><span><i className="swatch" style={{ background: 'var(--brand-500)' }} />Paid on invoices</span><span><i className="swatch" style={{ background: 'var(--chart-secondary)' }} />Billed</span></div>} />
+            {/* No legend here: the chart carries its own, so the two cannot drift apart. */}
+            <CardHead title="Revenue vs billed" sub="Last six months · paid amounts grouped by invoice issue month" icon={TrendingUp} />
             <div className="card-body">
               <TrendChart series={revSeries} valueKey="collected" secondaryKey="billed" height={190} />
               <div className="row wrap" style={{ gap: 18, marginTop: 6 }}>

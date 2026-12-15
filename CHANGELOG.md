@@ -3,6 +3,34 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.84.0] — 2026-12-14 · schema 48 (no schema change)
+
+**The charts stop being pictures of data and start being instruments.** Five readings — the revenue trend, the footfall
+columns, the payment donut, the ranked bars and the week strip — rebuilt on one contract, in
+`src/components/Charts.jsx` and a `/* charts */` block of `src/styles.css`.
+
+| | before | after |
+|---|---|---|
+| text in the trend chart | inside a `preserveAspectRatio="none"` SVG, so month names stretched with the card and the round data points were ellipses | labels, values and markers are HTML over the geometry; `vectorEffect="non-scaling-stroke"` keeps line weights honest |
+| the trend's value axis | none — a reader could see a shape but not a number | `₹0 / ₹25k / ₹50k` on a rounded maximum, the last value named in the meta row, markers only on the peak and the latest point |
+| footfall columns | six solid brand slabs to the card's full width, values floating above them | an 88 px column in a `--surface-2` track, so the empty part reads as headroom; a dashed mean with `avg` and `peak` in a footer under a hairline; the current month in `--brand-600` |
+| ranked bars | a label and a progress line, no ordering, no share | rank, value and share in aligned columns; a two-line label so a diagnosis is never cut to an ellipsis |
+| donut | arcs that fused at the seams, a legend of names only | a 3-unit gap between slices, and a legend that prints each value and its share |
+| the dashboard's own legend | a second copy in the card head, free to drift from the chart | the chart carries its only legend |
+
+- **Nothing about the data moved one decimal.** Same series, same formatters, same periods — the changes are geometry
+  and typography. The `sr-only` table under every chart is unchanged, and `tests/chart-a11y.test.mjs` still holds the
+  exact wording of every `aria-label` and caption.
+- **Two gates caught the redesign, which is why they exist.** `tests/type-scale-jsx.test.mjs` refused a stale
+  allowlist entry for the donut's SVG text (the centre is HTML now, sized by `.donut-center`), and
+  `tests/type-scale.test.mjs` refused an exception for `.chart .axis-label` that no longer existed — the axis is HTML
+  too. Both lists were shortened rather than waived, and the reason is recorded beside each number.
+- **`DESIGN.md` §8 is new**: the chart contract, in five rules, so the next person inherits the reasoning instead of the
+  markup.
+
+The gate is **1,379 tests across 136 files**, 35/35 contributing checks, and `design:check` clean — no new waivers, no
+new gradient, no colour outside the tokens.
+
 ## [1.83.0] — 2026-12-14 · schema 48
 
 **The speed limit on the public booking pages now counts an address the caller cannot type.**
