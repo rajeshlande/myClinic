@@ -3,6 +3,22 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.87.2] — 2026-12-15 · schema 50
+
+**One release, one green tick.** The design workflow's trigger was a bare `push:`, which in GitHub Actions means
+*every ref*. A release push is `main` plus its tags, so the bundle that carried v1.83.0 … v1.87.1 started **seven
+identical runs** for at most two distinct commits, and the run list stopped being readable.
+
+```yaml
+on:
+  push:
+    branches: [main]      # was: push:   (all branches and all tags)
+```
+
+A tag never carries code that is not already on `main`, so checking `main` checks the tag as well. Pull-request runs
+are off too, by the owner's instruction — this repository is worked directly on `main`; the comment in the file says
+how to put them back. `ci.yml` and `pages.yml` are unchanged, and so is the app: no `src/` file in this release.
+
 ## [1.87.1] — 2026-12-15 · schema 50
 
 **The app can be previewed inside a pane that frames it — and the clinic still cannot be.**

@@ -1,11 +1,20 @@
 name: Design
 
-# The design gate: a deterministic detector over `src/`, run on every push and every pull request.
+# The design gate: a deterministic detector over `src/`, run on **main only**.
 #
 # It is a separate workflow on purpose. `ci.yml` is the correctness suite and does not run on `main`
 # (pages.yml covers it), and the design check must run there too — the branch that ships is the one
 # where a new `border-accent-on-rounded` would land. Keeping it separate also means a red design run
 # reads as "the design check failed", not as "the tests failed".
+#
+# Why the trigger is this narrow (1.87.2). It used to be a bare `push:`, which means every ref — so a
+# release push, `main` plus its tags, started one identical run per tag. Five or six tags in a bundle
+# became five or six green ticks for one commit, and the run list stopped being readable. A tag never
+# carries code that is not already on `main`, so checking `main` checks the tag as well.
+#
+# This workflow does not run on pull requests either, by the owner's instruction: this repository is
+# worked directly on `main`. To restore review-time design checks, add `pull_request:` back to the
+# triggers below — nothing else in the file depends on it.
 #
 # `impeccable` is NOT a dependency of this repository: its engine is a ~28 MB platform binary that
 # would have to go through the dependency gate (safe-list, SBOM, notices, npm audit) to be one. The
@@ -14,7 +23,7 @@ name: Design
 
 on:
   push:
-  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
