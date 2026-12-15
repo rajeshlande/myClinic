@@ -5,6 +5,9 @@ import { CalendarDays, Ticket } from 'lucide-react';
 /**
  * The two things the public page can be: booking, and the room you are waiting in.
  *
+ * Short labels on purpose — "Book" and "My token" hold one line at 390 px, where "Book an
+ * appointment" wrapped and made the tab bar taller than the header above it.
+ *
  * A real `tablist`, not two links wearing a tab's clothes. That distinction is the reason
  * `PublicBooking.jsx` carries a comment refusing one for its date toggles: a tab must *disclose a
  * panel* — `aria-selected`, `aria-controls`, one panel visible at a time, arrow keys between them —
@@ -23,8 +26,8 @@ export default function PublicTabs({ slug, active }) {
   const refs = useRef({});
 
   const tabs = [
-    { key: 'book', label: 'Book an appointment', icon: CalendarDays, to: `/book/${encodeURIComponent(slug)}` },
-    { key: 'waiting', label: 'Waiting room', icon: Ticket, to: `/book/${encodeURIComponent(slug)}/waiting` },
+    { key: 'book', label: 'Book', icon: CalendarDays, to: `/book/${encodeURIComponent(slug)}` },
+    { key: 'waiting', label: 'My token', icon: Ticket, to: `/book/${encodeURIComponent(slug)}/waiting` },
   ];
 
   /**
