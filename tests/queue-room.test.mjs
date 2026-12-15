@@ -265,6 +265,23 @@ test('the display is a room-sized board, not a card, and it is the same board th
   assert.match(d, /r\.inRoom\.length \? r\.inRoom\.map/, 'the strip lists both tokens');
 });
 
+test('desk, wall and the patient’s own tab are three readers of one reducer', () => {
+  // The plan for schema 49 named this as the risk: a third screen that reduces the room its own way
+  // would let the wall and the phone disagree about the same queue. So the patient's card does not
+  // count anything itself — it asks `patientPosition`, which is `publicColumns` plus arithmetic.
+  const lib = code('src/lib/waiting-board.mjs');
+  assert.match(lib, /export function publicColumns/, 'the one reducer the wall uses');
+  assert.match(lib, /export function deskColumns/, 'and the desk');
+  assert.match(lib, /export function patientPosition/, 'and now the tab');
+  const position = lib.slice(lib.indexOf('export function patientPosition'));
+  assert.match(position, /publicColumns\(payload\)/, 'the tab reads the same columns, not the payload');
+  assert.doesNotMatch(position, /payload\.doctors/, 'it never walks the raw payload behind the reducer');
+
+  const panel = code('src/components/WaitingRoomTab.jsx');
+  assert.match(panel, /patientPosition\(board, card\.token_no/, 'the card asks it for the position');
+  assert.doesNotMatch(panel, /\.next\.filter\(|notArrived|\bcalled\b\s*:/, 'and counts nothing itself');
+});
+
 test('the public board is a route of its own: read-only, and it cannot book', () => {
   const app = code('src/App.jsx');
   assert.match(app, /path="\/board" element=\{<WaitingBoard \/>\}/, 'the bare link is a route, not a crash');
@@ -332,7 +349,7 @@ test('the board reducer: two readers, one shape, and only numbers come out of th
   });
   assert.deepEqual(pub[0], {
     id: 'd1', name: 'Dr One', specialty: 'General Physician', color: '', serving: 7,
-    next: [8, 9], expected: 1, done: 3, issued: 6,
+    next: [8, 9], notArrived: [10], expected: 1, done: 3, issued: 6,
   });
   assert.deepEqual(publicColumns(null), [], 'no payload is an empty board, not a crash');
   assert.deepEqual(publicColumns({ found: false }), [], 'a closed clinic renders nothing');
@@ -409,13 +426,18 @@ test('a quiet queue is not a dead screen: the age line knows which board it is o
  * could read would have to be a key here first. `serving`, `next`, `expected`, `done` and `issued`
  * are numbers; `name` and `specialty` are the doctor's, and the doctor is who a token belongs to.
  */
-test('a column is nine keys, and none of them can hold a patient', () => {
-  const keys = ['id', 'name', 'specialty', 'color', 'serving', 'next', 'expected', 'done', 'issued'];
+test('a column is ten keys, and none of them can hold a patient', () => {
+  // `notArrived` is the tenth, added by schema 49. It was a count and nothing else, which a wall can
+  // live with and a patient cannot: the card has to tell "my number has been handed out and I am not
+  // checked in" from "my number is not in this room", and those are two different sentences. It is
+  // numbers, like everything else here — the names of the people holding them never reach the board.
+  const keys = ['id', 'name', 'specialty', 'color', 'serving', 'next', 'notArrived', 'expected', 'done', 'issued'];
   assert.deepEqual(Object.keys(deskColumns(boardOf(twoInRoom))[0]).sort(), [...keys].sort());
   const pub = publicColumns({ doctors: [{ id: 'd1', name: 'Dr One', specialty: 'General Physician', serving: 7, called: [8], waiting: [10, 11], done: 1, issued: 3 }] });
   assert.deepEqual(Object.keys(pub[0]).sort(), [...keys].sort());
   assert.deepEqual(pub[0].next, [8], 'only checked-in tokens are called next');
-  assert.equal(pub[0].expected, 2, 'the ones who have not arrived are a count, never numbers');
+  assert.deepEqual(pub[0].notArrived, [10, 11], 'and the ones who have not arrived are numbers, never names');
+  assert.equal(pub[0].expected, 2, 'the count the wall prints is still the count');
   for (const key of ['serving', 'expected', 'done', 'issued']) {
     assert.equal(typeof pub[0][key], 'number', `${key} is a number`);
   }

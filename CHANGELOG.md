@@ -34,6 +34,32 @@ that already exist.
 - **The anonymous surface goes from eight doors to ten, and `tests/database-surface.test.mjs` says so by name.** Both
   new doors publish numbers that the public board already publishes, keyed on a secret the patient holds.
 
+**The tab is the second half, and it is the reason any of this exists.** `#/book/<slug>/waiting` sits beside *Book an
+appointment* as a real tab — `role="tablist"`, `aria-selected`, `aria-controls`, roving tabindex, arrow keys — with both
+panels in the page and one hidden, so the role's promises are ones the markup keeps. The URL is still the tab's
+address, which is what lets the front desk send it.
+
+| | |
+|---|---|
+| the card | `Your token 07 · Tokens ahead 2 · Next up 05 · 06 · In the room now 04`, and nothing else — no estimate, no clock time, no "about twenty minutes" |
+| three ways in | mobile + name, the code the desk shares, or the reference plus the last four digits. All three land on the same card |
+| the loud state | one assertive live region, and only for *this token is being called* |
+| what it promises | a token is not a promise of a time, and the page has to be open — schema 50 is the ping, and until it ships the copy says so |
+
+- **The poll is the board, not the claim.** Opening the claim every twenty seconds would spend a five-an-hour budget in
+  ninety. So the claim happens once, and the card re-reads `public_waiting_board` — 20 s while visible, not at all in a
+  background tab, backing off 20 → 40 → 80 s on failure and stopping with a sentence after five — finding its own number
+  in the numbers it is allowed to have. `patientPosition()` is the third reader of `publicColumns`, and
+  `tests/waiting-room-tab.test.mjs` runs it against the database's own rule: checked in, numbered below mine, never a
+  `booked` token.
+- **The desk can send the link.** A *Waiting-room link* action in the Queue row opens a sheet with Copy · WhatsApp ·
+  Email, carrying `#/book/<slug>/waiting?code=<booking_ref>` — the reference already printed on the slip. It is not the
+  message composer on purpose: nothing is sent from the clinic's number and nothing is recorded against a patient's
+  consent, because the desk is putting a link on its own clipboard.
+- **`publicColumns` gained a tenth key, `notArrived`, and `queue-room.test.mjs` says which and why.** The card has to
+  tell "your number has been handed out and you have not checked in" from "your number is not in this room"; the wall
+  only ever needed the count.
+
 ## [1.84.0] — 2026-12-14 · schema 48 (no schema change)
 
 **The charts stop being pictures of data and start being instruments.** Five readings — the revenue trend, the footfall

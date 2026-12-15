@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
   AlertCircle, ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, Clock, Copy,
   MapPin, MessageSquare, Phone, Ticket,
 } from 'lucide-react';
 import { useToast, Button, Field, Input, Spinner, Textarea } from '../components/ui.jsx';
 import QueueToken from '../components/QueueToken.jsx';
+import PublicTabs from '../components/PublicTabs.jsx';
+import WaitingRoomTab from '../components/WaitingRoomTab.jsx';
 import { formatMoney, initials } from '../lib/logic.mjs';
 import {
   availabilityByDay, BOOKING_HORIZON_DAYS, BOOKING_SLUG_FALLBACK, bookingApi, bookingDays, cleanRef, dayLabel, groupedSlots, isBookingRef, rememberBookingPhone, slotLabel, slotsForDay, validateBooking, whatsappShare,
@@ -20,6 +22,11 @@ import {
  */
 export default function PublicBooking() {
   const { slug: routeSlug } = useParams();
+  const location = useLocation();
+  // Two panels, one page: `/book/<slug>` is the diary, `/book/<slug>/waiting` is the room. Both
+  // panels are rendered and one is hidden, which is what makes the `tablist` in PublicTabs a real
+  // one rather than two links in a row — see the comment there.
+  const tab = /\/waiting\/?$/.test(location.pathname) ? 'waiting' : 'book';
   // `/#/book` with nothing after it is a truncated link, not a reason to show the
   // sample clinic — a real clinic's owner clicking "Open" on a clinic that has no
   // address used to land on the *demo* clinic's page and believe it was theirs.
@@ -291,7 +298,16 @@ export default function PublicBooking() {
 
   return (
     <Shell clinic={profile.clinic}>
-      <div className="pub-card pad stack" style={{ gap: 18 }}>
+      <PublicTabs slug={profile.clinic.slug || slug} active={tab} />
+
+      <div
+        className="pub-card pad stack"
+        style={{ gap: 18 }}
+        role="tabpanel"
+        id="pub-panel-book"
+        aria-labelledby="pub-tab-book"
+        hidden={tab !== 'book'}
+      >
         <div>
           <h1 className="pub-h1" tabIndex={-1} ref={headingRef}>Book an appointment</h1>
           <p className="small muted" style={{ margin: '4px 0 0' }}>
@@ -462,8 +478,10 @@ export default function PublicBooking() {
         </div>
       </div>
 
+      <WaitingRoomTab slug={profile.clinic.slug || slug} clinic={profile.clinic} active={tab === 'waiting'} />
+
       {/* manage an existing booking, without an account */}
-      <div className="pub-card pad stack" style={{ gap: 8 }}>
+      <div className="pub-card pad stack" style={{ gap: 8 }} hidden={tab !== 'book'}>
         <div className="row" style={{ gap: 8 }}>
           <span className="kpi-icon"><Ticket size={15} /></span>
           <strong className="small">Already booked?</strong>

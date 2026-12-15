@@ -3297,6 +3297,73 @@ body[data-modal='true'] .syncbar { display: none; }
   html:has(.workspace-print-document), html:has(.invoice-sheet), html:has(.rx-document), html:has(body[data-token-print='true']) { background: #fff !important; }
 }
 
+/* ---------------------------------------------------------------- the waiting room, for the patient in it (schema 49)
+   `.waitboard` above is the room on a television; this is the same room in a card, on a phone, for
+   the one person in it. Four facts, in the order a patient asks for them: my number, how many are
+   ahead, which two come next, and who is in the room now. Numbers only, as everywhere else.
+   Nothing here is sized below the ramp: the token is the one thing read at arm's length. */
+.pub-tabs {
+  display: flex; gap: 4px; margin: 0 0 10px; padding: 4px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.pub-tab {
+  flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 9px 10px; border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-2); font: inherit;
+  font-size: var(--fs-small); font-weight: 650; cursor: pointer;
+}
+.pub-tab.selected { background: var(--surface); border-color: var(--border); color: var(--text); }
+@media (hover: hover) and (pointer: fine) { .pub-tab:not(.selected):hover { color: var(--text); background: var(--surface-3); } }
+/* `[hidden]` has to beat `.stack`, which the panels also carry. */
+.pub .pub-card[hidden] { display: none; }
+
+.pub-h2 { font-family: var(--font-display); font-size: var(--fs-card-title); margin: 0; letter-spacing: -0.01em; }
+.pub-note {
+  display: flex; gap: 8px; align-items: flex-start;
+  padding: 10px 12px; border-radius: var(--radius-sm);
+  background: var(--surface-2); border: 1px solid var(--border);
+  color: var(--text-2); font-size: var(--fs-small); line-height: 1.45;
+}
+.pub-note svg { flex: none; margin-top: 2px; }
+.pub-note.warn { background: var(--warn-bg); border-color: transparent; color: var(--warn); }
+
+.pub-queue { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
+.pub-queue > div {
+  min-width: 0; padding: 10px 12px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.pub-queue dt { font-size: var(--fs-tiny); color: var(--muted); letter-spacing: 0.05em; text-transform: uppercase; }
+.pub-queue dd {
+  margin: 3px 0 0; color: var(--text); font-weight: 700;
+  font-size: 1.02rem; font-variant-numeric: tabular-nums;
+}
+/* The one number a patient reads from across a room, so it is the display face at its own size. */
+.pub-queue .pub-queue-token {
+  font-family: var(--font-display); font-size: 2rem; line-height: 1;
+  letter-spacing: -0.02em; color: var(--brand-600);
+}
+
+/* The loud state, and the only assertive thing on the page: a number is being called for this
+   person and they may be looking at something else. */
+.pub-called {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px; border-radius: var(--radius);
+  background: var(--brand-50); border: 1px solid var(--brand-500);
+}
+.pub-called-icon {
+  flex: none; width: 38px; height: 38px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--brand-500); color: var(--brand-on-fill);
+}
+.pub-called-title {
+  display: block; font-family: var(--font-display);
+  font-size: 1.16rem; letter-spacing: -0.02em; line-height: 1.2;
+}
+
+@media (min-width: 560px) {
+  .pub-queue { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
 /* ---------------------------------------------------------------- the waiting-room board (schema 46)
    One component, two places: the desk's "Waiting-room display" and the public /board/<slug>.
    Sized to be read across a lounge — the token is the largest thing on the screen and the

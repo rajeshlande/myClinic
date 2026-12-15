@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  CheckCircle2, Clock, CreditCard, HandCoins, LogIn, MessageSquare, PlayCircle, RefreshCw, RotateCcw, Ticket, Timer, UserPlus, UserX, Users, Volume2, ChevronLeft, ChevronRight,
+  CheckCircle2, Clock, CreditCard, HandCoins, LogIn, MessageSquare, PlayCircle, RefreshCw, RotateCcw, Share2, Ticket, Timer, UserPlus, UserX, Users, Volume2, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { can } from '../lib/permissions.js';
@@ -11,6 +11,7 @@ import { useWorkspaceNavigation } from '../lib/workspace-navigation.js';
 import { useStartConsultation } from '../lib/consultation-navigation.js';
 import CollectPayment from '../components/CollectPayment.jsx';
 import MessageSheet from '../components/MessageSheet.jsx';
+import ShareWaitingLink from '../components/ShareWaitingLink.jsx';
 import WaitingBoardView from '../components/WaitingBoardView.jsx';
 import { tokenMessage } from '../lib/messages.mjs';
 import { appointmentInvoiceState, attendanceCounts, attendanceOf, isArrivingLate } from '../lib/token-policy.mjs';
@@ -35,6 +36,9 @@ export default function Queue() {
   const canWriteConsults = can(store.role ?? 'owner', 'consultation:write');
   const [payFor, setPayFor] = useState(null);
   const [msgFor, setMsgFor] = useState(null); // { patient, message }
+  // The waiting-room link (schema 49): the reference the patient already has, in a link they can
+  // open on their own phone. Not a message — nothing is recorded against anybody's consent.
+  const [shareFor, setShareFor] = useState(null); // { appointment, patient }
   const [displayOpen, setDisplayOpen] = useState(false);
   const [feeFor, setFeeFor] = useState(null);
   const isToday = date === today();
@@ -160,6 +164,14 @@ export default function Queue() {
     if (appt.status === 'completed') items.push({ ...billingIntent(appt), primary: true, always: true });
     if (canReinstate) items.push({ key: 'arrived-late', label: 'Arrived late', icon: RotateCcw, run: () => markArrivedLate(appt) });
     if (canMiss) items.push({ key: 'no-show', label: 'No show', icon: UserX, danger: true, run: () => markNoShow(appt) });
+    if (appt.booking_ref) {
+      items.push({
+        key: 'waiting-link', label: 'Waiting-room link', icon: Share2,
+        // A visit that is over has nothing to watch, and a cancelled booking has no place in the queue.
+        disabled: ['completed', 'no-show', 'cancelled'].includes(appt.status),
+        run: () => setShareFor({ appointment: appt, patient: patientOf(appt.patient_id) }),
+      });
+    }
     if (appt.token_no) {
       items.push({
         key: 'whatsapp', label: 'Send token', icon: MessageSquare,
@@ -508,6 +520,15 @@ export default function Queue() {
           publicHref={store.clinic?.slug ? `/board/${store.clinic.slug}` : ''}
         />
       </Modal>
+
+      <ShareWaitingLink
+        open={Boolean(shareFor)}
+        onClose={() => setShareFor(null)}
+        slug={store.clinic?.slug ?? ''}
+        appointment={shareFor?.appointment}
+        patient={shareFor?.patient}
+        clinic={store.clinic}
+      />
 
       <MessageSheet
         open={Boolean(msgFor)}

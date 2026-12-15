@@ -119,6 +119,9 @@ function PublicScreen() {
         <Routes>
           <Route path="/book" element={<PublicBooking />} />
           <Route path="/book/:slug" element={<PublicBooking />} />
+          {/* The waiting room is a route, not a mode: a tab can be sent to a patient, bookmarked,
+              and reached with the back button. Both panel routes render the same page. */}
+          <Route path="/book/:slug/waiting" element={<PublicBooking />} />
           <Route path="/booking/:ref" element={<BookingManage />} />
           <Route path="/board" element={<WaitingBoard />} />
           <Route path="/board/:slug" element={<WaitingBoard />} />

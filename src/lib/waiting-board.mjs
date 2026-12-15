@@ -1,14 +1,21 @@
 /**
  * The waiting room as data.
  *
- * Two readers, one shape. The desk builds the board from `queueBoard()` — every row, every
- * patient, every rule — and the public board (`public_waiting_board`, schema 46) answers with
- * token numbers and nothing else. Both are reduced here to the same four facts per doctor:
+ * Three readers, one shape. The desk builds the board from `queueBoard()` — every row, every
+ * patient, every rule — the public board (`public_waiting_board`, schema 46) answers with token
+ * numbers and nothing else, and the patient's own tab (schema 49) reads *that* to find its place
+ * in it. All three are reduced here to the same facts per doctor:
  *
- *   serving   the token in the room, or null
- *   next      the tokens that have arrived and are waiting to be called (checked in)
- *   expected  how many have a token but have not arrived yet (a count, never numbers)
- *   done      how many visits are finished
+ *   serving     the token in the room, or null
+ *   next        the tokens that have arrived and are waiting to be called (checked in)
+ *   notArrived  the tokens handed out to patients who have not reached the desk yet
+ *   expected    how many of those there are (the count the wall prints)
+ *   done        how many visits are finished
+ *
+ * `notArrived` used to be a count and nothing else, which was enough for a wall. It is not enough
+ * for a patient, who has to be able to tell "my number exists and I have not checked in" from
+ * "my number is not in this room at all" — two different sentences, and the wrong one sends
+ * somebody home early.
  *
  * The display never renders a patient name. That is not a style choice: the desk screen is
  * propped up on a reception tablet and the public one is a link. A token is a number somebody
@@ -33,6 +40,7 @@ export function deskColumns(board) {
     serving: row.serving?.token_no ?? null,
     // `waiting` is checked-in, `booked` has not arrived. Same split as the public payload.
     next: numbers((row.waiting ?? []).map((a) => a.token_no)),
+    notArrived: numbers((row.booked ?? []).map((a) => a.token_no)),
     expected: (row.booked ?? []).length,
     done: row.done ?? 0,
     issued: row.issued ?? 0,
@@ -48,6 +56,7 @@ export function publicColumns(payload) {
     color: d.color ?? '',
     serving: d.serving == null ? null : Number(d.serving),
     next: numbers(d.called),
+    notArrived: numbers(d.waiting),
     expected: numbers(d.waiting).length,
     done: d.done ?? 0,
     issued: d.issued ?? 0,
@@ -131,4 +140,55 @@ export function boardAgeNote({ updatedAt = null, now = Date.now(), polling = tru
   const from = `Numbers from ${ageText(updatedAt, now)}`;
   // No poller, no promise about updates: say what the numbers follow instead of implying a clock.
   return { stale: false, text: polling ? `${from}${refreshing ? ' · refreshing' : ' · updates by itself'}` : `${from} · follows this desk` };
+}
+
+/** How often a patient's tab re-asks. 20 s while visible: 180 calls an hour against the 600 the
+ *  caller budget allows, and none at all while the tab is in the background. */
+export const PATIENT_REFRESH_MS = 20000;
+
+/**
+ * Where the patient's own token sits in the room — from the public board alone.
+ *
+ * This is the third reader of `publicColumns`, and what put it here is the budget. The claim
+ * (§49) answers once and costs one of five attempts an hour; the board answers 600 times an hour
+ * per caller, because a television already polls it. So the tab opens the claim once and then
+ * finds its own number in numbers it is allowed to have.
+ *
+ * The rule is the database's own, word for word (`queue_position`, §49):
+ *
+ *   ahead  checked-in tokens numbered below mine — never a `booked` token, which is a patient who
+ *          has not arrived and would inflate the count all morning and deflate it all afternoon
+ *   next   the two lowest of those, i.e. the next two to be called
+ *
+ * **The one thing the board cannot tell us is which doctor.** A token number is per doctor, so two
+ * doctors can both have a 07. The narrow door deliberately withholds the doctor's name, so the tab
+ * breaks the tie with what it does know: the `serving` number the claim returned, then the doctor's
+ * name if the code door gave one, then the shortest queue. Every candidate agrees on the token
+ * number; only the count can differ, and only in a clinic where two doctors run separate queues.
+ */
+export function patientPosition(payload, tokenNo, { serving = null, doctor = null } = {}) {
+  const mine = Number(tokenNo);
+  if (!Number.isFinite(mine) || mine <= 0) return null;
+
+  const columns = publicColumns(payload);
+  const holdsMine = (c) => c.serving === mine || c.next.includes(mine) || c.notArrived.includes(mine);
+  const matches = columns.filter(holdsMine);
+  if (!matches.length) return null;
+
+  const aheadOf = (c) => c.next.filter((n) => n < mine);
+  const chosen = (matches.length === 1 ? matches[0] : null)
+    ?? (serving != null ? matches.find((c) => c.serving === serving) : null)
+    ?? (doctor ? matches.find((c) => c.name === doctor) : null)
+    ?? matches.slice().sort((a, b) => aheadOf(a).length - aheadOf(b).length)[0];
+
+  const ahead = aheadOf(chosen);
+  return {
+    doctorId: chosen.id,
+    doctor: chosen.name,
+    serving: chosen.serving,
+    ahead: ahead.length,
+    next: ahead.slice(0, 2),
+    inRoom: chosen.serving === mine,
+    arrived: chosen.serving === mine || chosen.next.includes(mine),
+  };
 }

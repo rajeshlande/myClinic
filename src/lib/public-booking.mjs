@@ -576,6 +576,76 @@ function demoBoard(slug) {
   return { found: true, clinic: { name: ws.clinic.name, slug: ws.clinic.slug }, board_date: iso, updated_at: new Date().toISOString(), doctors };
 }
 
+/**
+ * Where a token sits in the demo queue, by the database's rule (§49 `queue_position`):
+ * checked-in tokens numbered below it, never the ones handed out to patients who have not
+ * arrived. Written once here so the demo cannot teach a different rule from the live one.
+ */
+function demoPosition(ws, appointment) {
+  const mine = appointment.token_no;
+  if (mine == null || appointment.scheduled_on !== today()) {
+    return { serving: null, ahead: 0, next: [] };
+  }
+  const queue = (ws.appointments ?? []).filter((a) => a.doctor_id === appointment.doctor_id
+    && a.scheduled_on === appointment.scheduled_on && a.token_no != null && a.status !== 'cancelled');
+  const ahead = queue
+    .filter((a) => a.status === 'checked-in' && a.token_no < mine)
+    .map((a) => a.token_no)
+    .sort((a, b) => a - b);
+  const serving = queue.filter((a) => a.status === 'in-consult').map((a) => a.token_no).sort((a, b) => a - b)[0] ?? null;
+  return { serving, ahead: ahead.length, next: ahead.slice(0, 2) };
+}
+
+/**
+ * The wide demo door: the reference the desk shares, with or without the clinic prefix.
+ */
+function demoByCode(code) {
+  const ws = readDemoWorkspace();
+  const wanted = String(code ?? '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (wanted.length < 8) return { found: false };
+  const appointment = (ws.appointments ?? []).find((a) => a.booking_ref === wanted
+    || (!wanted.includes('-') && String(a.booking_ref ?? '').split('-')[1] === wanted));
+  if (!appointment) return { found: false };
+  const doctor = (ws.staff ?? []).find((s) => s.id === appointment.doctor_id);
+  const base = {
+    found: true,
+    ref: appointment.booking_ref,
+    slug: ws.clinic?.slug ?? '',
+    clinic: ws.clinic?.name ?? 'the clinic',
+    doctor: doctor?.full_name ?? 'the doctor',
+    iso: appointment.scheduled_on,
+    at: String(appointment.scheduled_at ?? '').slice(0, 5),
+  };
+  if (appointment.status === 'cancelled') return { ...base, status: 'cancelled', token_no: null, serving: null, ahead: 0, next: [] };
+  if (appointment.scheduled_on !== today()) return { ...base, status: 'not_today', token_no: null, serving: null, ahead: 0, next: [] };
+  if (appointment.token_no == null) return { ...base, status: appointment.status ?? 'booked', token_no: null, serving: null, ahead: 0, next: [] };
+  return { ...base, status: appointment.status, token_no: appointment.token_no, ...demoPosition(ws, appointment) };
+}
+
+/**
+ * The narrow demo door: a mobile number and a name, answered the way the RPC answers — the token
+ * and the position, and one `{ found: false }` for every kind of failure.
+ */
+function demoClaim(slug, phone, name) {
+  const ws = readDemoWorkspace();
+  if (!ws.clinic || ws.clinic.slug !== slug || ws.clinic.booking_enabled === false) return { found: false };
+  const digits = String(phone ?? '').replace(/[^0-9]/g, '').slice(-10);
+  const wanted = String(name ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (digits.length !== 10 || !wanted) return { found: false };
+  const patient = (ws.patients ?? []).find((p) => String(p.phone ?? '').replace(/[^0-9]/g, '').slice(-10) === digits
+    && String(p.full_name ?? '').trim().toLowerCase().replace(/\s+/g, ' ') === wanted);
+  if (!patient) return { found: false };
+  const appointment = (ws.appointments ?? []).find((a) => a.patient_id === patient.id
+    && a.scheduled_on === today() && a.token_no != null && a.status !== 'cancelled');
+  if (!appointment) return { found: false };
+  return {
+    found: true,
+    token_no: appointment.token_no,
+    status: appointment.status,
+    ...demoPosition(ws, appointment),
+  };
+}
+
 function demoToken(ref, last4) {
   const ws = readDemoWorkspace();
   const wanted = last4Digits(last4);
@@ -597,7 +667,9 @@ function demoToken(ref, last4) {
   // The queue is today-shaped: a number handed out for Thursday would have to be kept
   // in order for days, so it is not given at all.
   if (appointment.scheduled_on !== today()) return { ...base, token: false, status: 'not_today' };
-  if (appointment.token_no) return { ...base, token: true, token_no: appointment.token_no, already: true };
+  if (appointment.token_no) {
+    return { ...base, token: true, token_no: appointment.token_no, already: true, ...demoPosition(ws, appointment) };
+  }
   // Same series as the front desk: one past the highest number the doctor has that day.
   const next = nextTokenNo(ws.appointments ?? [], appointment.doctor_id, appointment.scheduled_on);
   ws.appointments = ws.appointments.map((a, i) => (i === index ? { ...a, token_no: next } : a));
@@ -749,6 +821,50 @@ export const bookingApi = {
     return data ?? { found: false };
   },
 
+  /**
+   * The narrow door into today's queue (schema 49): a mobile number and a name.
+   *
+   * Six keys come back — `found`, `token_no`, `status`, `serving`, `ahead`, `next` — and nothing
+   * else: no doctor, no time, no name, no reference. That is not a thin wrapper around a bigger
+   * answer; it *is* the answer, because a phone number is not a secret and a lucky guess has to be
+   * worth nothing. Every failure is the same `{ found: false }`, so this cannot be used to find out
+   * who is in the clinic today.
+   */
+  async claim(slug, phone, name) {
+    anonDeviceId();
+    const live = await client();
+    if (!live) return demoClaim(slug, phone, name);
+    const { data, error } = await live.rpc('public_queue_claim', {
+      p_slug: String(slug ?? '').trim().toLowerCase(),
+      p_phone: String(phone ?? '').replace(/[^0-9]/g, ''),
+      p_name: String(name ?? '').trim(),
+    });
+    if (error) {
+      if (missingSchema(error)) return { found: false, unmigrated: true };
+      if (/booking:slow/.test(error.message ?? '')) return { found: false, slow: true };
+      throw error;
+    }
+    return data ?? { found: false };
+  },
+
+  /**
+   * The wide door (schema 49): the reference the front desk already shares. It may name the doctor
+   * and the time, because it is the patient's own booking opened with a 28^8 credential, and it
+   * carries `slug`, so a link with `?code=` needs no clinic in it.
+   */
+  async byCode(code) {
+    anonDeviceId();
+    const live = await client();
+    if (!live) return demoByCode(code);
+    const { data, error } = await live.rpc('public_queue_by_code', { p_code: String(code ?? '').trim() });
+    if (error) {
+      if (missingSchema(error)) return { found: false, unmigrated: true };
+      if (/booking:slow/.test(error.message ?? '')) return { found: false, slow: true };
+      throw error;
+    }
+    return data ?? { found: false };
+  },
+
   async cancel(ref, last4) {
     const live = await client();
     if (!live) return demoCancel(ref, last4);
@@ -869,4 +985,30 @@ export function dayLabel(iso) {
   const date = new Date(`${iso}T12:00:00`);
   if (Number.isNaN(date.getTime())) return '—';
   return date.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+/**
+ * The link the front desk can send: the waiting room for one clinic, with the booking reference
+ * in it. `origin` is empty by default because the app is served from a hash route, so the same
+ * string works from `/`, `/repo/` and a custom domain.
+ *
+ * The code is the patient's own `booking_ref` — the reference already printed on the slip, not a
+ * new secret, and the reason the tab can be opened from a WhatsApp message.
+ */
+export function waitingLink({ slug, code = '', origin = '' }) {
+  const base = `${origin}/#/book/${encodeURIComponent(slug ?? '')}/waiting`;
+  return code ? `${base}?code=${encodeURIComponent(String(code).trim())}` : base;
+}
+
+/** The WhatsApp share of that link — a patient's own queue, in their own chat. */
+export function whatsappWaitingLink({ link, clinic }) {
+  const text = [`Your place in the queue at ${clinic?.name ?? 'the clinic'}`, link].filter(Boolean).join('\n');
+  return whatsappLink(clinic?.phone ?? '', text) || `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+/** The same link in an email the desk can send from its own mail app. */
+export function mailtoWaitingLink({ link, clinic }) {
+  const subject = encodeURIComponent(`Your place in the queue — ${clinic?.name ?? 'the clinic'}`);
+  const body = encodeURIComponent([`Your place in today’s queue at ${clinic?.name ?? 'the clinic'}:`, '', link].join('\n'));
+  return `mailto:?subject=${subject}&body=${body}`;
 }
