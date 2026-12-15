@@ -3,6 +3,52 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.87.0] — 2026-12-15 · schema 50
+
+**The day close, on paper.** You asked for the day close report to print. The hard part is not the printing — it is that
+a day close is the one screen in this product that a person signs, so a sheet that repeats the screen's numbers has to
+repeat the screen's *refusals* too. The screen already refuses to share a day it cannot reconcile. A printed sheet that
+went ahead anyway would be the only artefact of the day that outlives the app, and it would be wrong on paper, in a
+drawer, with a signature under it.
+
+So there is one function that decides, and both the screen and the sheet ask it. `dayCloseReport()` returns a state
+before it returns a rupee, and the page renders **the state** and then, only if the state allows it, the figures.
+
+| state | when | what the paper carries |
+|---|---|---|
+| `closed` | a saved close exists | the frozen snapshot, exactly as saved |
+| `reopened` | a close exists and the day was reopened | the snapshot, banded reopened |
+| `open` | today, not yet closed | the live day, banded **DRAFT** above the first figure |
+| `live` | the clinic is on the server | no figures — this is not a demo |
+| `unreadable` | a snapshot at an unknown version | no figures — the reason |
+| `historical` | a past day that was never closed | no figures — the reason |
+| `incomplete` | payment history the app cannot vouch for | no figures — the reason |
+| `demo` | demo mode | the demo day, banded |
+
+**A closed day prints what was saved, not what today's records would say.** That is the whole point of a close. Anything
+that arrived after it — a payment recorded late, a void issued later — is printed *beside* the snapshot as a note, never
+folded into it: `₹38,095.43 collected at close`, and underneath, `₹1,200.00 collected after the close · 1 late void`.
+Recomputing the day at print time would produce a sheet that agrees with the screen and disagrees with the drawer.
+
+**Monochrome.** Every state is a word — `DRAFT`, `REOPENED`, `DEMO · NOT SERVER-CONFIRMED` — never a colour alone,
+because the thing this sheet is designed for is a cheap printer. The warning bands print above the first figure, never
+below, so a reader who stops at the numbers has already been told what they are worth.
+
+**No patient is named.** The day sheet is counts, money, times and a note. `tests/day-close-print.test.mjs` asserts it
+against `JSON.stringify(report)`, not against the rendered page, because the leak would be in the data, not the layout.
+
+**Nobody's uuid is printed.** The close row records a staff id. A signed sheet that says `9f2c…` is worse than one that
+says nothing, so the page resolves it against the staff list and prints the name, or prints *not recorded*.
+
+The route is `/day-close/:iso`, lazy-loaded and behind the same capability as the screen (`day:close`), so a seat that
+cannot close a day cannot print one either. The button sits beside Copy and Export and is disabled on exactly the same
+condition the export is — one gate, three ways out.
+
+**Verified:** `tests/day-close-print.test.mjs` 28/28, full suite 1,473/1,473, contributing 35/35, release gate 11/11, and
+a rendered pass of 30 assertions in Chromium — including that the sheet is one A4 page (155 KB), that the toolbar does
+not print, that nothing on it is wider than the paper, and that no patient name appears in either the draft or the
+closed sheet. No schema change; this release is client-only.
+
 ## [1.86.0] — 2026-12-15 · schema 50
 
 **The ping, and the reason it has no scheduler in it.** You said: *no cron; once a token is called, check the token and

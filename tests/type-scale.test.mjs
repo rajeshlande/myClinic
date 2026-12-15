@@ -76,7 +76,7 @@ const EXCEPTIONS = [
  * deleting its line here, which is the point — and the test now checks that too.
  */
 /**
- * Every declaration still under 12px, at 1.78.0 — 14 of them, and every one is ink on a sheet of paper or the
+ * Every declaration still under 12px, at 1.87.0 — 19 of them, and every one is ink on a sheet of paper or the
  * on-screen preview of that sheet. 1.77.0 took the half-pixel band; 1.78.0 raised the 26 that were left, so what
  * remains is a different kind of size: the document family, where the type belongs to the sheet rather than to the
  * screen. Seven of these have a pt twin for paper (`@media print`), which makes the rem value the *preview*; the
@@ -104,10 +104,17 @@ const SUBFLOOR = [
   { selector: '.rx-patient b', value: '0.68', why: 'the patient name on a prescription header: paper size, set against a 12px line by rank, not by size' },
   { selector: '.invoice-sheet .doc-table th', value: '.66', why: 'the printed invoice table header: twelve columns across the 186mm box, where a wider header adds a line to every print' },
   { selector: '.eyebrow', value: '0.7', why: 'the printed eyebrow, declared inside @media print: 8.4pt on paper, untouched by the screen floor' },
+  // The day close sheet (1.87.0): a record that is filed and signed, so its labels and footnotes are set at
+  // paper rank. The warning bands are not on this list — a band is read, not filed, and sits over the floor.
+  { selector: '.dcr-h', value: '0.66', why: 'a section heading on the day close sheet: 10.6px on paper, the rank below a figure, and the figures are the point' },
+  { selector: '.dcr-eyebrow', value: '0.6', why: 'the label over a fact on the sheet (branch, closed by, figures): 9.6px on paper, where a label is a caption for the value beside it' },
+  { selector: '.dcr-table thead th', value: '0.6', why: 'the money-in table header on the sheet: 9.6px on paper, and the same rank as every other table header in the document family' },
+  { selector: '.dcr-fine', value: '0.64', why: 'the footnote under a table on the sheet — what a total does and does not prove: paper size, 7.7pt, the register a printed caveat lives in' },
+  { selector: '.dcr-hint', value: '0.62', why: 'the line under a figure on the sheet saying what it counts: paper size, and it has to stay quieter than the number it explains' },
 ];
 
 /** A size under the floor is allowed only here: the document family, never a screen label. */
-const DOCUMENT = /^\.(?:doc-|rx-|page-foot|invoice-sheet)/;
+const DOCUMENT = /^\.(?:doc-|rx-|page-foot|invoice-sheet|dcr-)/;
 
 test('every font size is a shape the ramp knows', () => {
   // Written after a scripted edit turned 24 declarations into `var(--fs-tiny)m` and the suite stayed green: the

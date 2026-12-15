@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   AlertTriangle, ArrowRight, Banknote, CalendarDays, CheckCircle2, ClipboardCopy,
-  CreditCard, Download, IndianRupee, Lock, LockOpen, Receipt, RotateCcw, Sun,
+  CreditCard, Download, IndianRupee, Lock, LockOpen, Printer, Receipt, RotateCcw, Sun,
   TrendingUp, Users, Wallet,
 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
@@ -271,6 +271,10 @@ export default function DayClose() {
         </Field>
         <Button variant="subtle" icon={ClipboardCopy} onClick={copySummary} disabled={!canShare}>Copy sheet</Button>
         <Button variant="subtle" icon={Download} onClick={exportSheet} disabled={!canShare}>Export</Button>
+        {/* The same sheet on paper: a route of its own, so it prints alone. Disabled on the same terms
+            as copy and export — a historical open day is a reconstruction, and paper makes it look
+            like a record. */}
+        <Button variant="primary" icon={Printer} onClick={() => navigate(`/day-close/${iso}`)} disabled={!canShare}>Print sheet</Button>
       </div>
 
       {store.mode === 'live' && store.schemaReady === false ? (

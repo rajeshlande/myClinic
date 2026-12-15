@@ -1123,6 +1123,72 @@ body[data-printview='true'] .syncbar { display: none !important; }
   }
 }
 
+/* ------------------------------------------------------ the day close sheet (1.87.0)
+   A printable record, not a screen: it is filed, signed, and read months later by somebody who was
+   not there. So the figures are the loudest thing on the page, the bands that say "not a record yet"
+   are impossible to miss on a monochrome printer, and nothing depends on colour to be understood.
+   Sizes are in mm/rem rather than vw because the target is A4, and the same block is what @media
+   print lays out (the .print-sheet rules above already own the page box). */
+/* A band, not a tab: the detector is right that a bar down one side is decoration. What has to survive a
+   monochrome printer is the *frame* and the weight, so the band is outlined on all four sides and set bold —
+   the tint is the screen's convenience, never the message. */
+.dcr-band {
+  margin: 4mm 0 0; padding: 2.2mm 3mm; border-radius: 2px;
+  border: 1.5px solid #b9a271; background: #fdf7e8;
+  font-size: 0.78rem; line-height: 1.5; color: #5a4520; font-weight: 600;
+}
+.dcr-band.danger { border-color: #a63d2e; background: #fdf1ef; color: #7a2a1e; }
+.dcr-section { margin-top: 5mm; }
+.dcr-h {
+  margin: 0 0 2mm; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.12em;
+  color: #7b8b86; font-weight: 800;
+}
+.dcr-small { margin: 0 0 1.5mm; font-size: 0.78rem; line-height: 1.55; color: #2c3d38; }
+.dcr-fine { margin: 2mm 0 0; font-size: 0.64rem; line-height: 1.5; color: #7b8b86; }
+.dcr-note {
+  padding: 2mm 3mm; border: 1px solid #dfe8e4; background: #f8fbfa; white-space: pre-wrap;
+}
+.dcr-facts { display: flex; flex-wrap: wrap; gap: 3mm 9mm; }
+.dcr-fact { display: flex; flex-direction: column; gap: 0.4mm; min-width: 0; }
+.dcr-fact-value { font-size: 0.76rem; color: #2c3d38; }
+.dcr-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3mm; }
+@media (max-width: 560px) { .dcr-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dcr-figure {
+  padding: 2.5mm 3mm; border: 1px solid #e3ebe8; border-radius: 3px; background: #fbfdfc;
+  display: flex; flex-direction: column; gap: 0.6mm; min-width: 0;
+}
+.dcr-eyebrow {
+  font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.1em; color: #7b8b86; font-weight: 800;
+}
+.dcr-value { font-size: 1.02rem; font-weight: 800; color: #12312c; font-variant-numeric: tabular-nums; }
+.dcr-hint { font-size: 0.62rem; color: #7b8b86; line-height: 1.4; }
+.dcr-table { width: 100%; border-collapse: collapse; font-size: 0.76rem; }
+.dcr-table th, .dcr-table td {
+  padding: 1.6mm 2mm; border-bottom: 1px solid #eef3f1; text-align: left; vertical-align: top;
+}
+.dcr-table thead th {
+  font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.1em; color: #7b8b86;
+  border-bottom: 1px solid #dfe8e4; font-weight: 800;
+}
+.dcr-table tfoot th { border-top: 1px solid #dfe8e4; border-bottom: 0; font-weight: 800; color: #12312c; }
+.dcr-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dcr-table .dcr-strong td { font-weight: 800; color: #12312c; border-bottom: 0; }
+.dcr-drawer { max-width: 120mm; }
+.dcr-people { display: flex; flex-wrap: wrap; gap: 3mm 8mm; }
+.dcr-person { display: flex; flex-direction: column; gap: 0.4mm; }
+.dcr-person strong { font-size: 0.95rem; color: #12312c; font-variant-numeric: tabular-nums; }
+/* Two lines to sign on, whichever state the day is in: the whole reason a day close is printed. */
+.dcr-sign { display: flex; gap: 10mm; margin-top: 8mm; }
+.dcr-sign-line { flex: 1; display: flex; flex-direction: column; gap: 1.2mm; }
+.dcr-sign-rule { display: block; height: 0; border-top: 1px solid #dfe8e4; margin-top: 9mm; }
+
+@media print {
+  .dcr-section { margin-top: 3.4mm; break-inside: avoid; page-break-inside: avoid; }
+  .dcr-figures { gap: 2.4mm; }
+  .dcr-sign { margin-top: 6mm; }
+  .dayclose-sheet .doc-foot { margin-top: 6mm; }
+}
+
 /* toasts */
 .toasts { position: fixed; z-index: 200; bottom: 18px; right: 18px; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 32px)); }
 @media (max-width: 1080px) { .toasts { bottom: calc(var(--tabbar) + 14px + env(safe-area-inset-bottom, 0px)); left: 12px; right: 12px; max-width: none; } }

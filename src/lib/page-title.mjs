@@ -38,6 +38,7 @@ export const OTHER_PAGES = [
   ['/board', 'Waiting board'],
   ['/invoice', 'Invoice'],
   ['/prescription', 'Prescription'],
+  ['/day-close', 'Day close'],
   ['/privacy', 'Privacy'],
   ['/pricing', 'Pricing'],
   ['/boardui-spike', 'Board preview'],

@@ -39,6 +39,7 @@ import Subscription from './pages/Subscription.jsx';
 
 const InvoiceView = lazy(() => import('./pages/InvoiceView.jsx'));
 const PrescriptionView = lazy(() => import('./pages/PrescriptionView.jsx'));
+const DayCloseReport = lazy(() => import('./pages/DayCloseReport.jsx'));
 // The public booking pages are split out: they are the only screens an
 // unauthenticated visitor can reach, and staff never need them in the app bundle.
 const PublicBooking = lazy(() => import('./pages/PublicBooking.jsx'));
@@ -198,6 +199,9 @@ function ClinicApp() {
             capability as the screens that link to them. */}
         <Route path="/invoice/:id" element={<RequireCapability capability="invoice:read"><Suspense fallback={<Loading />}><InvoiceView /></Suspense></RequireCapability>} />
         <Route path="/prescription/:id" element={<RequireCapability capability="consultation:read"><Suspense fallback={<Loading />}><PrescriptionView /></Suspense></RequireCapability>} />
+        {/* The day close sheet: the printable record of one day's takings, drawer and people. Same
+            capability as the screen it prints, because a sheet of paper is the same data. */}
+        <Route path="/day-close/:iso" element={<RequireCapability capability="day:close"><Suspense fallback={<Loading />}><DayCloseReport /></Suspense></RequireCapability>} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
