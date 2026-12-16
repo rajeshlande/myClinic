@@ -315,7 +315,11 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('@supabase')) return 'supabase';
-          if (/node_modules[\\/](react|react-dom|react-router|scheduler)/.test(id)) return 'react';
+          // The package boundary, with the slash. Without it this pattern also matches `react-aria`,
+          // `react-aria-components` and `react-stately` — 800 KB of the UI kit — and 1.90.0's measurement
+          // found them riding in a chunk named "react" that every marketing visitor downloaded. The kit is
+          // only used inside the workspace, so it belongs with the workspace's own chunks.
+          if (/node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/.test(id)) return 'react';
           return undefined;
         },
       },

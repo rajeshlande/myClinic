@@ -185,7 +185,9 @@ test('the Team screen hands the link over on create, and emails only when asked'
 
 test('the emailed link lands somewhere that can finish the job', () => {
   const app = read('src/App.jsx');
-  assert.match(app, /<Route path="\/join" element=\{<Join \/>\} \/>/);
+  // Since 1.90.0 the page is a chunk, so its element sits inside a Suspense boundary. What this asserts is
+  // unchanged: the emailed link lands on the page that can finish the job.
+  assert.match(app, /<Route path="\/join" element=\{<Page[^>]*><Join \/><\/Page>\} \/>/);
   const join = read('src/pages/Join.jsx');
   assert.match(join, /readInviteToken\(window\.location\.search\) \|\| readInviteToken\(window\.location\.hash\)/);
   assert.match(join, /rememberInviteToken\(token\)/, 'the token survives the password step');

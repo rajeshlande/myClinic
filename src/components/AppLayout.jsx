@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import {
   CalendarClock, CalendarDays, ClipboardList, CreditCard, LayoutDashboard, Menu, MoonStar,
@@ -23,7 +23,7 @@ import { LicenseBanner } from './LicenseBanner.jsx';
 import { licenseHeadline, licenseTone } from '../lib/license.mjs';
 import { planSidebarLabel } from '../lib/plans.mjs';
 import { currentPlan } from '../lib/current-plan.mjs';
-import { Avatar, Button, IconButton, Modal, SearchInput, useToast } from './ui.jsx';
+import { Avatar, Button, IconButton, Modal, SearchInput, Spinner, useToast } from './ui.jsx';
 import { BrandMark } from './Branding.jsx';
 import BranchSwitcher from './BranchSwitcher.jsx';
 
@@ -62,6 +62,18 @@ const TABS = [
 function pageTitle(pathname) {
   const page = pageTitleFor(pathname);
   return [page.title, page.subtitle];
+}
+
+/** The content area's own spinner: the shell is already painted, so this must not be a full-screen viewport. */
+function PageLoading() {
+  return (
+    <div style={{ minHeight: 240, display: 'grid', placeItems: 'center', gap: 10, color: 'var(--muted)' }}>
+      <div className="stack" style={{ alignItems: 'center', gap: 10 }}>
+        <Spinner size={24} />
+        <span className="small">Opening…</span>
+      </div>
+    </div>
+  );
 }
 
 export default function AppLayout() {
@@ -347,7 +359,13 @@ export default function AppLayout() {
             moved to the new heading so the next Tab starts where the new page starts. The workspace, which
             staff use all day, had neither. */}
         <main id="main" className="app-main" tabIndex={-1} ref={mainRef}>
-          <Outlet />
+          {/* The page is a chunk (1.90.0), so this is the boundary that catches it. It sits *inside* the
+              shell on purpose: switching screens shows a spinner in the content area while the sidebar, the
+              tab bar and the clinic's name stay exactly where they were. A boundary one level up would
+              replace the whole workspace for a moment on every navigation. */}
+          <Suspense fallback={<PageLoading />}>
+            <Outlet />
+          </Suspense>
         </main>
 
         <nav className="tabbar" aria-label="Primary">

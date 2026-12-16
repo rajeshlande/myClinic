@@ -17,7 +17,9 @@ is a hypothesis and is labelled as one.
 
 Both are intentionally **warn-only for the target and blocking for the ceiling**:
 
-- **ceiling** — today's weight plus headroom. Exceeding it fails. This is the ratchet that stops the bundle
+- **ceiling** — today's weight plus headroom, lowered to **280 KB** in 1.90.0, the release that took the initial
+  JavaScript from 464.4 KB to 248 KB, so a later release cannot hand that back by statically importing one
+  screen. It was 480 KB when this phase started. Exceeding it fails. This is the ratchet that stops the bundle
   drifting upwards one release at a time, which is how it got to ≈471 KB of JavaScript without anybody
   noticing.
 - **target** — what the checklist asks for (200 KB JS, 50 KB CSS, 100 KB per font, Lighthouse ≥ 90, LCP ≤
@@ -25,6 +27,10 @@ Both are intentionally **warn-only for the target and blocking for the ceiling**
   the day it is written gets muted.
 
 When a phase reaches its target, the target becomes the ceiling in the same commit, and the CHANGELOG says so.
+1.90.0 did exactly that for the one row it reached: `lighthouserc.json` now **fails** on `cumulative-layout-shift`
+> 0.1 and on `total-byte-weight` > 380 KB (measured 356 KiB), while performance, LCP, TBT and unused-JS stay
+`warn` because the release is still short of them — a gate flipped to blocking while it is red gets muted, which
+is how the budget reached 471 KB in the first place.
 
 ```sh
 npm run build
@@ -33,7 +39,50 @@ node scripts/perf-budget.mjs --json   # the same, for a script
 npx --package=@lhci/cli lhci autorun  # Lighthouse, three runs, writes .lighthouseci/
 ```
 
-## The numbers, 1.89.0
+## The numbers, 1.90.0
+
+Built tree, gzipped, as `index.html` loads it (`node scripts/perf-budget.mjs`):
+
+| | bytes | target | ceiling |
+|---|---|---|---|
+| initial JavaScript, 10 files | **248 KB** (464.4 at 1.89.0) | 200 KB | **280 KB** |
+| initial CSS | **38.2 KB** | 50 KB | 45 KB |
+| fonts in the build, 2 files | **57.2 KB** | 100 KB total | — |
+| fonts on the workspace route | **35 KB** — Inter only | 100 KB total | — |
+
+What the 248 KB is made of, and therefore what can still move it (`npx vite build --sourcemap`, grouped by
+`map.sources`):
+
+| chunk | gzip | who moves it |
+|---|---|---|
+| `react` + `react-dom` + `react-router` | 98.4 KB | nobody: it is the shell |
+| `index` (entry) | 79.2 KB | Phase 5 — `store.jsx` 62 KB of source, `offline.js` 39 KB, `confirmed-writes.mjs` 38 KB |
+| `supabase` | 54.6 KB | **Phase 6** — off the boot path entirely |
+| `billing-safety` | 12.2 KB | nobody: it must run before any screen that can bill |
+| `logic`, `hours`, `lucide`, `dates`, preload helper | 8.6 KB | not worth a chunk boundary |
+
+**The 200 KB target is therefore a Phase 5 + Phase 6 target, not a Phase 3 one.** Phase 3 took 47% off the original
+464.4 KB and stopped where its own scope ends, rather than bundling Supabase deferral into the same number.
+
+Lighthouse 12, mobile, three runs against a locally served `dist/` (`npx --package=@lhci/cli lhci autorun`):
+performance **84 / 86 / 86** (from 77 / 55 / 61), **356 KiB** on the wire (from 594), **153 KiB** unused JavaScript
+(from 353), CLS 0.000. LCP is 3.36–3.45 s and TBT 259–329 ms locally: both still short of the 2.5 s / 200 ms the
+checklist asks for, for the same reason the bundle is — the 54.6 KB of Supabase and the data layer are on the boot
+path.
+
+Route timings, `perf/measure.py`, 390×844, 4× CPU, 1.6 Mbps / 150 ms, `dist/` on `:8099`, same harness before and
+after:
+
+| scenario | 1.89.1 | 1.90.0 |
+|---|---|---|
+| landing, desktop/fast | LCP 272 ms, TBT 18 ms | LCP 272 ms, TBT 18 ms |
+| landing, mobile 4G | LCP 9.94 s, TBT 252 ms | **LCP 6.08 s, TBT 196 ms** |
+| dashboard, mobile 4G | LCP 10.19 s, TBT 429 ms | **LCP 6.93 s, TBT 262 ms** |
+
+The local server sends no gzip, so the absolute 4G values are inflated; the run-to-run spread on this machine is
+±0.2 s and the deltas are 3.3–3.9 s, 16–19× the noise.
+
+## The numbers, 1.89.0 (superseded, kept for the record)
 
 Built tree, gzipped, as `index.html` loads it (`node scripts/perf-budget.mjs`):
 
@@ -65,6 +114,7 @@ they need a browser, a network and a built tree.
 | `perf/db-plan.mjs` | the sign-in fan-out against PGlite with a three-year clinic, with and without the RLS policy — the A/B/C in the audit's §3 |
 | `perf/parse-cost.py` | JSON parse cost and bytes-per-row for the sign-in payload |
 | `perf/doctor-invoices.mjs` | the invoice read as each role pays for it, on the shipping schema — the evidence for the 1.89.0 store gate |
+| the chunk-failure probe (1.90.0) | delete one page chunk from `dist/`, load its route in Playwright, screenshot what appears: `screenshots/chunk-failure.png`. Rebuild afterwards — `dist/` is not source-controlled |
 | `perf/font-probe.py` | which font files a route actually fetches, whether a glyph is really in the brand face (widths, not bytes), and the screenshots `perf/app-mobile.png`, `perf/font-rupee.png`, `perf/font-billing.png` |
 
 Run a probe before and after a change, on the same command and the same conditions. A change that cannot
@@ -84,7 +134,13 @@ Every idea gets a row, including the ones that lost. Measured on the audit's cli
 | One custom subset per family, ₹ inside it | 133 KB → **35 KB** fetched, 293 KB → **57.2 KB** shipped | **shipped** (1.89.1) | a third of the route budget, the brand face intact; `perf/font-probe.py` shows 106 px vs 123 px, i.e. a real glyph |
 | Preload the display face too | workspace route 35 KB → 57 KB; landing CLS 0.0003 without it | **rejected** (1.89.1) | 22 KB on a route that never paints Manrope, to remove a shift 300× inside the threshold |
 | Set-based `in (select …)` RLS predicate | 552.8 ms written policy → 19.5 ms set predicate (**28×**) | scheduled, Phase 7 (1.92.0) | 99% of the query time is the policy evaluating per row |
-| Route-level code splitting | entry bundle ≈471 KB gz → target ≤200 KB | scheduled, Phase 3 (1.90.0) | the route render is gated by the bundle: nodes first appear 9,892 ms in, after the entry chunk ends at 9,208 ms |
+| `manualChunks` `(react|react-dom|react-router|scheduler)` without the trailing `[\\/]` | react chunk 155 KB → **98.4 KB** gz | **shipped** (1.90.0) | the pattern also matched `react-aria*` and `react-stately*`, so the whole UI kit rode along with the framework — the fix is one separator |
+| 37 `lazy()` routes, `Landing` the only eager page | 464.4 KB → **278.6 KB** gz | **shipped** (1.90.0) | a visitor read the pricing with the dashboard, billing and the consultation editor already in memory |
+| `Suspense` around `<Outlet/>` rather than around the route element | 278.6 → **253.9 KB** gz, and the shell stops blinking | **shipped** (1.90.0) | a full-viewport spinner inside the workspace throws away the sidebar the user was looking at |
+| Move `clinicSlug` and the booking constants to `booking-slug.mjs` | 253.9 → **248 KB**; the 37 KB booking module leaves the boot path | **shipped** (1.90.0) | the store imported three constants and dragged the whole page module with them |
+| Treat `src/lib/version.js` as a 120 KB win (sourcemap) | 120 KB of source, **0 KB** in the bundle | **rejected** (1.90.0) | the `CHANGELOG` array is tree-shaken and mostly comments; a sourcemap measures the source, not the shipment |
+| `export { clinicSlug } from './booking-slug.mjs'` | `ReferenceError: clinicSlug is not defined` at runtime | **abandoned** (1.90.0) | a re-export is not a local binding, and `public-booking.mjs` calls it |
+| Push further inside Phase 3 to reach 200 KB | 248 KB, of which 244 KB is react + entry + supabase + the billing guard | **deferred** (1.90.0) | what is left is Phase 5's data layer and Phase 6's Supabase deferral; doing both here is two changes under one number |
 | Window the store's history (90 days + future) | 17.9 MB raw sign-in → target ≤3 MB | scheduled, Phase 5 (1.91.0) | 62% of the payload is consultations older than any screen shows |
 | Cache headers, `immutable` assets, `no-cache` on `sw.js` | every file cacheable for 10 min on GitHub Pages | scheduled, Phase 4 (1.90.1), blocked on the hosting decision | a static host ignores `_headers`; this is a DNS/host change, not code |
 

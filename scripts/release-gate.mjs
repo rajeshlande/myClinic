@@ -24,7 +24,7 @@ import { pathToFileURL } from 'node:url';
 /** name, command, args, and why it is a gate. */
 export const GATES = [
   ['doctor', 'npm', ['run', 'doctor'], 'the runtime and the checkout are what package.json asks for'],
-  ['tests', 'npm', ['test'], 'the suite: 1,512 assertions about behaviour, not markup'],
+  ['tests', 'npm', ['test'], 'the suite: 1,522 assertions about behaviour, not markup'],
   ['security', 'npm', ['run', 'test:security'], 'RLS, policies and the client-facing security rules'],
   ['build', 'npm', ['run', 'build'], 'the app builds from any base path'],
   ['pages', 'npm', ['run', 'check:pages'], 'the built artefact is deployable: CSP, no leaked secrets'],

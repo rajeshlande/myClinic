@@ -27,35 +27,18 @@ import { whatsappLink } from './daybook.mjs';
 // prints: one past the highest on that doctor's day, and `T-04` not `T-4`.
 import { nextTokenNo, tokenLabel } from './queue.mjs';
 
-export const BOOKING_HORIZON_DAYS = 14;
 /** A patient cannot book a slot that starts sooner than this. */
 export const BOOKING_LEAD_MINUTES = 30;
 export const BOOKING_SLUG_FALLBACK = 'sunrise-opd';
-/** Longest address the database will store (`clinics_slug_format`). */
-export const BOOKING_SLUG_MAX = 40;
 const DEMO_KEY = 'myclinic.demo.v1';
 
-/* ------------------------------------------------------------------ helpers */
+// Moved to booking-slug.mjs in 1.90.0, and imported back here because this module's own rule uses it.
+// `store.jsx` needs the slug and must not pay for this file, so the small module is the one on the eager
+// path and these three names are re-exported for every existing caller.
+import { BOOKING_HORIZON_DAYS, BOOKING_SLUG_MAX, clinicSlug } from './booking-slug.mjs';
+export { BOOKING_HORIZON_DAYS, BOOKING_SLUG_MAX, clinicSlug };
 
-/**
- * The one rule a clinic name (or what an owner types) becomes in a URL.
- *
- * It mirrors `public.clinic_slug()` in schema.sql, and `tests/booking-link.test.mjs`
- * pins both to the same examples: a link shown in Settings has to be the link the
- * database answers on, so the two rules cannot be allowed to drift.
- *
- * Deliberately returns '' rather than a made-up slug. A clinic with no address is
- * a clinic whose link does not work yet, and pretending otherwise is how the
- * booking page came to hand out a link to the demo clinic.
- */
-export function clinicSlug(value = '') {
-  const raw = String(value ?? '').trim();
-  const slug = slugify(raw).slice(0, BOOKING_SLUG_MAX).replace(/-+$/, '');
-  // A name with no ASCII letters still gets an address, because the database mints
-  // one anyway (`clinic_slug()` falls back to the literal 'clinic'). Nothing at all
-  // is different: that is a clinic with no address, and saying so is the point.
-  return slug || (raw ? 'clinic' : '');
-}
+/* ------------------------------------------------------------------ helpers */
 
 /**
  * The address Settings should offer for a clinic: the saved slug if the database

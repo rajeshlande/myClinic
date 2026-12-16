@@ -174,8 +174,11 @@ behind a finding is always the same, and it is a decision, not a reflex:
 4. **Never** let a finding change what a screen *says*: no patient names on the board, no "book here" affordance on the
    public board, no second font, no second icon family, no gradient behind clinical content.
 
-There are exactly **two** waivers in this repository, both argued in `src/styles.css`: a notice's aside bar, and
-`Arial` in the Firefox invoice print sheet.
+There are exactly **three** waivers in this repository, all argued in `src/styles.css`: a notice's aside bar,
+`Arial` in the Firefox invoice print sheet, and the `overused-font` finding on Inter — which the detector is right
+about, and which is nevertheless the product's face: it has been since the 1.44.0 reskin, chosen for its tabular
+figures next to the system fallback that carries the Indic scripts, and changing it is a redesign rather than a lint
+fix (1.89.1).
 
 **What the arithmetic can settle without a browser, it now does.** `low-contrast` and `tiny-text` are element rules
 and still need a rendered page (§7 of [`docs/DESIGN-REVIEW.md`](docs/DESIGN-REVIEW.md) lists exactly what to look at),

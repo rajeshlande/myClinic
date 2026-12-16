@@ -3,6 +3,98 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.90.0] — 2026-12-18 · schema 50
+
+**The app now sends the screen you asked for, not the whole product.** Phase 3 of
+`IMPLEMENTATION-PLAN-1.89-1.92.md`. Initial JavaScript fell from **464.4 KB gzipped to 248 KB** — a 47% cut,
+with 37 screens and the workspace shell in chunks of their own. No schema change, no RPC, no route added or
+removed: a build-time change to what the browser fetches, and nothing else.
+
+### What was being downloaded
+
+Lighthouse had counted **353 KiB of the landing page's JavaScript as unused**, and it was right: every page in
+`src/App.jsx` was a static import, so a visitor who came to read the pricing arrived with the dashboard, billing,
+the consultation editor, the whole react-aria kit behind `KitProvider`, and the print views. `perf-budget.mjs`
+measured 464.4 KB gzip; the preload list had nine files and most of them were other people's screens.
+
+One measurement note, because every number below is a run and not a constant: **this build is not byte-deterministic**
+(the content hash of the entry chunk changes between builds of an unchanged tree), so gzip weight varies by about
+0.4 KB. Five builds of this tree measured 247.6–248.0 KB; the figure quoted is 248 KB, and the gate prints its own.
+
+### What changed
+
+| change | effect (same gzip harness: the JS `dist/index.html` preloads) |
+|---|---|
+| `manualChunks` matched `react|react-dom|react-router|scheduler` without the trailing package separator | `react-aria` and `react-stately` were being sorted into the *react* chunk: **155 KB → 98.4 KB**, and the kit left the first paint |
+| 37 `lazy(() => import(...))` routes, `Landing` the only eager page | 464.4 KB → **278.6 KB** |
+| a `Suspense` boundary inside `AppLayout`, around `<Outlet/>` | the in-shell fallback is a 240 px content-area spinner, not a full-viewport one: the sidebar and tab bar stay put while a page lands. → **253.9 KB** |
+| `clinicSlug` and the booking constants moved into `src/lib/booking-slug.mjs` | the 37 KB booking module stopped being pulled onto the boot path → **248 KB** |
+
+Every route keeps a boundary: the auth and public pages get a `<Page>` wrapper with the product's own spinner, and
+the `/app` shell wraps `<DataGate><KitProvider><AppLayout/></DataGate>`, so the shell itself is a chunk.
+
+### The numbers
+
+| | 1.89.1 | 1.90.0 |
+|---|---|---|
+| initial JavaScript, gzip | 464.4 KB, 9 files | **248 KB**, 10 files |
+| Lighthouse performance, 3 runs, local `dist/` | 77 / 55 / 61 | **84 / 86 / 86** |
+| bytes on the wire | 594 KiB | **356 KiB** |
+| unused JavaScript | 353 KiB | **153 KiB** |
+| CLS | 0.000 | 0.000 |
+| workspace route, `perf/measure.py`, 390×844, 4× CPU, 1.6 Mbps / 150 ms | LCP 10.19 s, TBT 429 ms | **LCP 6.93 s, TBT 262 ms** |
+| landing route, same harness | LCP 9.94 s, TBT 252 ms | **LCP 6.08 s, TBT 196 ms** |
+
+The absolute times in the last two rows are inflated by a local server that sends no gzip; the ratios are not, and
+they are the same harness before and after (run-to-run spread on that machine is ±0.2 s, so a 3.3 s LCP
+improvement is not the machine).
+
+### What this release did *not* reach, and why that is stated rather than rounded away
+
+The DoD for Phase 3 asks for ≤ 200 KB of initial JavaScript and Lighthouse ≥ 90. **This release is at 248 KB and
+84–86, and both are short on purpose rather than by omission.** The remaining weight is, in order:
+
+| chunk | gzip | can Phase 3 move it? |
+|---|---|---|
+| `react` + `react-dom` + `react-router` | 98.4 KB | no — it is the framework the shell renders with |
+| `index` (entry) | 79.2 KB | partly; what is left is `store.jsx`, `offline.js`, `confirmed-writes.mjs` — Phase 5's data layer |
+| `supabase` | 54.6 KB | no — **Phase 6** takes it off the boot path, and this release was expressly not allowed to bundle that change: two changes, one number, no attribution |
+| `billing-safety` | 12.2 KB | no — the guard that must run before any screen that can bill |
+
+That is 244 KB before anything optional. Reaching 200 KB means removing Supabase from the boot path, which is
+Phase 6; reaching Lighthouse 90 needs the same 54 KB plus the data layer in Phase 5. Both are scheduled. The
+decision rule in `PERFORMANCE.md` keeps a phase's change when the improvement clears the measurement spread, and
+this one clears it 16-fold, so it is kept — with the gap named rather than papered over by quietly redefining the
+target.
+
+### The failure mode this release had to get right
+
+A lazy route that never arrives is a blank page in a clinic. With one page chunk deliberately deleted from a
+scratch build, `#/app/dashboard` rendered **"This screen stopped working"**, the sentence that says nothing already
+saved was lost, the build stamp (`myClinic 1.89.1 · schema 50 · 7f77f66`) and a Reload button:
+`screenshots/chunk-failure.png`, taken from that build. The ErrorBoundary in `main.jsx` is what catches it, and it
+exists before any chunk can fail.
+
+### Tests
+
+`tests/route-splitting.test.mjs` (6 new tests) holds the release: every one of the 27 pages is a `lazy` route and
+`Landing` is not, the shell is a chunk, **42 router paths** are still present by name, the two `Suspense` boundaries
+are where they are claimed to be, the built entry chunk is under a 280 KB ratchet, and the budget's own ceiling was
+lowered in this release. Three older route-shape tests were patched: they hard-coded exact
+`<Route element={…}>` strings, and a lazy split necessarily changes the element — the assertion now accepts the
+`<Page>` boundary instead of reshaping the route back.
+
+Suite: **1,522 pass, 0 fail** (1,518 plus the four above that import the moved module directly).
+
+### Attempts that did not work, recorded so they are not retried
+
+| attempt | result |
+|---|---|
+| `manualChunks` package pattern without the trailing `[\\/]` | silently sorted `react-aria*`/`react-stately*` into the react chunk; the numbers looked plausible and the kit never left the first paint |
+| `src/lib/version.js` as a 120 KB win | the sourcemap said 120 KB, the built bundle contains **none** of the `CHANGELOG` array — it was comments and tree-shaken copy. A 120 KB "finding" that was 0 KB |
+| `export { clinicSlug } from './booking-slug.mjs'` in `public-booking.mjs` | does not create a local binding; `bookingSlugFor` threw `ReferenceError: clinicSlug is not defined` at runtime. Import, then export |
+| splitting the booking page by hand before extracting the constants | the 37 KB module only left the boot path once the three names the store needed moved to `booking-slug.mjs`; chunking the page alone changed nothing |
+
 ## [1.89.1] — 2026-12-17 · schema 50
 
 **The workspace now fetches 35 KB of fonts instead of 133 KB, and the rupee sign still looks like a rupee.** Phase 2

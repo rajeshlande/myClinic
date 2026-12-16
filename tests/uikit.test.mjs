@@ -58,7 +58,9 @@ test('every migrated form takes its controls from the kit too', () => {
 test('the kit is chosen once, at the shell, and defaults to the classic controls', () => {
   const app = read('../src/App.jsx');
   // the provider wraps the app shell, not the public pages and not the print views
-  assert.match(app, /<Route path="\/app" element=\{<DataGate><KitProvider><AppLayout \/><\/KitProvider><\/DataGate>\}>/);
+  // 1.90.0 wrapped the shell in the page boundary so the chunk can arrive without a blank frame; the
+  // provider is still exactly here, once, around the shell and nothing else.
+  assert.match(app, /<Route path="\/app" element=\{<Page><DataGate><KitProvider><AppLayout \/><\/KitProvider><\/DataGate><\/Page>\}>/);
   assert.equal((app.match(/<KitProvider>/g) ?? []).length, 1, 'one provider, in the shell');
   const context = read('../src/components/uikit/KitContext.jsx');
   assert.match(context, /createContext\(classicKit\)/, 'the default kit must be the classic one');

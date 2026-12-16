@@ -66,8 +66,8 @@ test('every file either document points at is real', () => {
 
 test('the counts the documents claim are the counts the code has', () => {
   const waivers = css.split('\n').filter((line) => /impeccable-disable-next-line/.test(line));
-  assert.equal(waivers.length, 2, 'the stylesheet still has exactly two waivers');
-  assert.match(design, /exactly \*\*two\*\* waivers/, 'and DESIGN.md still says so');
+  assert.equal(waivers.length, 3, 'the stylesheet still has exactly three waivers');
+  assert.match(design, /exactly \*\*three\*\* waivers/, 'and DESIGN.md still says so');
 
   // PRODUCT.md claims these three properties are pinned by tests; if a test is renamed, the claim rots.
   for (const file of ['tests/queue-room.test.mjs', 'tests/live-banners.test.mjs', 'tests/design-waivers.test.mjs']) {

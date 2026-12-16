@@ -28,8 +28,9 @@ const form = read('../src/components/PatientForm.jsx');
 const chart = read('../src/pages/PatientDetail.jsx');
 
 test('the notice is a page a patient can reach without an account', () => {
-  assert.match(app, /<Route path="\/privacy" element=\{<Privacy \/>\} \/>/);
-  assert.match(app, /import Privacy from '\.\/pages\/Privacy\.jsx'/);
+  // A chunk since 1.90.0 (the public marketing page should not download the workspace), still a public route.
+  assert.match(app, /<Route path="\/privacy" element=\{<Page[^>]*><Privacy \/><\/Page>\} \/>/);
+  assert.match(app, /const Privacy = lazy\(\(\) => import\('\.\/pages\/Privacy\.jsx'\)\)/);
   // public: it sits outside the /app tree, which is behind DataGate
   const beforeAppRoute = app.slice(0, app.indexOf('<Route path="/app"'));
   assert.ok(beforeAppRoute.includes('path="/privacy"'), 'the notice must not be behind sign-in');

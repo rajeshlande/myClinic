@@ -6,36 +6,63 @@ import { tabTitleFor } from './lib/page-title.mjs';
 import { Spinner } from './components/ui.jsx';
 import { RequireCapability } from './components/RequireCapability.jsx';
 
+/*
+ * ── What is eager, and what is a chunk (1.90.0) ──────────────────────────────────────────────────────
+ *
+ * MEASURED, then split. The initial download was **471 KB gzipped** of JavaScript, of which the entry
+ * chunk was 254 KB — every screen in the product, plus react-aria, lucide and the QR encoder, on the
+ * critical path of a visitor reading the marketing page (PERFORMANCE-AUDIT-2026-12-15.md §2, Lighthouse's
+ * "353 KiB of unused JavaScript"). Almost none of it belongs to the first screen they see.
+ *
+ * So the rule is: **a screen is a chunk unless a stranger's first paint needs it.**
+ *
+ *   Landing          eager — it is the LCP route; deferring it would trade one download for one round trip
+ *   everything else  lazy — every one of these is opened by tapping something, so the download can start
+ *                    when the tap happens, and the shell stays on screen while it lands
+ *
+ * The shell (auth context, store, toast provider, error boundary) stays eager in `src/main.jsx`: it is
+ * mounted for every route, and the error boundary has to exist before any chunk can fail.
+ *
+ * The correctness risk of this phase is a chunk that fails to arrive: a lazy route in a clinical app must
+ * fail into a sentence, not a white screen. Two things cover that — `ErrorBoundary` already wraps the whole
+ * app in `main.jsx` and catches a rejected import, and every route below sits inside a `Suspense` whose
+ * fallback is the product's own spinner (`<Loading/>`), never a blank frame.
+ */
 import Landing from './pages/Landing.jsx';
-import Login from './pages/Login.jsx';
-import Signup from './pages/Signup.jsx';
-import ForgotPassword from './pages/ForgotPassword.jsx';
-import ResetPassword from './pages/ResetPassword.jsx';
-import Join from './pages/Join.jsx';
-import Onboarding from './pages/Onboarding.jsx';
-import Setup from './pages/Setup.jsx';
-import Privacy from './pages/Privacy.jsx';
-import AppLayout from './components/AppLayout.jsx';
-import { KitProvider } from './components/uikit/KitContext.jsx';
-import Dashboard from './pages/Dashboard.jsx';
-import Queue from './pages/Queue.jsx';
-import Appointments from './pages/Appointments.jsx';
-import Patients from './pages/Patients.jsx';
-import PatientDetail from './pages/PatientDetail.jsx';
-import Consultations from './pages/Consultations.jsx';
-import ConsultationWorkspace from './pages/ConsultationWorkspace.jsx';
-import PatientWorkspace from './pages/PatientWorkspace.jsx';
-import InvoiceWorkspace from './pages/InvoiceWorkspace.jsx';
-import AppointmentWorkspace from './pages/AppointmentWorkspace.jsx';
-import TokenWorkspace from './pages/TokenWorkspace.jsx';
-import PatientHistory from './pages/PatientHistory.jsx';
-import Billing from './pages/Billing.jsx';
-import FollowUps from './pages/FollowUps.jsx';
-import DayClose from './pages/DayClose.jsx';
-import Team from './pages/Team.jsx';
-import Reports from './pages/Reports.jsx';
-import Settings from './pages/Settings.jsx';
-import Subscription from './pages/Subscription.jsx';
+
+const Login = lazy(() => import('./pages/Login.jsx'));
+const Signup = lazy(() => import('./pages/Signup.jsx'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
+const Join = lazy(() => import('./pages/Join.jsx'));
+const Onboarding = lazy(() => import('./pages/Onboarding.jsx'));
+const Setup = lazy(() => import('./pages/Setup.jsx'));
+const Privacy = lazy(() => import('./pages/Privacy.jsx'));
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const Queue = lazy(() => import('./pages/Queue.jsx'));
+const Appointments = lazy(() => import('./pages/Appointments.jsx'));
+const Patients = lazy(() => import('./pages/Patients.jsx'));
+const PatientDetail = lazy(() => import('./pages/PatientDetail.jsx'));
+const Consultations = lazy(() => import('./pages/Consultations.jsx'));
+const ConsultationWorkspace = lazy(() => import('./pages/ConsultationWorkspace.jsx'));
+const PatientWorkspace = lazy(() => import('./pages/PatientWorkspace.jsx'));
+const InvoiceWorkspace = lazy(() => import('./pages/InvoiceWorkspace.jsx'));
+const AppointmentWorkspace = lazy(() => import('./pages/AppointmentWorkspace.jsx'));
+const TokenWorkspace = lazy(() => import('./pages/TokenWorkspace.jsx'));
+const PatientHistory = lazy(() => import('./pages/PatientHistory.jsx'));
+const Billing = lazy(() => import('./pages/Billing.jsx'));
+const FollowUps = lazy(() => import('./pages/FollowUps.jsx'));
+const DayClose = lazy(() => import('./pages/DayClose.jsx'));
+const Team = lazy(() => import('./pages/Team.jsx'));
+const Reports = lazy(() => import('./pages/Reports.jsx'));
+const Settings = lazy(() => import('./pages/Settings.jsx'));
+const Subscription = lazy(() => import('./pages/Subscription.jsx'));
+
+/* The workspace shell — sidebar, tab bar, command palette, licence banner, and through `KitContext` the
+ * react-aria components behind the kit. None of it exists on the marketing page, the auth screens or a
+ * patient's booking link, so none of it is in their download. */
+const AppLayout = lazy(() => import('./components/AppLayout.jsx'));
+const KitProvider = lazy(() => import('./components/uikit/KitContext.jsx').then((m) => ({ default: m.KitProvider })));
 
 const InvoiceView = lazy(() => import('./pages/InvoiceView.jsx'));
 const PrescriptionView = lazy(() => import('./pages/PrescriptionView.jsx'));
@@ -89,6 +116,18 @@ function Loading({ label = 'Opening your clinic…' }) {
       </div>
     </div>
   );
+}
+
+/**
+ * The boundary around a screen that may still be arriving.
+ *
+ * One per route, with the product's own spinner as the fallback — so a slow chunk looks like the app
+ * thinking, not like the app broken. Inside the workspace the boundary that matters is the one around
+ * `<Outlet/>` in `AppLayout`, which keeps the sidebar and the tab bar on screen while the page lands; this
+ * one covers the routes that render without a shell (auth, onboarding, privacy, setup).
+ */
+function Page({ children, label = 'Opening your clinic…' }) {
+  return <Suspense fallback={<Loading label={label} />}>{children}</Suspense>;
 }
 
 /** Blocks the app shell until clinic data is loaded (or sends to onboarding). */
@@ -165,20 +204,20 @@ function ClinicApp() {
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/pricing" element={<Landing anchor="pricing" />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
-        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/login" element={<Page label="Opening the sign-in page…"><Login /></Page>} />
+        <Route path="/signup" element={<Page label="Opening the sign-up page…"><Signup /></Page>} />
+        <Route path="/forgot-password" element={<Page><ForgotPassword /></Page>} />
+        <Route path="/reset-password" element={<Page><ResetPassword /></Page>} />
         {/* Where an emailed staff invitation lands (schema 43): the code is exchanged for a session before this
             renders, so the person sets a password they have never had and the claim happens with it. */}
-        <Route path="/join" element={<Join />} />
-        <Route path="/setup" element={<Setup />} />
+        <Route path="/join" element={<Page label="Opening your invitation…"><Join /></Page>} />
+        <Route path="/setup" element={<Page><Setup /></Page>} />
         {/* The notice at collection (SEC-12): public, store-free, no session needed. */}
-        <Route path="/privacy" element={<Privacy />} />
-        <Route path="/onboarding" element={<Onboarding />} />
-        <Route path="/boardui-spike" element={<BoardSpike />} />
+        <Route path="/privacy" element={<Page><Privacy /></Page>} />
+        <Route path="/onboarding" element={<Page><Onboarding /></Page>} />
+        <Route path="/boardui-spike" element={<Page><BoardSpike /></Page>} />
 
-        <Route path="/app" element={<DataGate><KitProvider><AppLayout /></KitProvider></DataGate>}>
+        <Route path="/app" element={<Page><DataGate><KitProvider><AppLayout /></KitProvider></DataGate></Page>}>
           <Route index element={<Navigate to="/app/dashboard" replace />} />
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="queue" element={<Queue />} />

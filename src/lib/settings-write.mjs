@@ -15,7 +15,7 @@
  */
 
 import { clinicSessions, normaliseDates, normaliseWeekdays, validateFollowUpDays, validateSessions } from './hours.mjs';
-import { BOOKING_HORIZON_DAYS, clinicSlug } from './public-booking.mjs';
+import { BOOKING_HORIZON_DAYS, clinicSlug } from './booking-slug.mjs';
 import { isValidUpiId, normaliseVpa } from './upi.mjs';
 import { moneyToPaise } from './logic.mjs';
 

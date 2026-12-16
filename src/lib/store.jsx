@@ -22,7 +22,7 @@ import { rememberError } from './errors.mjs';
 import { noteFault } from './global-errors.mjs';
 import { bootPlan } from './session-identity.mjs';
 import { useWarmStart } from './use-warm-start.js';
-import { clinicSlug } from './public-booking.mjs';
+import { clinicSlug } from './booking-slug.mjs';
 import { TRIAL_DAYS, seatUsage } from './license.mjs';
 import { changePlanLive, renewLive, startTrialLive } from './license-writes.mjs';
 import {

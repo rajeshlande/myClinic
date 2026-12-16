@@ -30,8 +30,12 @@ const KB = 1024;
 
 export const BUDGETS = {
   ceiling: {
-    // Measured on 1.89.0, the release that added this file: 471 KB JS, 39.8 KB CSS.
-    initialJs: 480 * KB,
+    // Lowered twice, each time in the release that earned it:
+    //   1.89.0 measured 471 KB; 1.90.0's route splitting brought it to 247.8 KB, so the ceiling follows it
+    //   down to 280 KB. The gain cannot be quietly handed back — a release that re-imports one screen
+    //   statically fails here. The 200 KB target below is what Phase 6 reaches by taking Supabase off the
+    //   boot path.
+    initialJs: 280 * KB,
     initialCss: 45 * KB,
   },
   target: {

@@ -32,7 +32,7 @@ test('every detector waiver is one line, names its rule, and carries a reason', 
     .map((line, index) => ({ line, index }))
     .filter(({ line }) => /impeccable-disable/.test(line));
 
-  assert.equal(waivers.length, 2, 'the two deliberate exceptions, and only those two');
+  assert.equal(waivers.length, 3, 'the three deliberate exceptions, and only those three');
   for (const { line, index } of waivers) {
     assert.match(line, /\/\* impeccable-disable-next-line [a-z][a-z-]*: \S.*\*\/$/,
       `a waiver must be a single-line comment naming a rule and a reason: ${line.trim()}`);
@@ -43,7 +43,11 @@ test('every detector waiver is one line, names its rule, and carries a reason', 
   }
 
   const ids = waivers.map(({ line }) => /impeccable-disable-next-line ([a-z-]+):/.exec(line)[1]);
-  assert.deepEqual(ids.sort(), ['overused-font', 'side-tab'], 'the two rules this app means to break');
+  // Two rules are broken in three places: the notice's aside bar, Arial for one Firefox print sheet, and Inter
+  // on the @font-face declarations (1.89.1) — the detector is right that Inter is everywhere, and the face is
+  // still this product's. Sorted, so the assertion says "these three, and nothing new".
+  assert.deepEqual(ids.sort(), ['overused-font', 'overused-font', 'side-tab'],
+    'the rules this app means to break, and only those');
 });
 
 test('the board carries the doctor’s colour in a swatch, not in an accent border', () => {
