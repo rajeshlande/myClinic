@@ -82,6 +82,34 @@ after:
 The local server sends no gzip, so the absolute 4G values are inflated; the run-to-run spread on this machine is
 ±0.2 s and the deltas are 3.3–3.9 s, 16–19× the noise.
 
+## The boot path, 1.91.1
+
+What a first-time visitor downloads. `node scripts/qa/public-boot.mjs` serves `dist/` and asks Chromium what it
+fetched; `node scripts/perf-budget.mjs` weighs the files `index.html` names, gzipped.
+
+| | 1.91.0 | 1.91.1 |
+|---|---|---|
+| initial JavaScript, gzipped | 249.2 KB across 10 files | **198.1 KB across 14 files** (199.4 KB with a live project configured) |
+| of that, the Supabase SDK | 55.2 KB, on every route | **0 KB** — its own 55.2 KB chunk, fetched by `getSupabase()` |
+| the QR encoder | inside the billing chunk | its own 7.3 KB chunk |
+| ceiling (`scripts/perf-budget.mjs`) | 280 KB (target 200) | **200 KB** — target and ceiling are the same number now |
+
+The file count went 10 → 14 because rolldown split four small shared modules (`theme`, `session-identity`, `ui`, two
+lucide icons) into chunks of their own once the entry stopped carrying the SDK. Each is a few KB and, over HTTP/2,
+four extra requests; the number that matters — gzipped bytes before first paint — fell by 52.7 KB.
+
+**The request log, which is the claim:**
+
+| scenario | the SDK chunk | what else was fetched |
+|---|---|---|
+| a stranger, empty device, on `/` | **not requested** | nothing outside `index.html`'s initial set |
+| a device that already holds a session | requested | auth restore still works |
+| the demo workspace, no project session | **not requested** | the dashboard paints with the cached clinic |
+
+The middle row matters as much as the first: without it, "the SDK is not requested" could just mean "the client is
+broken". And a session on the device is exactly when the app *should* ask for it — the header has to know whether to
+offer the dashboard.
+
 ## The sign-in read, 1.91.0
 
 What a browser holds after signing in. Reproduce with `node scripts/qa/signin-window.mjs` — it applies
@@ -153,6 +181,7 @@ they need a browser, a network and a built tree.
 | `perf/measure.py` | three scenarios (landing desktop/fast, landing mobile/4G, dashboard mobile/4G) with LCP, CLS, TBT, per-request bytes. Needs Playwright and a `vite preview` on `:8099` |
 | `perf/cls-probe2.py` | one shift, in full: every source element, its rect, its text, and the CLS it contributed |
 | `perf/cls-probe3.py` | the timeline that settles *when* a shift happens: DOM-mutation marks and resource timings on one clock |
+| `scripts/qa/public-boot.mjs` | what a browser actually fetches on `/`, on `/#/app/dashboard` and with a session on the device — the 1.91.1 claim, in a request log rather than a bundle listing. Needs `playwright` (optional; it says so and exits 0 without it) |
 | `scripts/qa/signin-window.mjs` | the sign-in read before and after the 1.91.0 window, against a seeded three-year clinic in PGlite: bytes per table, gzip, rows and wall clock, plus what one patient's record and six months of a report cost on demand. `PER_DAY`/`PATIENTS` change the clinic size |
 | `perf/db-plan.mjs` | the sign-in fan-out against PGlite with a three-year clinic, with and without the RLS policy — the A/B/C in the audit's §3 |
 | `perf/parse-cost.py` | JSON parse cost and bytes-per-row for the sign-in payload |

@@ -14,7 +14,7 @@ import MessageSheet from '../components/MessageSheet.jsx';
 import ShareWaitingLink from '../components/ShareWaitingLink.jsx';
 import WaitingBoardView from '../components/WaitingBoardView.jsx';
 import { tokenMessage } from '../lib/messages.mjs';
-import { supabase } from '../lib/supabase.js';
+import { getSupabase } from '../lib/supabase.js';
 import { PING_FUNCTION, sendPing } from '../lib/waiting-push.mjs';
 import { appointmentInvoiceState, attendanceCounts, attendanceOf, isArrivingLate } from '../lib/token-policy.mjs';
 import { AttendanceBadge, AttendanceSummary, MissedTokens, PriorityBadge, attendanceActionsFor } from '../components/TokenAttendance.jsx';
@@ -98,7 +98,10 @@ export default function Queue() {
          Fire-and-forget on purpose — a push service having a bad minute must never become an error
          under the finger that pressed, and a row left pending is drained by the next staff action. */
       if (status === 'in-consult' && row?.changed !== false) {
-        void sendPing((body) => supabase?.functions.invoke(PING_FUNCTION, { body }));
+        void sendPing(async (body) => {
+          const supabase = await getSupabase();
+          return supabase?.functions.invoke(PING_FUNCTION, { body });
+        });
       }
     } catch (e) { toast.error(e.message ?? 'Could not update the queue.'); }
   }

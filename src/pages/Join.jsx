@@ -4,7 +4,7 @@ import { Check, TriangleAlert } from 'lucide-react';
 import AuthShell from '../components/AuthShell.jsx';
 import { Button, Field, Input } from '../components/ui.jsx';
 import { useAuth } from '../lib/auth-context.jsx';
-import { supabase } from '../lib/supabase.js';
+import { getSupabase } from '../lib/supabase.js';
 import { claimInvite } from '../lib/invite-write.mjs';
 import { readInviteToken, recallInviteToken, rememberInviteToken } from '../lib/invites.mjs';
 
@@ -44,7 +44,7 @@ export default function Join() {
       // Already-claimed is success: the store claims the invitation on load, so a second claim is a no-op that
       // arrives as an error. Anything else is a real refusal and is said on this screen.
       try {
-        await claimInvite(supabase, token);
+        await claimInvite(await getSupabase(), token);
       } catch (e) {
         // `claimInvite` throws the *described* refusal, so the friendly sentence is what must be matched.
         if (!/no invitation waiting|no pending invitation/i.test(String(e.message ?? ''))) throw e;

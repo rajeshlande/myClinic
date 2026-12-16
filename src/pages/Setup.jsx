@@ -4,7 +4,7 @@ import { Check, Copy, Database, ExternalLink, KeyRound, Minus, RefreshCw, Rocket
 import { useAuth } from '../lib/auth-context.jsx';
 import { useStore } from '../lib/store.jsx';
 import { Badge, Button, Card, useToast } from '../components/ui.jsx';
-import { supabase, supabaseConfigured } from '../lib/supabase.js';
+import { getSupabase, supabaseConfigured } from '../lib/supabase.js';
 import { configChecks, restCheck, schemaCheck, readiness } from '../lib/health.mjs';
 import { SCHEMA_VERSION } from '../lib/version.js';
 
@@ -44,6 +44,9 @@ export default function Setup() {
   const runTest = async () => {
     setTesting(true);
     let list = configChecks({ url: ENV_URL, key: ENV_KEY, base: ENV_BASE });
+    // Phase 6 (1.91.1): the client is a chunk. This screen is the one that exists to diagnose a
+    // connection, so it asks for it here rather than paying for it on every page load.
+    const supabase = await getSupabase();
     if (supabase) {
       try {
         const ctl = new AbortController();

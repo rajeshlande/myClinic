@@ -10,7 +10,7 @@
  * the UI says two-step verification is a live-clinic feature instead of pretending.
  */
 import { localISO } from './dates.mjs';
-import { supabase, supabaseConfigured, authErrorMessage } from './supabase.js';
+import { getSupabase, supabaseConfigured, authErrorMessage } from './supabase.js';
 import { noteFault } from './global-errors.mjs';
 
 export function isMfaLive() {
@@ -19,6 +19,8 @@ export function isMfaLive() {
 
 /** The factors this account has, plus the assurance level this session reached. */
 export async function readMfaState() {
+  // Phase 6 (1.91.1): the client is a chunk, so it is awaited rather than imported.
+  const supabase = await getSupabase();
   if (!supabase || !supabaseConfigured) {
     return { live: false, factors: [], currentLevel: 'aal1', nextLevel: 'aal1' };
   }
@@ -50,6 +52,7 @@ export async function readMfaState() {
  * until `confirmEnrolment` proves a code, which is the point.
  */
 export async function startEnrolment(friendlyName = '') {
+  const supabase = await getSupabase();
   if (!supabase || !supabaseConfigured) throw new Error('Two-step verification needs a live clinic database.');
   const { data, error } = await supabase.auth.mfa.enroll({
     factorType: 'totp',
@@ -66,6 +69,7 @@ export async function startEnrolment(friendlyName = '') {
 
 /** Prove the enrolment with a first code. Until this succeeds the factor is unverified. */
 export async function confirmEnrolment(factorId, code) {
+  const supabase = await getSupabase();
   if (!supabase || !supabaseConfigured) throw new Error('Two-step verification needs a live clinic database.');
   const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({ factorId });
   if (challengeError) throw challengeError;
@@ -79,6 +83,7 @@ export async function confirmEnrolment(factorId, code) {
  * of sign-in. This is what lifts the session from `aal1` to `aal2`.
  */
 export async function presentCode(factorId, code) {
+  const supabase = await getSupabase();
   if (!supabase || !supabaseConfigured) throw new Error('Two-step verification needs a live clinic database.');
   const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({ factorId });
   if (challengeError) throw challengeError;
@@ -89,6 +94,7 @@ export async function presentCode(factorId, code) {
 
 /** Remove a factor. The owner-only policy is applied by the caller, not hidden here. */
 export async function removeFactor(factorId) {
+  const supabase = await getSupabase();
   if (!supabase || !supabaseConfigured) throw new Error('Two-step verification needs a live clinic database.');
   const { error } = await supabase.auth.mfa.unenroll({ factorId });
   if (error) throw error;

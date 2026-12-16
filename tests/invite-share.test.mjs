@@ -98,5 +98,5 @@ test('an invitation link opened by somebody with no account is not a dead end', 
   // claim is the one after the password step, and nothing here can revoke.
   const codeOnly = join.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   assert.doesNotMatch(codeOnly, /revoke/i, 'looking at the invitation must not withdraw it');
-  assert.match(codeOnly, /claimInvite\(supabase, token\)/, 'claiming happens once, after the password step');
+  assert.match(codeOnly, /claimInvite\(await getSupabase\(\), token\)/, 'claiming happens once, after the password step');
 });

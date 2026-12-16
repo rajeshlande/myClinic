@@ -23,7 +23,7 @@
 import { useEffect, useState } from 'react';
 import { APP_VERSION, BUILD, SCHEMA_VERSION, schemaStatus } from '../../lib/version.js';
 import { useStore } from '../../lib/store.jsx';
-import { supabase, supabaseConfigured } from '../../lib/supabase.js';
+import { getSupabase, supabaseConfigured } from '../../lib/supabase.js';
 import { diagnosticText, patientWriteLine, schemaLine } from '../../lib/diagnostics.mjs';
 import MiniStat from './MiniStat.jsx';
 
@@ -38,7 +38,9 @@ export default function AboutTab({}) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (!supabaseConfigured || !supabase) return;
+      if (!supabaseConfigured) return;
+      const supabase = await getSupabase();
+      if (!supabase) return;
       try {
         const { data, error } = await supabase.rpc('app_schema_version');
         if (cancelled) return;

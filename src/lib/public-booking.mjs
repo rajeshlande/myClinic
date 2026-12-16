@@ -668,20 +668,19 @@ const missingSchema = (error) => error && (error.code === 'PGRST202' || error.co
   || /could not find the function|does not exist/i.test(error.message ?? ''));
 
 /**
- * The Supabase client is imported lazily, and only when a live call is actually
- * made.
+ * The Supabase client, asked for only when a live call is actually made.
  *
- * `src/lib/supabase.js` reads `import.meta.env`, which exists in the bundle and in
- * Vite but not in Node — a static import here would make this whole module
- * untestable, and would pull the 214 KB client into the public page's first paint.
- * No usable client simply means "use the demo workspace", which is what a demo
- * build wants anyway.
+ * Unchanged in intent since this module was written, and now the app-wide rule (1.91.1): the SDK is
+ * a chunk, so `getSupabase()` is the one seam and it resolves to `null` in a demo build. The dynamic
+ * import of `./supabase.js` stays because that module reads `import.meta.env`, which exists in the
+ * bundle and in Vite but not in Node — a static import here would make this whole module untestable.
+ * No usable client simply means "use the demo workspace", which is what a demo build wants anyway.
  */
 let clientPromise = null;
 function client() {
   if (!clientPromise) {
     clientPromise = import('./supabase.js')
-      .then((m) => (m.supabaseConfigured && m.supabase ? m.supabase : null))
+      .then((m) => (m.supabaseConfigured ? m.getSupabase() : null))
       .catch(() => null);
   }
   return clientPromise;

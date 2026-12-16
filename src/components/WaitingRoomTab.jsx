@@ -6,7 +6,7 @@ import { bookingApi, dayLabel } from '../lib/public-booking.mjs';
 import { ageText, isStale, PATIENT_REFRESH_MS, patientPosition } from '../lib/waiting-board.mjs';
 import { tokenLabel } from '../lib/queue.mjs';
 import { today } from '../lib/logic.mjs';
-import { supabase } from '../lib/supabase.js';
+import { getSupabase, supabaseConfigured } from '../lib/supabase.js';
 import {
   PING_COPY, PING_FUNCTION, disablePing, enablePing, pingOffer, pushVerdict, readPingFlag, writePingFlag,
 } from '../lib/waiting-push.mjs';
@@ -232,7 +232,7 @@ export default function WaitingRoomTab({ slug, clinic = null, active }) {
       hasNotification: 'Notification' in globalThis,
       // The demo clinic runs on localStorage with no project behind it: there is no function to ask
       // for a key, so there is nothing to offer and nothing to explain.
-      hasBackend: Boolean(supabase),
+      hasBackend: supabaseConfigured,
       secure: globalThis.isSecureContext !== false,
       // An iPhone delivers web push only to a page added to the Home Screen; `standalone` is how that
       // page can tell, and it is the whole difference between a button and an honest sentence.
@@ -251,7 +251,14 @@ export default function WaitingRoomTab({ slug, clinic = null, active }) {
    * second service worker registered against a different scope.
    */
   const pingRuntime = () => ({
-    invoke: supabase ? (body) => supabase.functions.invoke(PING_FUNCTION, { body }) : null,
+    // The client arrives as a chunk (1.91.1); `invoke` stays a function so `enablePing`'s contract is
+    // unchanged, and resolves to nothing at all in a build with no project.
+    invoke: supabaseConfigured
+      ? async (body) => {
+        const supabase = await getSupabase();
+        return supabase ? supabase.functions.invoke(PING_FUNCTION, { body }) : { data: null, error: null };
+      }
+      : null,
     register: async () => {
       // The scope the app is served from, taken from the page rather than from the build's `BASE_URL`
       // so that this file stays readable by the copy tests, and so `/`, `/repo/` and a custom domain

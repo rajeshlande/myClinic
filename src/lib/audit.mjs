@@ -13,7 +13,7 @@
  * The demo workspace has no audit table and no server to attribute anything to, so both
  * report `live: false` there and the Activity tab says so instead of inventing a log.
  */
-import { supabase, supabaseConfigured } from './supabase.js';
+import { getSupabase, supabaseConfigured } from './supabase.js';
 import { noteFault } from './global-errors.mjs';
 import { AUDIT_CSV_COLUMNS, auditActionLabel, auditChangeSummary, auditTableLabel } from './audit-format.mjs';
 
@@ -27,6 +27,8 @@ export { AUDIT_COLUMNS, AUDIT_CSV_COLUMNS, auditActionLabel, auditChangeSummary,
 export async function logChartOpen(patientId) {
   if (!supabaseConfigured || !patientId) return false;
   try {
+    const supabase = await getSupabase();
+    if (!supabase) return false;
     const { error } = await supabase.rpc('log_chart_open', { p_patient: patientId });
     if (error) throw error;
     return true;
@@ -40,6 +42,8 @@ export async function logChartOpen(patientId) {
 export async function loadAuditTrail(clinicId, limit = 200) {
   if (!supabaseConfigured) return { live: false, rows: [] };
   if (!clinicId) return { live: true, rows: [] };
+  const supabase = await getSupabase();
+  if (!supabase) return { live: true, rows: [] };
   const { data, error } = await supabase.rpc('audit_trail', { p_clinic: clinicId, p_limit: limit });
   if (error) throw error;
   return { live: true, rows: Array.isArray(data) ? data : [] };

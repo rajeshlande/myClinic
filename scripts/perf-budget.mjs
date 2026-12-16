@@ -30,15 +30,19 @@ const KB = 1024;
 
 export const BUDGETS = {
   ceiling: {
-    // Lowered twice, each time in the release that earned it:
-    //   1.89.0 measured 471 KB; 1.90.0's route splitting brought it to 247.8 KB, so the ceiling follows it
-    //   down to 280 KB. The gain cannot be quietly handed back — a release that re-imports one screen
-    //   statically fails here. The 200 KB target below is what Phase 6 reaches by taking Supabase off the
-    //   boot path.
-    initialJs: 280 * KB,
+    // Lowered three times, each time in the release that earned it:
+    //   1.89.0 measured 471 KB; 1.90.0's route splitting brought it to 247.8 KB, so the ceiling followed
+    //   it down to 280 KB. 1.91.1 took the Supabase SDK (55 KB gzipped) and the QR encoder off the boot
+    //   path and measured **196.3 KB**, which is under the 200 KB target the checklist asks for — so the
+    //   target becomes the ceiling in the same commit, as this file's rule says. A release that
+    //   re-imports the SDK, a screen or an encoder statically now fails here rather than quietly handing
+    //   back the gain.
+    initialJs: 200 * KB,
     initialCss: 45 * KB,
   },
   target: {
+    // The aspiration and the ratchet are the same number now. The next phase that measures a lower floor
+    // — Phase 7 does not, Phase 8 might — moves both.
     initialJs: 200 * KB,
     initialCss: 50 * KB,
     largestFont: 100 * KB,

@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.91.0';
+export const APP_VERSION = '1.91.1';
 export const SCHEMA_VERSION = 50;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,16 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.91.1', date: '2026-12-19', schema: 50,
+    highlights: [
+      'The app no longer downloads the database library to show you a web page. First load is 198 KB instead of 249 KB, and the 55 KB library arrives when somebody signs in.',
+      'A visitor who is not signed in never fetches it at all — measured in a browser, not inferred from a bundle listing.',
+      'Everything that already worked still works: signing in, staying signed in, the lock screen, two-step verification, invitations, the waiting room and the patient booking page.',
+      'The payment QR encoder loads only when a payment screen has a code to draw.',
+      'A note for the record: the previous release shipped a screen that could not open, because the tests read source text and never rendered a component. That is now a test.',
+    ],
+  },
   {
     version: '1.91.0', date: '2026-12-19', schema: 50,
     highlights: [

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { supabase, supabaseConfigured } from './supabase.js';
+import { getSupabase, supabaseConfigured } from './supabase.js';
+import { useClient } from './use-client.js';
 import { makeDemoWorkspace } from './demo-data.js';
 import { recallInviteToken, rememberInviteError } from './invites.mjs';
 import { claimInvite, describeAcceptError } from './invite-write.mjs';
@@ -52,6 +53,8 @@ import { readDocument, readPatientRecord, readRange } from './history-reads.mjs'
  */
 async function createOwnProfile(user) {
   if (!user?.id) return null;
+  const supabase = await getSupabase();
+  if (!supabase) return null;
   const seed = {
     id: user.id,
     full_name: String(user.user_metadata?.full_name ?? '').slice(0, 80),
@@ -78,11 +81,19 @@ const BRANCH_TABLES = new Set(BRANCH_SCOPE_TABLES);
 
 export function StoreProvider({ children, session }) {
   const [mode, setMode] = useState(supabaseConfigured && session ? 'live' : 'demo');
+  // The SDK as state (write gateway, outbox) and `db()` for everything else — use-client.js has the why.
+  const { client, db } = useClient(session);
   const [state, setState] = useState(emptyState);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [savedAt, setSavedAt] = useState(null);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
+  // Who this session is, derived once and derived *early*. The older-history readers take `role` in
+  // their dependency arrays, and a dependency array is evaluated during render, so it has to exist
+  // before them — declaring it beside the other memos at the end of the provider is a ReferenceError
+  // ("Cannot access 'role' before initialization"), which is how 1.91.0 shipped a learnable lesson.
+  const currentStaff = useMemo(() => teamActor(state.staff ?? [], session?.user?.id), [state.staff, session]);
+  const role = currentStaff?.role ?? null;
 
   // ---- offline / sync surface -------------------------------------------------
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
@@ -155,8 +166,10 @@ export function StoreProvider({ children, session }) {
    */
   const claimPendingInvite = useCallback(async () => {
     const token = recallInviteToken();
-    if (!token || !supabase) return null;
+    if (!token) return null;
     try {
+      const supabase = await getSupabase();
+      if (!supabase) return null;
       const joined = await claimInvite(supabase, token);
       if (joined) rememberInviteError('');
       return joined ?? null;
@@ -172,6 +185,10 @@ export function StoreProvider({ children, session }) {
 
   const loadLive = useCallback(async ({ quiet = false, attempt = 0 } = {}) => {
     if (!session) return;
+    // Phase 6 (1.91.1): the SDK arrives as a chunk. Signing in is the moment it is needed, so it is
+    // awaited here and every call below is the same line it was.
+    const supabase = await getSupabase();
+    if (!supabase) throw new Error('This build has no database configured.');
     if (!quiet) { setError(''); if (!hasWorkspace.current) setReady(false); }
     try {
       const { data: found, error: pErr } = await supabase.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
@@ -406,9 +423,9 @@ export function StoreProvider({ children, session }) {
   }, [userId]);
 
   // Built once — and only when there is a client to build it around. A demo
-  // workspace runs with no Supabase project at all, so `supabase` is null there and
-  // an adapter built eagerly would throw on the first render.
-  const outboxDb = useMemo(() => (supabase ? supabaseOutboxDb(supabase) : null), []);
+  // workspace runs with no Supabase project at all, and in a live one the client now arrives as a
+  // chunk, so the adapter is built when it lands rather than on the first render.
+  const outboxDb = useMemo(() => (client ? supabaseOutboxDb(client) : null), [client]);
 
   const flush = useCallback(async () => {
     const online = typeof navigator === 'undefined' ? true : navigator.onLine;
@@ -613,6 +630,7 @@ export function StoreProvider({ children, session }) {
    * as "the renewal did not work".
    */
   const refreshServerGate = useCallback(async () => {
+    const supabase = mode === 'live' ? await db() : null;
     if (mode !== 'live' || !supabase) { setServerCanWrite(null); return null; }
     const clinicId = stateRef.current.clinic?.id;
     if (!clinicId) { setServerCanWrite(null); return null; }
@@ -632,13 +650,13 @@ export function StoreProvider({ children, session }) {
       // Offline or an older database: leave it unread, which never blocks a write.
       return null;
     }
-  }, [mode]);
+  }, [mode, db]);
 
   useEffect(() => {
-    if (mode !== 'live' || !supabase || !clinicIdForLicense) { setServerCanWrite(null); return; }
+    if (mode !== 'live' || !client || !clinicIdForLicense) { setServerCanWrite(null); return; }
     // `refreshServerGate` never rejects: it answers null when it cannot read.
     refreshServerGate();
-  }, [mode, clinicIdForLicense, refreshServerGate]);
+  }, [mode, client, clinicIdForLicense, refreshServerGate]);
 
   /**
    * The server-confirmed writes (patients, tokens, bookings) live in `confirmed-writes.mjs`.
@@ -652,14 +670,14 @@ export function StoreProvider({ children, session }) {
   serverCanWriteRef.current = serverCanWrite;
   const { savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, setAppointmentStatus, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, inviteStaff, revokeInvite, sendInviteEmail } = useMemo(() => createConfirmedWrites({
     mode,
-    supabase,
+    supabase: client,
     getState: () => stateRef.current,
     persistLocal,
     create,
     update,
     getServerCanWrite: () => serverCanWriteRef.current,
     newClientId,
-  }), [mode, persistLocal, create, update]);
+  }), [mode, client, persistLocal, create, update, newClientId]);
 
   const updateNow = useCallback(async (table, id, patch) => {
     const target = table === 'clinic' ? 'clinics' : table === 'profile' ? 'profiles' : table;
@@ -675,6 +693,7 @@ export function StoreProvider({ children, session }) {
       await update(table, id, patch);
       return { demo: true };
     }
+    const supabase = await db();
     if (!navigator.onLine || !supabase) throw new Error('Settings require an online, server-confirmed save. Nothing was saved or queued.');
 
     const { data: current, error: readError } = await supabase.from(target).select('*').eq('id', id).maybeSingle();
@@ -942,6 +961,8 @@ export function StoreProvider({ children, session }) {
         if (mode === 'demo') {
           await create('profile', row);
         } else {
+          const supabase = await db();
+          if (!supabase) throw new Error('This build has no database configured.');
           const { data, error: e } = await supabase.from(conflict.table).upsert(row, { onConflict: 'id' }).select().single();
           if (e) throw e;
           persistLocal((prev) => (conflict.table === 'profiles'
@@ -1031,7 +1052,7 @@ export function StoreProvider({ children, session }) {
       assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
       return applyLicense(demoPlanChange({ current: stateRef.current.subscription, plan, interval, billing, usage: seatUsageCounts(stateRef.current.staff, stateRef.current.branches) }));
     }
-    const row = await changePlanLive(supabase, stateRef.current.clinic?.id, { plan, interval, billing });
+    const row = await changePlanLive(await db(), stateRef.current.clinic?.id, { plan, interval, billing });
     await refreshServerGate();
     return applyLicense(row);
   }, [mode, applyLicense, session, refreshServerGate]);
@@ -1048,7 +1069,7 @@ export function StoreProvider({ children, session }) {
       assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
       return applyLicense(demoRenewal({ current: stateRef.current.subscription, months, reference }));
     }
-    const row = await renewLive(supabase, stateRef.current.clinic?.id, { reference, months });
+    const row = await renewLive(await db(), stateRef.current.clinic?.id, { reference, months });
     // The point of a renewal is that the next write is allowed; ask the server again
     // instead of assuming, and let the banner read the same row the write path does.
     await refreshServerGate();
@@ -1065,6 +1086,7 @@ export function StoreProvider({ children, session }) {
    * holding a secret.
    */
   const requestLicenseRefresh = useCallback(async () => {
+    const supabase = mode === 'live' ? await db() : null;
     if (mode !== 'live' || !supabase) throw new Error('A licence check is only available in a live clinic.');
     const clinicId = stateRef.current.clinic?.id;
     if (!clinicId) throw new Error('Open a clinic first.');
@@ -1085,10 +1107,10 @@ export function StoreProvider({ children, session }) {
       assertDemoTeamOwner(stateRef.current.staff, session?.user?.id);
       return applyLicense(demoTrial({ current: stateRef.current.subscription }));
     }
-    const row = await startTrialLive(supabase, stateRef.current.clinic?.id);
+    const row = await startTrialLive(await db(), stateRef.current.clinic?.id);
     await refreshServerGate();
     return applyLicense(row);
-  }, [mode, applyLicense, session, refreshServerGate]);
+  }, [mode, applyLicense, session, refreshServerGate, db]);
 
   /* ------------------------------------------- older history, asked for by a screen */
 
@@ -1111,10 +1133,15 @@ export function StoreProvider({ children, session }) {
     });
   }, []);
 
-  const liveClinicId = () => (mode === 'live' && supabase ? stateRef.current.clinic?.id ?? null : null);
+  /** The clinic this session may read, and the client to read it with — or nulls. */
+  const liveClient = useCallback(async () => {
+    if (mode !== 'live') return { supabase: null, clinicId: null };
+    const supabase = await db();
+    return { supabase, clinicId: supabase ? stateRef.current.clinic?.id ?? null : null };
+  }, [mode, db]);
 
   const loadRange = useCallback(async (from, to) => {
-    const clinicId = liveClinicId();
+    const { supabase, clinicId } = await liveClient();
     if (!clinicId) return { consultations: 0, appointments: 0, invoices: 0, error: null };
     const result = await readRange(supabase, clinicId, { from, to, role });
     for (const [table, rows] of Object.entries(result.rows ?? {})) mergeLoadedRows(table, rows);
@@ -1122,7 +1149,7 @@ export function StoreProvider({ children, session }) {
   }, [mode, role, mergeLoadedRows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadPatientHistory = useCallback(async (patientId) => {
-    const clinicId = liveClinicId();
+    const { supabase, clinicId } = await liveClient();
     if (!clinicId) return { consultations: 0, appointments: 0, invoices: 0, error: null };
     const result = await readPatientRecord(supabase, clinicId, patientId, { role });
     for (const [table, rows] of Object.entries(result.rows ?? {})) mergeLoadedRows(table, rows);
@@ -1130,7 +1157,7 @@ export function StoreProvider({ children, session }) {
   }, [mode, role, mergeLoadedRows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadDocument = useCallback(async (table, id) => {
-    const clinicId = liveClinicId();
+    const { supabase, clinicId } = await liveClient();
     if (!clinicId) return null;
     const { row } = await readDocument(supabase, clinicId, table, id);
     if (row) mergeLoadedRows(table, [row]);
@@ -1157,6 +1184,8 @@ export function StoreProvider({ children, session }) {
   const searchDrugDirectory = useCallback(async (term) => {
     const query = String(term ?? '').trim();
     if (mode !== 'live' || !supabaseConfigured) return [];
+    const supabase = await db();
+    if (!supabase) return [];
     if (query.replace(/[^a-zA-Z0-9]/g, '').length < MIN_QUERY_LENGTH) return [];
 
     const key = query.toLowerCase();
@@ -1180,8 +1209,6 @@ export function StoreProvider({ children, session }) {
   // Branch visibility is derived from the same assignment table the database
   // reads. Lists are filtered in one place, so reports, dashboards, billing,
   // appointments, consultations and the day book cannot drift apart.
-  const currentStaff = useMemo(() => teamActor(state.staff ?? [], session?.user?.id), [state.staff, session]);
-  const role = currentStaff?.role ?? null;
   const allowedBranchIds = useMemo(
     () => visibleBranchIds(role, currentStaff?.id, state.staffBranches, state.branches),
     [role, currentStaff, state.staffBranches, state.branches],

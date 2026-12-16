@@ -192,7 +192,7 @@ test('the emailed link lands somewhere that can finish the job', () => {
   assert.match(join, /readInviteToken\(window\.location\.search\) \|\| readInviteToken\(window\.location\.hash\)/);
   assert.match(join, /rememberInviteToken\(token\)/, 'the token survives the password step');
   assert.match(join, /await updatePassword\(pw\)/, 'the account Supabase created gets a password it never had');
-  assert.match(join, /await claimInvite\(supabase, token\)/, 'and the seat is claimed with it');
+  assert.match(join, /await claimInvite\(await getSupabase\(\), token\)/, 'and the seat is claimed with it');
   assert.match(join, /This invitation link has already been used/, 'a used link says what to do, not "create a clinic"');
   // Server-renderable and honest: no store, no clock, no fetch of its own.
   assert.doesNotMatch(join, /useStore|new Date\(/);

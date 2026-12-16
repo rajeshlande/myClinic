@@ -197,7 +197,9 @@ test('the queue no longer lives inline in the provider', () => {
   // The adapter takes a client, and the demo build has none: building it eagerly
   // threw on the first render of a workspace with no Supabase project, which the
   // provider smoke in tools/store-provider-smoke reproduces and the build cannot see.
-  assert.match(store, /supabase \? supabaseOutboxDb\(supabase\) : null/, 'the adapter must be built only when a client exists');
+  // 1.91.1: the client arrives as a chunk, so the adapter is built when it lands (`client`) rather than
+  // from a value that existed at import time. The rule is unchanged — no client, no adapter.
+  assert.match(store, /client \? supabaseOutboxDb\(client\) : null/, 'the adapter must be built only when a client exists');
   assert.match(store, /if \(!outboxDb\) return;/, 'a flush with no adapter must return instead of throwing');
   // the provider may not grow back past where this sub-release left it
   const lines = store.replace(/\n$/, '').split('\n').length;

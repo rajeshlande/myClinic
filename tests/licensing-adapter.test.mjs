@@ -189,7 +189,9 @@ test('the provider delegates the licence instead of composing it', () => {
   // server's own functions, never a table write. The provider stays a delegator: it names
   // the three calls and hands the answer to `applyLicense`, which is the same row the
   // write gate reads.
-  for (const call of ['changePlanLive(supabase', 'renewLive(supabase', 'startTrialLive(supabase']) {
+  // 1.91.1: the client is a chunk, so each call awaits it — the point of the assertion is unchanged
+  // (the provider delegates, it does not compose a table write), and the awaited form is now the shape.
+  for (const call of ['changePlanLive(await db()', 'renewLive(await db()', 'startTrialLive(await db()']) {
     assert.ok(store.includes(call), `store.jsx does not call ${call}`);
   }
   // A licence is never written from the browser: no insert/update/upsert on the table,

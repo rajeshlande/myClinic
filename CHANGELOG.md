@@ -3,6 +3,77 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.91.1] — 2026-12-19 · schema 50
+
+**The database library is no longer on the boot path: first load 249.2 KB → 198.1 KB gzipped, and a stranger's visit
+to the marketing page never requests it at all.** Phase 6 of `IMPLEMENTATION-PLAN-1.89-1.92.md`. No schema change, no
+new dependency, and no behaviour change on any screen.
+
+### What was being downloaded, and by whom
+
+`src/lib/supabase.js` called `createClient(...)` at module scope, so `@supabase/supabase-js` — 209 KB raw, **55.2 KB
+gzipped** of GoTrue, PostgREST, Realtime and Storage — was in the entry graph. Every route paid for it, including the
+landing page a stranger reads before deciding whether to sign up, and the public booking page a patient opens on
+4G. `auth-context` was what pulled it in: it asked the SDK for a session at boot on every route.
+
+| | 1.91.0 | 1.91.1 |
+|---|---|---|
+| initial JavaScript, gzipped | 249.2 KB (10 files) | **198.1 KB** (14 files) |
+| the SDK, at first paint | 55.2 KB, always | 0 KB |
+| the QR encoder, at first paint | in the billing chunk | its own 7.3 KB chunk, on demand |
+| target / ceiling (`scripts/perf-budget.mjs`) | 200 / 280 KB | **200 / 200 KB** — the target is now the ratchet |
+
+Two numbers for one release, both measured: **198.1 KB** in the build CI makes (no project configured, so
+`supabaseConfigured` folds to a constant), and **199.4 KB** in a live build, where the configured branch keeps its
+client-handling code. Against a 200 KB ceiling that is 0.6–2 KB of headroom — the next release that adds a dependency
+to the boot path has to trim something, which is the whole point of a ratchet.
+
+### The seam, and why not a proxy
+
+One async function: `await getSupabase()`, memoised, which dynamically imports the SDK the first time anything needs a
+client and resolves to `null` in a build with no project. The proxy-object shortcut — an object whose methods await
+internally — was rejected in the plan and rejected again here: it hides a wait inside an API that does not admit to
+one, and every call site was already inside an async function, so there was nothing to hide.
+
+The question the boot path still has to answer is *"should I even ask?"*. On a first visit there is nothing to ask
+about, so the answer comes from the device: `src/lib/supabase-session.mjs` looks for a persisted session key without
+loading anything, and the auth provider only starts the SDK when one exists. That is a hint about whether to *start*
+a download — never a security decision. Whether a token is valid is GoTrue's and RLS's, exactly as before.
+
+### Measured in a browser, three ways
+
+`node scripts/qa/public-boot.mjs` serves `dist/` itself and asks Chromium what it fetched — **4/4**:
+
+| scenario | the SDK chunk | result |
+|---|---|---|
+| A · a stranger, empty device, on `/` | not requested | 0 files outside `index.html`'s initial set |
+| B · a device that already holds a session | requested | auth restore works, and proves A is not just "broken now" |
+| C · the demo workspace, no project session | not requested | the dashboard paints, with real clinic data from the device |
+
+### What had to be converted, in full
+
+`grep -rl "lib/supabase" src` named 11 files that imported the client, plus `store.jsx`'s own 30 call sites. Each one
+now awaits the client at the point of use: `store.jsx` (one `db()` helper, with `client` held in state for the two
+structures built once — the write gateway and the outbox adapter), `auth-context.jsx`, `mfa.mjs`, `audit.mjs`,
+`public-booking.mjs` (lazy since it was written), `Setup.jsx`, `Queue.jsx`, `Join.jsx`, `WaitingRoomTab.jsx` and
+`AboutTab.jsx`. `LockScreen.jsx` and `MfaGate.jsx` only ever imported the error-message helper, which stays pure.
+
+### The bug this phase found in the last one, and the test that now exists
+
+Moving `role` and `currentStaff` above the callbacks that take them in a dependency array is not cosmetic: a
+dependency array is evaluated **during render**, so declaring them later is `ReferenceError: Cannot access 'role'
+before initialization` — an app that renders its error boundary and nothing else. 1.91.0 shipped that. 1,545 tests
+stayed green because every one of them reads source text; none of them rendered a component.
+
+`tests/store-boot.test.mjs` fixes the class, not the instance: it compiles `store.jsx` and `auth-context.jsx` through
+Vite's SSR loader and **renders** both providers with `renderToStaticMarkup`, so any render-time error is a red suite.
+It also holds the phase's structural claims — the SDK is imported dynamically, by one module, and nothing else in
+`src/` imports it directly; no eager `export const supabase` exists; the QR encoder is a chunk too.
+
+### Tests
+
+7 new assertions in `tests/store-boot.test.mjs`. Suite: **1,552 pass, 0 fail**. `npm run release:gate` 11/11.
+
 ## [1.91.0] — 2026-12-19 · schema 50
 
 **Sign-in reads ninety days instead of the clinic's whole history: 18.92 MB → 2.89 MB, measured.** Phase 5 of

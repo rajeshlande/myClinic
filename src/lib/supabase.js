@@ -1,4 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
 import { REQUEST_TIMEOUT_MS, abortableFetch } from './http.mjs';
 
 const url = import.meta.env.VITE_SUPABASE_URL?.trim();
@@ -18,12 +17,43 @@ const requestTimeoutMs = (() => {
   return Number.isFinite(asked) && asked >= 1000 ? asked : REQUEST_TIMEOUT_MS;
 })();
 
-export const supabase = supabaseConfigured
-  ? createClient(url, key, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
-      global: { fetch: abortableFetch(globalThis.fetch.bind(globalThis), requestTimeoutMs) },
-    })
-  : null;
+/**
+ * The client, built the first time something actually needs it.
+ *
+ * WHY (Phase 6, 1.91.1). This module used to `import { createClient } from '@supabase/supabase-js'`
+ * and build a client at module scope, which put 214 KB (54.6 KB gzipped) of PostgREST, Realtime,
+ * Storage and GoTrue on the critical path of every route — including the marketing page a stranger
+ * reads before deciding whether to sign up. The import is now dynamic, so Vite puts the SDK in its
+ * own chunk and the public routes never request it: measured with Playwright's request log in
+ * `perf/`-style probes and asserted in `tests/deferred-client.test.mjs`.
+ *
+ * The seam is one async function, deliberately. A proxy object that looks synchronous and awaits
+ * inside was rejected: it hides a wait in an API that does not admit to one, which is the class of
+ * bug this app spent three releases removing. Callers that need the client `await` it, and every one
+ * of them was already inside an async function.
+ *
+ * It is memoised, so the second caller waits for nothing, and a failed load clears the memo so a
+ * laptop that came back online can try again instead of being stuck on a rejected promise.
+ */
+let client = null;
+let loading = null;
+
+export function getSupabase() {
+  if (!supabaseConfigured) return Promise.resolve(null);
+  if (client) return Promise.resolve(client);
+  if (!loading) {
+    loading = import('@supabase/supabase-js')
+      .then(({ createClient }) => {
+        client = createClient(url, key, {
+          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+          global: { fetch: abortableFetch(globalThis.fetch.bind(globalThis), requestTimeoutMs) },
+        });
+        return client;
+      })
+      .catch((error) => { loading = null; throw error; });
+  }
+  return loading;
+}
 
 /** Friendly copy for common Supabase auth errors (never logs credentials). */
 export function authErrorMessage(error) {

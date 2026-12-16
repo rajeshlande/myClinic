@@ -111,8 +111,11 @@ test('the guard on the split runs where a person will see it', () => {
   // The budget gate runs after every build. It has to know about the ratchet, or the next release can hand the
   // 224 KB back without a red line anywhere.
   const budget = readFileSync('scripts/perf-budget.mjs', 'utf8');
-  assert.ok(budget.includes('initialJs: 280 * KB'), 'the ceiling was lowered in the release that earned it');
-  assert.ok(budget.includes('initialJs: 200 * KB'), 'and the 200 KB target still stands, for Phase 6');
+  // Lowered twice: 280 KB when 1.90.0's splitting earned it, and 200 KB when 1.91.1 took the Supabase SDK
+  // off the boot path and measured under the target — a reached target becomes the ceiling, in the same
+  // commit, which is the rule this file has always stated.
+  assert.ok(budget.includes('initialJs: 200 * KB'), 'the ceiling is the target 1.91.1 reached');
+  assert.ok(!budget.includes('initialJs: 280 * KB'), 'and the old ceiling is gone, not forgotten beside it');
   const out = execFileSync(process.execPath, ['scripts/check-pages.mjs'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.ok(/initial JS [\d.]+ KB gzip/.test(out));
 });
