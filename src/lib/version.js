@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.93.0';
+export const APP_VERSION = '1.94.0';
 export const SCHEMA_VERSION = 51;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.94.0', date: '2026-12-21', schema: 51,
+    highlights: [
+      'The first screen a stranger sees now paints before the app does. The headline is drawn by a half-kilobyte script the moment the stylesheet arrives, and the full page replaces it a moment later \u2014 so a phone on a slow connection reads the first line instead of watching a blank page fill in.',
+      'Measured on the same page with the shell and without it, on a throttled phone: the largest element went from 3.14 seconds to 2.37 \u2014 the same as the first paint, because there is now nothing left between them.',
+      'The swap is invisible when it happens: the placeholder is the real hero, in the same fonts, in the same place, so the page does not jump. Layout shift measured 0.000 in both variants.',
+      'Every other screen is untouched. The shell only ever appears on the public marketing page \u2014 never behind a login, never in the app.',
+    ],
+  },
   {
     version: '1.93.0', date: '2026-12-20', schema: 51,
     highlights: [

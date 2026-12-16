@@ -61,6 +61,11 @@
   </head>
   <body>
     <div id="root"><div id="boot"><div><div class="mark"></div>Opening myClinic…</div></div></div>
+    <!-- The marketing page's hero, painted before React is parsed (Phase 10). A file, not inline: the CSP
+         is `script-src 'self'`. It is listed first so it executes first — module scripts run in document
+         order — and it does nothing at all on a route that is not the marketing page. React clears #root
+         on mount, so this markup is replaced by the real page. src/hero-boot.js carries the why. -->
+    <script type="module" src="/src/hero-boot.js"></script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

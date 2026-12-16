@@ -55,6 +55,10 @@ export const NOT_GATES = {
     + 'asserted in tests/vitals.test.mjs, and docs/PERFORMANCE.md records what it printed for 1.92.1',
   'qa:store': 'needs Playwright and a browser — optional, like qa:vitals. The build-side half of its claim '
     + '(a store chunk exists and index.html does not preload it) is asserted in tests/route-splitting.test.mjs',
+  'qa:hero': 'needs Playwright and a browser — optional, like qa:vitals. It measures paint order on the '
+    + 'built page (the shell paints the headline with the app blocked, React then replaces it); what it would '
+    + 'assert about the source is asserted in tests/landing-hero-shell.test.mjs, and the throttled before/after '
+    + 'is in docs/PERFORMANCE.md as Lighthouse numbers',
   'boardui:add': 'a scaffolding command',
   'boardui:init': 'a scaffolding command',
   sbom: 'writes the SBOM; tests/privacy.test.mjs already proves it is reproducible from the tree',

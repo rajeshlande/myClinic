@@ -3,6 +3,76 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.94.0] — 2026-12-21 · schema 51
+
+**The marketing page paints its headline before React exists.** 1.93.0 ended with LCP at 2.68–2.95 s and named the next
+lever in its own words: *"a static hero in `index.html` so the first paint is the LCP"*. This is that lever, done without
+static HTML — because this repository bans `innerHTML`, and because a hero written twice in two languages is a hero that
+will disagree with itself.
+
+`src/hero-boot.js` is **0.90 KB raw, 0.55 KB gzip, with no imports at all**. It exports the hero's copy as data, builds
+the same three nodes the page will build (`span.eyebrow`, `h1.mk-h1`, `p.mk-sub`) with `createElement`/`textContent`,
+and paints them into `#root` as soon as the module runs — which, being the second script in `index.html` and separate
+from the framework's graph, is before `react-dom` has been parsed. React's `createRoot()` then replaces them.
+
+Measured, same build, same machine, Lighthouse 12 mobile with `throttlingMethod: devtools` (a real 1.6 Mbps / 4× CPU
+throttle rather than Lantern's simulation), one run each, against a local static server:
+
+| | 1.93.0 shape (shell tag removed) | 1.94.0 |
+|---|---|---|
+| first contentful paint | 2300 ms | **2365 ms** |
+| largest contentful paint | 3142 ms | **2365 ms** |
+| LCP element | `h1.mk-h1` | `h1.mk-h1` |
+| total blocking time | 273 ms | 273 ms |
+| cumulative layout shift | 0.000 | **0.000** |
+
+**LCP now equals FCP**, which is the whole point: the largest element is painted at first paint because the paint *is*
+the headline. 2.37 s against the checklist's 2.5 s row, and against the 2.68–2.95 s 1.93.0 recorded on Lantern's
+simulation.
+
+**The simulated number does not move, and this release says so rather than hiding it.** `npx @lhci/cli lhci autorun`
+in its default mode, three runs, reports **LCP 2.93 / 2.95 / 2.96 s** for 1.94.0 against 2.68 / 2.84 / 2.95 s for
+1.93.0 — unchanged, and by a hair worse — because Lantern estimates the paint of the hero from the trace's first paint
+plus the framework's network and CPU cost, and a paint that happens *inside* the boot script's own budget is not
+modelled. (The rest of that run: performance 95 / 94 / 94, FCP 918 / 910 / 934 ms, TBT 65 / 90 / 113 ms, CLS 0 / 0.001 /
+0, 258 KB.) That is why `lighthouserc.json`'s LCP row stays at `warn` and why `docs/PERFORMANCE.md` prints both
+harnesses side by side. The devtools-throttled A/B (3.14 → 2.37 s) and the browser measurement below are what this
+claim rests on; the simulation is recorded as unchanged, including where it disagrees.
+
+**Proved in a browser, in both directions** (`npm run qa:hero`, `scripts/qa/hero-paint.mjs`, three loads of the built
+page at 390 × 844): with the app's chunk **blocked entirely**, the shell alone paints the headline at 136 ms and the
+page reads *"OPD, end to end · Your clinic day, from first token to sign…"* · as it ships, the LCP element is
+`h1.mk-h1` at 216 ms, 68 ms after first paint · with the shell's tag removed from a copy of the build, the same page
+still ends on the same headline, so the shell is *replaced*, not stacked. Unthrottled the framework costs this machine
+about a tenth of a second, which is too little to compare — the file says that instead of asserting a number that
+cannot fail.
+
+### The three things that would have silently undone it
+
+**The second entry.** Vite emits a chunk for an extra `rollupOptions.input` and then does nothing with it: nothing in
+`index.html` references it, so `hero-boot` was scoped out of the graph and never shipped. `generateBundle` is too early
+to patch the HTML (Vite's own HTML plugin writes it in its own `generateBundle`, later); the `heroBootTag()` plugin runs
+in `closeBundle`, reads the file back, and inserts the tag. Its guard matches `<script[^>]*hero-boot` specifically,
+because matching the bare filename finds the `modulepreload` link Vite had already emitted and would have skipped the
+insertion.
+
+**The order.** The tag sits *before* `/src/main.jsx` in `index.html`, and a test asserts it in both the source and the
+built page — a shell that runs after `react-dom` evaluates is a shell that paints into a `#root` React is about to
+clear.
+
+**The routes.** `isMarketingRoute()` allows `''`, `/`, `/pricing` and nothing else; fourteen hashes — `/app*`, `/login`,
+`/signup`, `/privacy`, `/book/*`, `/booking/*`, `/board/demo`, `/setup`, `/onboarding`, `/pricingx` — are asserted to be
+excluded. A shell painted over the app's own boot screen would be a second loader flickering over the first.
+
+Copy drift is the other trap, and it is the cheapest test here: the strings in `src/hero-boot.js` are compared to the
+ones `Landing.jsx` renders, so editing the hero in one place and not the other fails the build rather than shipping a
+headline that changes the instant React mounts.
+
+Tests **1,572** · gate 13/13 · ceiling unchanged at 160 KB: initial JavaScript 141.5 → **142.7 KB gzip across 14 files**
+(the shell is 0.90 KB and Vite now emits it both as its own chunk and shared with the entry, which is the second file),
+leaving **17.3 KB of headroom**. The ceiling does not move because the number did not fall; the repository's rule is
+that a ceiling follows a target *down*, and there is nothing here for it to follow.
+
 ## [1.93.0] — 2026-12-20 · schema 51
 
 **The data layer left the boot path.** A stranger reading the marketing page used to download and evaluate the

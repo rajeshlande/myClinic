@@ -4,7 +4,7 @@ import JavaScriptObfuscator from 'javascript-obfuscator';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { contentSecurityPolicy, metaContentSecurityPolicy } from './src/lib/csp.mjs';
 
 /** Short commit id for support ("which build are you on?"). */
@@ -274,12 +274,48 @@ function fontPreload() {
   };
 }
 
+/**
+ * Put `hero-boot` in front of the entry in index.html (Phase 10, 1.94.0).
+ *
+ * WHY A PLUGIN. The marketing page's hero has to paint before `react-dom` is parsed, so it cannot live in
+ * the entry bundle: every `import` in a bundle is evaluated before the bundle's own statements, so the
+ * hero would be drawn after 300 KB of React — which is the delay it exists to remove. It is a second
+ * entry (`rollupOptions.input` above), and a second entry produces a chunk that nothing references: it
+ * is not an HTML file, so Vite emits it and stops. This writes the tag, first, so the two module scripts
+ * execute in document order. `scripts/qa/hero-boot.mjs` proves in a browser that the paint really happens
+ * before React's, rather than trusting the order this comment claims.
+ */
+function heroBootTag() {
+  let outDir = 'dist';
+  return {
+    name: 'myclinic:hero-boot-tag',
+    apply: 'build',
+    configResolved(config) { outDir = config.build.outDir; },
+    // `closeBundle`, not `generateBundle`: Vite's own html plugin emits index.html in its
+    // generateBundle, and a user plugin's hook can run before it. Writing the tag after everything has
+    // landed is deterministic, and the file is the last thing this build touches.
+    closeBundle() {
+      const htmlPath = `${outDir}/index.html`;
+      const hero = readdirSync(`${outDir}/assets`).find((f) => /^hero-boot-.*\.js$/.test(f));
+      if (!hero) throw new Error('hero-boot: the entry was not emitted — check rollupOptions.input');
+      const html = readFileSync(htmlPath, 'utf8');
+      // A `modulepreload` link for this file is already in the document (Vite emits one for the entry's
+      // graph), so the guard has to be the *script* tag, not the file name.
+      if (new RegExp(`<script[^>]*${hero}`).test(html)) return;
+      const tag = `<script type="module" crossorigin src="./assets/${hero}"></script>\n    `;
+      const entry = /<script type="module"[^>]*src="\.\/assets\/index-[^"]*"><\/script>/;
+      if (!entry.test(html)) throw new Error('hero-boot: no entry script tag to put it in front of');
+      writeFileSync(htmlPath, html.replace(entry, (m) => tag + m));
+    },
+  };
+}
+
 const override = process.env.VITE_BASE;
 const base = override ? (override.endsWith('/') ? override : `${override}/`) : './';
 
 export default defineConfig({
   base,
-  plugins: [react(), tailwindcss(), scopedObfuscation(), securityHeaders(), swVersion(), siteFiles(), fontPreload()],
+  plugins: [react(), tailwindcss(), scopedObfuscation(), securityHeaders(), swVersion(), siteFiles(), fontPreload(), heroBootTag()],
   // Spike only: BoardUI components import through "@/". The rest of the app keeps
   // its relative imports.
   resolve: {
@@ -310,6 +346,12 @@ export default defineConfig({
     // rather than a permanent hole. Everything else keeps the default behaviour.
     assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf|eot)$/i.test(file) ? false : undefined),
     rollupOptions: {
+      // Two entries, not one (Phase 10, 1.94.0). `hero-boot` paints the marketing page's hero before
+      // React is parsed; it has to be its own file, because in the entry bundle every `import` is
+      // evaluated first and it would run *after* 300 KB of react-dom — which is the delay it exists to
+      // remove. As separate module scripts in index.html they execute in document order, so this one
+      // runs first and React's `createRoot()` replaces what it drew.
+      input: { index: 'index.html', 'hero-boot': 'src/hero-boot.js' },
       output: {
         // Vite 8 / rolldown requires a function here, not the object form.
         manualChunks(id) {

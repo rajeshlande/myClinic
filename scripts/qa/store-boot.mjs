@@ -91,7 +91,9 @@ const open = async (route) => {
   await page.goto(`${BASE}/#${route}`);
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(1200);
-  const resources = await page.evaluate(() => performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname));
+  // The path, without going through `new URL(...).pathname`: a URL pathname is not a filesystem path on
+  // Windows, which is a rule this repository has a test for (tests/no-silent-catches.test.mjs).
+  const resources = await page.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name.replace(/^https?:\/\/[^/]+/, '')));
   const text = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ').trim();
   await context.close();
   return { resources, text };

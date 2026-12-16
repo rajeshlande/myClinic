@@ -1,9 +1,9 @@
 {
   "name": "myclinic",
   "private": true,
-  "version": "1.93.0",
+  "version": "1.94.0",
   "type": "module",
-  "description": "myClinic — OPD clinic management SaaS: appointments, public booking, token queue, patient records, consultations with a typo-tolerant Indian drug directory, offline-first sync, multi-language prescriptions, billing and follow-ups.",
+  "description": "myClinic \u2014 OPD clinic management SaaS: appointments, public booking, token queue, patient records, consultations with a typo-tolerant Indian drug directory, offline-first sync, multi-language prescriptions, billing and follow-ups.",
   "engines": {
     "node": ">=22.22.0",
     "npm": ">=10.9.0"
@@ -38,7 +38,8 @@
     "qa:live": "node scripts/qa/live-probe.mjs",
     "qa:vitals": "node scripts/qa/vitals-boot.mjs",
     "qa:store": "node scripts/qa/store-boot.mjs",
-    "release:gate": "node scripts/release-gate.mjs"
+    "release:gate": "node scripts/release-gate.mjs",
+    "qa:hero": "node scripts/qa/hero-paint.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

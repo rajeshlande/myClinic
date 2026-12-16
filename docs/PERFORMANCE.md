@@ -338,6 +338,78 @@ to take out; what remains is `react-dom`'s own evaluation (99.6 KB gz) and the m
 
 Neither is in 1.93.0. The ceiling moved from 200 KB to **160 KB** in this commit, because the target was reached.
 
+## First paint, 1.94.0
+
+1.93.0 named lever 2 above and did not pull it. 1.94.0 pulls it — not as markup in `index.html`, which would put the
+hero's words in two places and add static HTML this repository does not write (`innerHTML` is banned by the
+contributing checks), but as a **0.90 KB module with no imports** that builds the same three nodes with
+`createElement`/`textContent` and paints them into `#root` before the framework's graph is parsed.
+
+| | 1.93.0 shape | 1.94.0 | checklist |
+|---|---|---|---|
+| first contentful paint | 2300 ms | **2365 ms** | — |
+| **largest contentful paint** | **3142 ms** | **2365 ms** | ≤ 2500 ms ✓ |
+| LCP element | `h1.mk-h1` | `h1.mk-h1` | — |
+| total blocking time | 273 ms | 273 ms | ≤ 200 ms ~ |
+| cumulative layout shift | 0.000 | **0.000** | ≤ 0.1 ✓ |
+| initial JavaScript | 141.5 KB gz / 12 files | **142.7 KB gz / 14 files** | ≤ 200 KB ✓ |
+| shell chunk | — | 0.90 KB raw / 0.55 KB gz, no imports | — |
+
+Both columns are **Lighthouse 12, mobile, `throttlingMethod: devtools`** — a real 1.6 Mbps / 150 ms / 4× CPU throttle,
+one run each against a local static server, the same build with only the shell's `<script>` tag removed for the left
+column:
+
+```sh
+npm run build
+CHROME_PATH=/path/to/chrome npx @lhci/cli lhci autorun --collect.settings.throttlingMethod=devtools
+# and again with the tag stripped from a copy of dist/, which is what the script below does for you
+npm run qa:hero
+```
+
+**Why devtools and not the default.** Lighthouse's default metrics are simulated: Lantern infers LCP from the trace's
+first paint plus the network and CPU cost of the resources in the graph. A paint that happens inside the boot script's
+own budget is not in that model, and the three-run default harness says so in numbers — 1.94.0, `lhci autorun`, three
+runs:
+
+| | 1.93.0 | 1.94.0 |
+|---|---|---|
+| Lighthouse performance | 94 / 95 / 95 | **95 / 94 / 94** |
+| first contentful paint | 906–932 ms | 918 / 910 / 934 ms |
+| **largest contentful paint** | 2.68 / 2.84 / 2.95 s | **2.93 / 2.95 / 2.96 s** |
+| total blocking time | 48 / 73 / 97 ms | 65 / 90 / 113 ms |
+| cumulative layout shift | 0 | 0 / 0.001 / 0 |
+| bytes on the wire | 254–257 KB | 258 KB |
+
+The simulated LCP is **unchanged, and slightly worse**, for a change that removed 777 ms of it under a real throttle.
+That row stays `warn` in `lighthouserc.json` for this reason: a metric that cannot see a change cannot verify one, and
+flipping it to blocking on a number that reports the opposite of what happened would train the next person to ignore it.
+The throttled A/B above and the browser measurement below are the evidence.
+
+**Measured in a browser, three loads of the built page** (`npm run qa:hero`, 390 × 844, nothing throttled):
+
+| load | FCP | LCP | LCP element |
+|---|---|---|---|
+| app's chunk blocked — the shell alone | 136 ms | **136 ms** | `h1.mk-h1` |
+| as it ships | 148 ms | **216 ms** | `h1.mk-h1` |
+| shell's tag removed from a copy of the build | 216 ms | 216 ms | `h1.mk-h1` |
+
+The first row is the mechanism: with no React on the page at all, the headline is on screen at 136 ms, so the shell
+does not depend on the framework it precedes. The third is the control: the same page without the shell still ends on
+the same headline, which is how "replaced, not stacked" is checked rather than assumed. Unthrottled, `react-dom` costs
+this machine about 70 ms — too little for the difference to mean anything, which is why the file reports it and
+asserts the paint order instead of a number that cannot fail.
+
+**What the shell must not touch.** `isMarketingRoute()` admits `''`, `/`, `/pricing` — nothing else. Fourteen hashes are
+asserted excluded (`/app*`, `/login`, `/signup`, `/privacy`, `/book/*`, `/booking/*`, `/board/demo`, `/setup`,
+`/onboarding`, `/pricingx`), because a shell painted over the app's own boot screen is a second loader flickering over
+the first. The copy in `src/hero-boot.js` is compared against what `Landing.jsx` renders, so the two cannot drift
+silently. `CLS 0.000` in both variants and in the simulated run is the check that the swap is invisible: the shell uses
+the same `nav` spacer (61 px on mobile), the same `div.marketing > header.mk-hero > div.stack` and the same class
+names as the real hero, so React replaces identical geometry.
+
+**The ceiling stays at 160 KB.** Initial JavaScript went *up*, 141.5 → 142.7 KB (Vite emits the shell as its own chunk
+and shares a copy with the entry), so there is nothing for the ratchet to follow down. Headroom is 17.3 KB.
+
 ## Field data, 1.92.1
 
 There is now some, and it is the smallest honest version of it: **the app measures its own speed on the device and
