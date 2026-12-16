@@ -3,6 +3,93 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.91.0] — 2026-12-19 · schema 50
+
+**Sign-in reads ninety days instead of the clinic's whole history: 18.92 MB → 2.89 MB, measured.** Phase 5 of
+`IMPLEMENTATION-PLAN-1.89-1.92.md`. No schema change, no new dependency, and no screen loses a row it needs:
+everything older is fetched when a screen asks for it.
+
+### The number, before and after
+
+Seeding the real `supabase/schema.sql` in PGlite — 900 patients, six consultations a day, three years of
+appointments and invoices at a realistic money mix (80% settled, 10% part-paid, 10% unpaid) — and running the ten
+reads `store.jsx` fires at sign-in gives the same total the audit reported:
+
+| | sign-in, whole history | sign-in, 90 days |
+|---|---|---|
+| consultations | 9,330 KB | 774 KB |
+| invoices | 4,817 KB | 1,274 KB |
+| appointments | 3,745 KB | 311 KB |
+| reminders | 941 KB | 78 KB |
+| patients · staff · day closes | 544 KB | 546 KB |
+| **total JSON** | **18.92 MB** | **2.89 MB** |
+
+Half of the old payload was clinical text — complaint, examination, advice, a prescription's jsonb — that no
+screen opens on the day it is written. The invoices that survive the window are the ones still owed: that is
+1,274 KB of the 2.89 MB, and it is the point.
+
+### What a date window may not drop
+
+A window is only safe for rows whose usefulness ends with their date. Two kinds do not, and `history-window.mjs`
+names them as data so a policy change has to change the code:
+
+- **money still owed** — `draft`, `unpaid` and `partial` invoices are read whatever their date. An unpaid bill
+  from eight months ago is the reason the front desk opens Billing.
+- **an appointment that never concluded** — `booked`, `checked-in`, `in-consult` are read whatever their date.
+  A `booked` appointment on a past date is a no-show the desk still has to chase.
+
+`completed`, `cancelled`, `no-show`, `paid` and `void` age out with the window.
+
+### What older history costs, and when it is paid
+
+Four readers, in their own module (`history-reads.mjs`) so the provider keeps its line budget:
+
+| reader | who asks | what it fetches |
+|---|---|---|
+| `loadRange(from, to)` | Reports, when the month changes | the selected month and the five the trend draws |
+| `loadPatientHistory(id)` | Patient history | every visit, appointment and bill for one patient |
+| `loadInvoice(id)` | an invoice opened from a link or a bookmark | one row |
+| `loadConsultation(id)` | a prescription print route | one row |
+
+Measured in the same harness (`node scripts/qa/signin-window.mjs`, best of three): one patient's whole record is
+**18 KB in ~1 ms**, and six months of a report is **~3 MB raw / ~150 KB gzipped in 52 ms** — and a report asks only
+for the months the device does not already hold, never for a row that is in memory.
+
+Each is additive and idempotent — a row already held is left alone, and the merge keeps the order sign-in used, so
+no page changed shape. Each reports a failure instead of returning an empty list: a report that cannot read its
+month says so rather than drawing zeroes as if the clinic had been shut. The invoice read is skipped for a role
+the policy refuses, exactly as at sign-in, so a doctor's report does not pay for 6,000 row-policy evaluations that
+return nothing.
+
+### A ceiling, and what happens when it is reached
+
+Every windowed read carries `.limit()` — 20,000 rows for visits, appointments and invoices, smaller for day closes
+and reminders. These are not page sizes: a ninety-day window on a busy single-site clinic is a few thousand visits.
+They exist so a runaway table cannot turn sign-in back into an unbounded read. A table that comes back exactly at
+its ceiling is **named on the screen** (`historyWindow.capped`), because a report drawn from a short table is a
+figure that looks the same as a correct one.
+
+### Wall clock
+
+Sum of the seven dated reads, best of three, in PGlite: **861 ms for 19,750 rows unbounded, 150 ms for 3,501 rows
+windowed** — 5.7× less work at the database for the same sign-in. On the client the 285 ms `JSON.parse` long task
+the audit traced disappears with the bytes that caused it.
+
+### The copy on the device
+
+The encrypted offline mirror is written on sign-in and after every write, so it inherited whatever a page had
+loaded. It is now pruned to the window on every write: opening Reports over thirteen months no longer leaves
+thirteen months on disk for the rest of the shift. Patients, staff, branches, invitations and the clinic row are
+kept whole — a returning patient must still be found at the desk with no network.
+
+### Tests
+
+17 assertions in `tests/history-window.test.mjs`: the two exemption lists and the statuses inside them, the
+filter each table sends, that every dated read at sign-in is windowed while patients and invitations are not, that
+all three mirror writes are pruned, that a merge is additive and ordered, that a report's range ends on the last
+day of its own month (29 February included), and that a failed load is reported rather than drawn as an empty
+clinic. Suite: **1,545 pass, 0 fail**. `npm run release:gate` 12/12.
+
 ## [1.90.1] — 2026-12-19 · schema 50
 
 **The deployment moves to a host that can send a header, and every header Phase 4 promised was measured before the

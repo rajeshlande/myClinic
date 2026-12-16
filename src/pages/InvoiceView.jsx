@@ -53,10 +53,23 @@ export default function InvoiceView() {
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
   const [issuing, setIssuing] = useState(false);
-  const invoice = store.invoices.find((i) => i.id === id);
+  // Phase 5 (1.91.0): an invoice older than the window is still a real invoice — a print
+  // route can be opened from a link, a bookmark or last month's WhatsApp message. Ask the
+  // server for that one row before saying it does not exist.
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const stored = store.invoices.find((i) => i.id === id);
+  useEffect(() => {
+    if (stored || store.mode !== 'live') return undefined;
+    let cancelled = false;
+    setLoadingOlder(true);
+    store.loadInvoice(id).then(() => { if (!cancelled) setLoadingOlder(false); });
+    return () => { cancelled = true; };
+  }, [id, stored, store.mode, store.loadInvoice]); // eslint-disable-line react-hooks/exhaustive-deps
+  const invoice = stored;
 
   if (!invoice) {
-    return <div className="page"><Card><div className="card-body"><EmptyState icon={Printer} title="Invoice not found" description="It may belong to another clinic." action={<Button variant="primary" onClick={() => navigate('/app/billing')}>Back to billing</Button>} /></div></Card></div>;
+    if (loadingOlder) return <div className="page"><Card><div className="card-body"><EmptyState icon={Printer} title="Opening the invoice" description="This bill is older than what this device holds — asking the server for it." /></div></Card></div>;
+    return <div className="page"><Card><div className="card-body"><EmptyState icon={Printer} title="Invoice not found" description={store.mode === 'live' ? 'It may belong to another clinic, or the server could not be reached.' : 'It may belong to another clinic.'} action={<Button variant="primary" onClick={() => navigate('/app/billing')}>Back to billing</Button>} /></div></Card></div>;
   }
 
   const patient = store.patients.find((p) => p.id === invoice.patient_id);

@@ -39,6 +39,8 @@ import {
 } from './offline.js';
 import { FLUSH_INTERVAL_MS, SLOW_COOLDOWN_MS, flushGuard, syncStateAfterFlush, supabaseOutboxDb } from './offline-queue.js';
 import { mergeRemoteRow, mirrorState, readDemoSnapshot } from './offline-cache.js';
+import { HISTORY_WINDOW_DAYS, MAX_WINDOW_ROWS, cappedTables, historyFilter, mergeWindowRows, pruneForCache, windowCutoff } from './history-window.mjs';
+import { readDocument, readPatientRecord, readRange } from './history-reads.mjs';
 
 /**
  * Write the signed-in user's own profile row if it is missing.
@@ -218,18 +220,24 @@ export function StoreProvider({ children, session }) {
       // (PERFORMANCE-AUDIT-2026-12-15.md §3.3). Skipping it is the same shape as the reminders read
       // below, and an empty result keeps the positional indices that `results[4]` and friends use.
       const readsMoney = mine.role === 'owner' || mine.role === 'frontdesk';
+      // Phase 5 (1.91.0): a clinic's whole history used to arrive here — 18.92 MB of JSON on a
+      // three-year clinic, measured in PERFORMANCE-AUDIT-2026-12-15.md. The browser now holds the
+      // last HISTORY_WINDOW_DAYS: 2.89 MB on the same clinic. `historyFilter` keeps the two kinds of
+      // row whose usefulness does not end with their date — money still owed, and an appointment
+      // that never concluded — and every screen that needs older rows asks for them on demand.
+      const cutoff = windowCutoff();
       const results = await Promise.all([
         supabase.from('staff').select('*').eq('clinic_id', clinic.id).order('created_at'),
         supabase.from('patients').select('*').eq('clinic_id', clinic.id).order('created_at', { ascending: false }),
-        supabase.from('appointments').select('*').eq('clinic_id', clinic.id).order('scheduled_on'),
-        supabase.from('consultations').select('*').eq('clinic_id', clinic.id).order('visited_on', { ascending: false }),
+        supabase.from('appointments').select('*').eq('clinic_id', clinic.id).or(historyFilter('appointments', cutoff)).order('scheduled_on').limit(MAX_WINDOW_ROWS.appointments),
+        supabase.from('consultations').select('*').eq('clinic_id', clinic.id).or(historyFilter('consultations', cutoff)).order('visited_on', { ascending: false }).limit(MAX_WINDOW_ROWS.consultations),
         readsMoney
-          ? supabase.from('invoices').select('*').eq('clinic_id', clinic.id).order('issued_on', { ascending: false })
+          ? supabase.from('invoices').select('*').eq('clinic_id', clinic.id).or(historyFilter('invoices', cutoff)).order('issued_on', { ascending: false }).limit(MAX_WINDOW_ROWS.invoices)
           : Promise.resolve({ data: [], error: null }),
-        optional(supabase.from('day_closes').select('*').eq('clinic_id', clinic.id).order('closed_on', { ascending: false })),
+        optional(supabase.from('day_closes').select('*').eq('clinic_id', clinic.id).or(historyFilter('day_closes', cutoff)).order('closed_on', { ascending: false }).limit(MAX_WINDOW_ROWS.day_closes)),
         optional((mine.role === 'doctor'
           ? supabase.from('reminders').select('*').eq('clinic_id', clinic.id).neq('kind', 'balance').neq('kind', 'invoice')
-          : supabase.from('reminders').select('*').eq('clinic_id', clinic.id)).order('logged_on', { ascending: false })),
+          : supabase.from('reminders').select('*').eq('clinic_id', clinic.id)).or(historyFilter('reminders', cutoff)).order('logged_on', { ascending: false }).limit(MAX_WINDOW_ROWS.reminders)),
         // Owners see every invitation; staff see none (the policy filters, it does
         // not error), so Team can show the pending list without a second query.
         optional(supabase.from('invites').select('*').eq('clinic_id', clinic.id).order('created_at', { ascending: false })),
@@ -280,10 +288,19 @@ export function StoreProvider({ children, session }) {
         // pages explain themselves instead of failing a write.
         schemaReady: !(results[5].missing || results[6].missing),
         subscription: licenseRow ?? null,
+        // What this browser is holding, so a screen can say so instead of implying it has
+        // the clinic's whole record. `since` is the oldest day inside the window.
+        historyWindow: {
+          days: HISTORY_WINDOW_DAYS,
+          since: cutoff,
+          // A table that came back exactly at its ceiling is short, and the screen is told so
+          // rather than being left to believe it holds everything in the window.
+          capped: cappedTables([['appointments', results[2]], ['consultations', results[3]], ['invoices', results[4]], ['day_closes', results[5]], ['reminders', results[6]]]),
+        },
       };
       setState(next);
       hasWorkspace.current = true;
-      writeCache(session.user.id, clinic.id, next);      // scoped + TTL'd
+      writeCache(session.user.id, clinic.id, pruneForCache(next));      // scoped + TTL'd + windowed
       setNeedsOnboarding(false);
       setMode('live');
       setUsingCache(false);
@@ -383,7 +400,7 @@ export function StoreProvider({ children, session }) {
   const applyRemote = useCallback((table, row) => {
     setState((prev) => {
       const next = { ...prev, [table]: mergeRemoteRow(prev[table], row) };
-      if (userId && next.clinic?.id) writeCache(userId, next.clinic.id, next);
+      if (userId && next.clinic?.id) writeCache(userId, next.clinic.id, pruneForCache(next));
       return next;
     });
   }, [userId]);
@@ -997,7 +1014,7 @@ export function StoreProvider({ children, session }) {
       const next = { ...prev, subscription: row };
       const clinicId = prev.clinic?.id;
       if (mode === 'demo') mirrorState({ mode, state: next });
-      else if (userId && clinicId) writeCache(userId, clinicId, next);
+      else if (userId && clinicId) writeCache(userId, clinicId, pruneForCache(next));
       return next;
     });
     return row;
@@ -1072,6 +1089,56 @@ export function StoreProvider({ children, session }) {
     await refreshServerGate();
     return applyLicense(row);
   }, [mode, applyLicense, session, refreshServerGate]);
+
+  /* ------------------------------------------- older history, asked for by a screen */
+
+  /**
+   * Sign-in holds the last HISTORY_WINDOW_DAYS; these four readers fetch what it does not
+   * (history-reads.mjs holds the why and the three reads). Each merges what came back into
+   * the store in the order the sign-in read uses, so a page written against the old shape
+   * needs no change, and each returns the same summary: how many rows, and what went wrong.
+   *
+   * Offline or in the demo workspace they do nothing: a screen then says what it cannot
+   * show rather than presenting the window as the whole record.
+   */
+  const mergeLoadedRows = useCallback((table, rows) => {
+    const fresh = (rows ?? []).filter(Boolean);
+    if (!fresh.length) return;
+    setState((prev) => {
+      if (!prev) return prev;
+      const merged = mergeWindowRows(prev[table], fresh, table);
+      return merged === prev[table] ? prev : { ...prev, [table]: merged };
+    });
+  }, []);
+
+  const liveClinicId = () => (mode === 'live' && supabase ? stateRef.current.clinic?.id ?? null : null);
+
+  const loadRange = useCallback(async (from, to) => {
+    const clinicId = liveClinicId();
+    if (!clinicId) return { consultations: 0, appointments: 0, invoices: 0, error: null };
+    const result = await readRange(supabase, clinicId, { from, to, role });
+    for (const [table, rows] of Object.entries(result.rows ?? {})) mergeLoadedRows(table, rows);
+    return { consultations: result.consultations, appointments: result.appointments, invoices: result.invoices, error: result.error };
+  }, [mode, role, mergeLoadedRows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadPatientHistory = useCallback(async (patientId) => {
+    const clinicId = liveClinicId();
+    if (!clinicId) return { consultations: 0, appointments: 0, invoices: 0, error: null };
+    const result = await readPatientRecord(supabase, clinicId, patientId, { role });
+    for (const [table, rows] of Object.entries(result.rows ?? {})) mergeLoadedRows(table, rows);
+    return { consultations: result.consultations, appointments: result.appointments, invoices: result.invoices, error: result.error };
+  }, [mode, role, mergeLoadedRows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadDocument = useCallback(async (table, id) => {
+    const clinicId = liveClinicId();
+    if (!clinicId) return null;
+    const { row } = await readDocument(supabase, clinicId, table, id);
+    if (row) mergeLoadedRows(table, [row]);
+    return row;
+  }, [mode, mergeLoadedRows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadInvoice = useCallback((id) => loadDocument('invoices', id), [loadDocument]);
+  const loadConsultation = useCallback((id) => loadDocument('consultations', id), [loadDocument]);
 
   /**
    * The drug directory (schema 14), searched on the server, or nothing at all.
@@ -1171,6 +1238,10 @@ export function StoreProvider({ children, session }) {
     create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, setAppointmentStatus, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite, sendInviteEmail,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     refresh, resetDemo, enterDemo: bootDemo,
+    // older history, asked for by a screen instead of at sign-in (Phase 5, 1.91.0)
+    loadRange, loadPatientHistory, loadInvoice, loadConsultation,
+    // what this browser is holding: { days, since }
+    historyWindow: state.historyWindow ?? { days: HISTORY_WINDOW_DAYS, since: windowCutoff() },
     // drug directory (schema 14) — searched on the server, always optional
     searchDrugDirectory,
     // licensing
@@ -1183,6 +1254,7 @@ export function StoreProvider({ children, session }) {
     create, update, updateNow, savePatient, issueToken, bookAppointment, saveConsultation, setFollowUpDone, setAppointmentStatus, recordPayment, reversePayment, raiseVisitInvoice, closeDay, voidInvoice, saveInvoice, issueInvoice, saveClinicSettings, saveStaff, remove, demoInvoiceNumber, createClinic, saveBookingSlug, inviteStaff, revokeInvite, sendInviteEmail,
     createBranch, assignStaffBranches, setActiveBranch, setBranchScope,
     resetDemo, bootDemo, refresh, searchDrugDirectory,
+    loadRange, loadPatientHistory, loadInvoice, loadConsultation,
     currentStaff, role, allowedBranchIds, scopedRows, branchScope, branchOptions, switchable,
     dayCloseData, dayCloseScope, legacyBranchId,
     license, licenseSeats, licenseUsage, writable, licenceNotice, serverCanWrite,

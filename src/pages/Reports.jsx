@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Activity, BarChart3, CalendarRange, CreditCard, Download, IndianRupee, Printer, Stethoscope, TrendingUp, Users, Wallet } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
@@ -11,6 +11,7 @@ import { RecordList } from '../components/lists/RecordList.jsx';
 import { TrendChart, BarList, Donut, Columns } from '../components/Charts.jsx';
 import { currentMonth, downloadFile, footfallSeries, formatMoney, inMonth, invoiceBalance, monthLabel, monthTotals, recentMonths, toCSV, today, topDiagnoses } from '../lib/logic.mjs';
 import { leadSourceMix } from '../lib/public-booking.mjs';
+import { olderRange, reportRange } from '../lib/history-window.mjs';
 import { clinicRegistrations, reportAccess, reportCategories, reportOutcomes, reportPayments, reportUtilisation } from '../lib/report-safety.mjs';
 
 export default function Reports() {
@@ -19,7 +20,33 @@ export default function Reports() {
   const toast = useToast();
   const navigate = useNavigate();
   const [month, setMonth] = useState(currentMonth());
+  // Phase 5 (1.91.0): the store holds the last ninety days. A report over an older month
+  // asks the server for exactly the months it draws — the selected one and the five the
+  // trend line spans — and says what it is doing while it waits. Reporting is a deliberate,
+  // online act; it is not the sign-in path, and it does not grow the offline mirror.
+  const [historyNote, setHistoryNote] = useState('');
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const range = useMemo(() => reportRange(month, 5), [month]);
+  // The store names any table that arrived exactly at its row ceiling. A report over that
+  // table is short, and saying so is the difference between a figure and a guess.
+  const cappedNote = (store.historyWindow?.capped ?? []).length
+    ? `This device's copy of ${(store.historyWindow.capped).join(', ')} is at its row ceiling — months older than the window are fetched on demand, and the figures here may be short.`
+    : '';
   const [doctorId, setDoctorId] = useState('all');
+  useEffect(() => {
+    // Only what the device does not already hold: the current month costs no request, and an
+    // older one fetches just the part before the window.
+    const older = store.mode === 'live' ? olderRange(range, store.historyWindow?.since) : null;
+    if (!older) { setLoadingHistory(false); setHistoryNote(''); return undefined; }
+    let cancelled = false;
+    setLoadingHistory(true);
+    store.loadRange(older.from, older.to).then((result) => {
+      if (cancelled) return;
+      setLoadingHistory(false);
+      setHistoryNote(result?.error ? `Older months could not be loaded from the server — ${result.error}` : '');
+    });
+    return () => { cancelled = true; };
+  }, [range, store.mode, store.historyWindow?.since, store.loadRange]); // eslint-disable-line react-hooks/exhaustive-deps
   const role = store.role ?? 'owner';
   const canReadConsults = can(role, 'consultation:read');
   const canSeeMoney = can(role, 'clinic:reports:money');
@@ -102,6 +129,7 @@ export default function Reports() {
       {canExport ? <Button variant="subtle" icon={Download} onClick={exportMonthly} disabled={!access.exportAllowed}>Export demo receipts</Button> : null}
       <Button variant="primary" icon={Printer} onClick={() => window.print()}>Print</Button>
     </div>
+    {historyNote || loadingHistory || cappedNote ? <p className="small muted" role="status">{loadingHistory ? `Loading ${monthLabel(month)} and the months before it from the server…` : (historyNote || cappedNote)}</p> : null}
     {canSeeMoney ? <Card className="pad"><p className="small" role="status">{store.mode !== 'demo'
       ? 'Live financial figures and export are unavailable until server-confirmed accounting is available. No final financial numbers are shown.'
       : !paymentReport.complete ? 'Demo payment history is incomplete, inconsistent, or includes a paid void. Financial figures and export are unavailable pending review.'

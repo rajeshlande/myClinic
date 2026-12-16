@@ -82,6 +82,48 @@ after:
 The local server sends no gzip, so the absolute 4G values are inflated; the run-to-run spread on this machine is
 ±0.2 s and the deltas are 3.3–3.9 s, 16–19× the noise.
 
+## The sign-in read, 1.91.0
+
+What a browser holds after signing in. Reproduce with `node scripts/qa/signin-window.mjs` — it applies
+`supabase/schema.sql` from blank in PGlite, seeds three years of a clinic (900 patients, six consultations a day,
+invoices at 80/10/10 settled/part/unpaid), runs the reads `store.jsx` makes and prints the table below. `PER_DAY` and
+`PATIENTS` move the clinic size.
+
+| | whole history | 90-day window |
+|---|---|---|
+| consultations | 9,330 KB | 774 KB |
+| invoices | 4,817 KB | 1,274 KB |
+| appointments | 3,745 KB | 311 KB |
+| reminders | 941 KB | 78 KB |
+| patients · staff · day closes | 544 KB | 546 KB |
+| **total JSON** | **18.92 MB** | **2.89 MB** |
+| the same, gzipped | 1.5 MB | 0.26 MB |
+| the seven dated reads, wall clock (best of 3) | 861 ms · 19,750 rows | 150 ms · 3,501 rows |
+
+The invoices that survive the window are the ones still owed — `draft`, `unpaid`, `partial` — plus
+`booked`/`checked-in`/`in-consult` appointments. A window may not drop money owed or a patient who never left the
+queue; `src/lib/history-window.mjs` holds both lists as data so a policy change has to change the code.
+
+**What a second request costs.** A screen that needs rows older than the window pays for them the first time, and
+the store keeps them for the rest of the session:
+
+| reader | cost in the harness | when |
+|---|---|---|
+| one patient's whole record | 18 KB, ~1 ms | opening patient history |
+| six months for a report | ~3 MB raw / ~150 KB gzipped, 52 ms | only the months the device does not already hold |
+
+Raw bytes are the wrong measure for the last row: it crosses the wire compressed, on a screen an owner opens
+deliberately, and it is not on the sign-in path. If field data shows it, a column projection is the follow-up — the
+report functions take their rows as arguments, so they do not care how narrow the rows are.
+
+**What this did not move.** Initial JavaScript is **249.2 KB gzip** (`node scripts/perf-budget.mjs`), 1.4 KB more
+than 1.90.0 and still inside the 280 KB ceiling. This phase bounded *data*, not code; the entry chunk that carries
+`store.jsx` and `offline.js` is Phase 6's business, and saying so is cheaper than implying a win that is not there.
+
+**The mirror.** The encrypted offline copy is pruned to the same window on every write
+(`pruneForCache`), so browsing thirteen months of reports cannot leave thirteen months on disk. Patients, staff,
+branches, invitations and the clinic row are kept whole: a returning patient has to be findable with no network.
+
 ## The numbers, 1.89.0 (superseded, kept for the record)
 
 Built tree, gzipped, as `index.html` loads it (`node scripts/perf-budget.mjs`):
@@ -111,6 +153,7 @@ they need a browser, a network and a built tree.
 | `perf/measure.py` | three scenarios (landing desktop/fast, landing mobile/4G, dashboard mobile/4G) with LCP, CLS, TBT, per-request bytes. Needs Playwright and a `vite preview` on `:8099` |
 | `perf/cls-probe2.py` | one shift, in full: every source element, its rect, its text, and the CLS it contributed |
 | `perf/cls-probe3.py` | the timeline that settles *when* a shift happens: DOM-mutation marks and resource timings on one clock |
+| `scripts/qa/signin-window.mjs` | the sign-in read before and after the 1.91.0 window, against a seeded three-year clinic in PGlite: bytes per table, gzip, rows and wall clock, plus what one patient's record and six months of a report cost on demand. `PER_DAY`/`PATIENTS` change the clinic size |
 | `perf/db-plan.mjs` | the sign-in fan-out against PGlite with a three-year clinic, with and without the RLS policy — the A/B/C in the audit's §3 |
 | `perf/parse-cost.py` | JSON parse cost and bytes-per-row for the sign-in payload |
 | `perf/doctor-invoices.mjs` | the invoice read as each role pays for it, on the shipping schema — the evidence for the 1.89.0 store gate |

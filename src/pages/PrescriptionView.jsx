@@ -19,7 +19,19 @@ export default function PrescriptionView() {
   const { id } = useParams();
   const store = useStore();
   const navigate = useNavigate();
-  const visit = store.consultations.find((c) => c.id === id);
+  // Phase 5 (1.91.0): a prescription is a document someone can print from a link months
+  // later, so a visit older than the sign-in window is asked for by id rather than
+  // reported missing.
+  const storedVisit = store.consultations.find((c) => c.id === id);
+  const [loadingOlderVisit, setLoadingOlderVisit] = useState(false);
+  useEffect(() => {
+    if (storedVisit || store.mode !== 'live') return undefined;
+    let cancelled = false;
+    setLoadingOlderVisit(true);
+    store.loadConsultation(id).then(() => { if (!cancelled) setLoadingOlderVisit(false); });
+    return () => { cancelled = true; };
+  }, [id, storedVisit, store.mode, store.loadConsultation]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visit = storedVisit;
   const [lang, setLang] = useState(visit?.rx_language ?? 'en');
   const [msgOpen, setMsgOpen] = useState(false);
   const [template, setTemplate] = useState(readPrescriptionTemplate);
@@ -51,6 +63,7 @@ export default function PrescriptionView() {
   const documentLogo = logoOnDocuments(clinic) ? (logoFor(clinic, 'wide') ?? logoFor(clinic, 'square')) : null;
 
   if (!visit) {
+    if (loadingOlderVisit) return <div className="page"><Card><div className="card-body"><EmptyState icon={Stethoscope} title="Opening the prescription" description="This visit is older than what this device holds — asking the server for it." /></div></Card></div>;
     return <div className="page"><Card><div className="card-body"><EmptyState icon={Stethoscope} title="Prescription not found" action={<Button variant="primary" onClick={() => navigate('/app/consultations')}>Back</Button>} /></div></Card></div>;
   }
 
