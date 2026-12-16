@@ -158,3 +158,24 @@ is kept in [`CENTRAL-EMAIL-HASH.md`](CENTRAL-EMAIL-HASH.md) and [`LICENCE-LOOP.m
 
 If a deployment must avoid the transfer entirely, an offline licence file is the alternative;
 it is not implemented here.
+
+## 10. The measurement that does not leave the device
+
+**1.92.1 measures the app's own speed on the clinic's device and transmits nothing.** This section exists because
+Phase 8 of `IMPLEMENTATION-PLAN-1.89-1.92.md` was, correctly, blocked on a privacy decision rather than an engineering
+one, and the answer recorded there is *local-only* — so the code, the notice and this file have to agree about it.
+
+| | |
+| --- | --- |
+| what is measured | one row per page load: LCP, INP and CLS (the three Core Web Vitals), rounded — milliseconds to the integer, CLS to three decimals |
+| what else is in the row | `v` (shape version), `day` (YYYY-MM-DD, never a time), `route` (a *declared route pattern* such as `/app/patients/:id`, never a path with an id in it), `app` (the version), `device` (`phone` or `desktop`) |
+| what is **not** in the row | any patient, patient id, phone number, email, clinic id, user id, session id, device id, user-agent string, referrer, IP address or full timestamp. The record's key set is closed by `src/lib/vitals.mjs` (`ALLOWED_KEYS`), and `tests/privacy.test.mjs` asserts that shape |
+| where it goes | nowhere. There is no network call in that module and no function to add one; the test scans its source for `fetch`, `sendBeacon`, `XMLHttpRequest`, beacons and third-party RPC endpoints. Nothing leaves the browser unless a person presses *Copy measurements* in Settings → About |
+| retention | the last **120 page loads**, at most **14 days**, pruned on write; *Clear* beside the button forgets them |
+| why keep it at all | because "the app is slow" is the one report a clinic cannot check and the audit could not measure from one machine. The p75 is shown in About, and `docs/PERFORMANCE.md` states the threshold that turns a number into work |
+
+**If a sink is ever added**, the rule is already decided and is not negotiable by a later implementation: opt-in per
+clinic, off in the shipped build, a first-party table with its own retention window, and the egress in a module of its
+own so that "what leaves the device" stays one greppable file. Until then, the honest answer to "what do you collect
+about me?" is: nothing that leaves the browser, and three numbers about this device that stay in it.
+

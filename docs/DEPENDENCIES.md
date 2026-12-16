@@ -2,7 +2,7 @@
 
 Complete inventory of every package in the locked tree.
 
-**App version:** 1.60.0 · **Lockfile:** v3 · **Installed tree:** 219 packages (16 direct — 11 runtime, 5 development — and 203 transitive)
+**App version:** 1.92.0 · **Lockfile:** v3 · **Installed tree:** 220 packages (17 direct — 12 runtime, 5 development — and 203 transitive)
 
 This file is **generated**. Do not edit it by hand:
 
@@ -34,7 +34,7 @@ inventory cannot quietly go stale again.
 | `@tailwindcss/vite` | dev | `^4.3.5` | 4.3.5 | MIT |
 | `@vitejs/plugin-react` | dev | `^6.2.1` | 6.2.1 | MIT |
 | `javascript-obfuscator` | dev | `5.2.1` | 5.2.1 | BSD-2-Clause |
-| `lucide-react` | runtime | `^1.66.0` | 1.66.0 | ISC |
+| `lucide-react` | runtime | `^1.66.0` | 1.68.0 | ISC |
 | `qrcode-generator` | runtime | `^2.0.4` | 2.0.4 | MIT |
 | `react` | runtime | `^19.3.1` | 19.3.1 | MIT |
 | `react-aria-components` | runtime | `^1.23.0` | 1.23.0 | Apache-2.0 |
@@ -43,6 +43,7 @@ inventory cannot quietly go stale again.
 | `tailwind-merge` | runtime | `^3.7.3` | 3.7.3 | MIT |
 | `tailwindcss` | dev | `^4.3.5` | 4.3.5 | MIT |
 | `vite` | dev | `^8.3.5` | 8.3.5 | MIT |
+| `web-vitals` | runtime | `^6.2.3` | 6.2.3 | Apache-2.0 |
 
 ## The rest of the tree
 

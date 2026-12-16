@@ -11,6 +11,7 @@ myClinic is built on open-source software. The production bundle includes:
 | [@supabase/supabase-js](https://supabase.com/docs/reference/javascript) | MIT | Auth + Postgres client |
 | [lucide-react](https://lucide.dev) | ISC | Icon set |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | MIT | UPI payment QR codes on invoices (encodes locally, nothing is sent to a QR service) |
+| [web-vitals](https://github.com/GoogleChrome/web-vitals) | Apache-2.0 | Measures LCP, INP and CLS on the clinic's own device for the About screen. A library, not a service: nothing is transmitted, and it is imported in an idle callback so it is never on the boot path (1.92.1) |
 | [@fontsource-variable/inter](https://fontsource.org/fonts/inter) | SIL OFL 1.1 | Interface typeface |
 | [@fontsource-variable/manrope](https://fontsource.org/fonts/manrope) | SIL OFL 1.1 | Display typeface |
 | [react-aria-components](https://react-spectrum.adobe.com/react-aria/) | Apache-2.0 | Accessible primitives behind the BoardUI components (spike branch) |

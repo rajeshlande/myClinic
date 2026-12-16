@@ -22,6 +22,7 @@ const COLLECTED = [
   ['What happens at the clinic', 'Notes, prescriptions, investigations and bills that the clinic records during and after your visit.'],
   ['Who else is on the record, for a child', 'A parent or guardian’s name, relationship and phone number, because consent for a patient under 18 is given by them.'],
   ['What the software records about its own use', 'Who created or changed a record and when, and each time a patient’s chart is opened. This exists so the clinic can answer "who wrote this" — it is not used to profile you.'],
+  ['How fast the software runs on the clinic’s device', 'The software measures its own speed: three numbers per page load (how long the main content took to appear, how long a tap took to respond, and how much the screen jumped), the screen by name — “patients”, never which patient — and the version. It stays on that device, it is capped at the last 120 page loads and 14 days, and nobody receives it.'],
 ];
 
 const PURPOSES = [
@@ -33,7 +34,7 @@ const PURPOSES = [
 
 const NOT_DONE = [
   'No advertising, no sale of data, no sharing with a data broker.',
-  'No analytics or tracking scripts on the public booking page.',
+  'No analytics or tracking scripts anywhere, and no measurement ever leaves a device: the speed numbers above are kept in the browser and sent nowhere, by any route.',
   'No clinical record is cached in the browser beyond the working day (12 hours), and sign-out wipes it.',
 ];
 

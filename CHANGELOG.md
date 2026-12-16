@@ -3,6 +3,90 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.92.1] — 2026-12-19 · schema 51
+
+**The app now measures its own speed on the clinic's device — and transmits nothing at all.** Phase 8 of
+`IMPLEMENTATION-PLAN-1.89-1.92.md`, the last phase in the plan, and the one it deliberately left blocked: whether
+measurements may leave the device was a privacy decision before it was an engineering one. The decision, recorded in
+§9.3 of the plan, is **local-only** — which is also the plan's own revert criterion, and the reason this release has
+no endpoint, no table and no schema change.
+
+### What closes, and why it mattered
+
+Every number in `docs/PERFORMANCE.md` came from a synthetic run on one machine. The audit's last open finding was that
+the *next* regression would be found by the next audit rather than by a clinic. Phase 8 closes that loop with the
+smallest thing that could: three Core Web Vitals per page load, kept in the browser, shown on the About screen, copied
+when somebody reports a problem.
+
+### What is recorded — and the four ways it cannot identify anybody
+
+| | |
+|---|---|
+| `v`, `day`, `app`, `device` | the record shape's version, the day (never a time), the app version, and `phone`/`desktop` |
+| `route` | the route **pattern** — `/app/patients/:id`, never a path. The app is a hash router, so the hash carries `/app/patients/<uuid>` and `/booking/<reference>`: both are references, and a reference in a measurement row is the whole privacy problem |
+| `lcp`, `inp`, `cls` | the three metrics, rounded — milliseconds to the integer, CLS to three decimals |
+| buffer | the last **120 page loads**, at most **14 days**, pruned on write; *Clear* forgets them |
+
+1. **The key set is closed.** `makeRecord()` is the only constructor and `ALLOWED_KEYS` is the list; a caller cannot
+   widen a record by passing something extra.
+2. **The route is a match against the routes `App.jsx` declares, not a "strip the id" rule.** Anything unrecognised
+   becomes `/other`, because a rule would have to be right about every shape an id can take while a list only has to be
+   right about the routes the app has. The test feeds it uuids, bill numbers, prescription numbers, booking references,
+   a patient's name, `javascript:` and a doubled slash, and asserts none survives.
+3. **Nothing links two rows.** No session id, device id, clinic id, user id, user-agent, referrer or IP — so a row
+   cannot be joined to another row, and the buffer is a bag of independent measurements.
+4. **There is no way to send one.** No `fetch`, no `sendBeacon`, no `XMLHttpRequest`, no image beacon, no third-party
+   endpoint — and `tests/vitals.test.mjs` scans the module's source for all of them, so the claim fails a gate instead
+   of drifting. `web-vitals` is the only import, fetched in an idle callback: a measurement may never be the reason a
+   screen is slow.
+
+### Where a clinic reads it
+
+Settings → About & version, last card: **Speed on this device** — `p75 of N page loads`, amber above Google's "good"
+boundary, with *Copy measurements* beside it and *Clear* under it. The same line is appended to *Copy diagnostics*,
+which an owner already pastes into a support message. `docs/PERFORMANCE.md` now carries the threshold the plan asked
+for, written down rather than automated: **p75 LCP above 2.5 s or INP above 200 ms on a workspace route for a week →
+return to Phase 1's harness before proposing anything.**
+
+### The notice says the same words
+
+The in-app privacy notice gained a line — *"How fast the software runs on the clinic's device"* — and lost a stale one:
+it used to promise "no analytics or tracking scripts **on the public booking page**", which was narrower than the truth
+and is now "no analytics or tracking scripts anywhere, and no measurement ever leaves a device". `docs/DPDP.md` §10 is
+the same statement for a reader who is not an engineer, and `tests/privacy.test.mjs` asserts the payload shape and the
+notice together.
+
+### Proved in a browser, before it was believed
+
+`tests/vitals.test.mjs` (11 tests) proves the arithmetic and the closed key set; it cannot say whether the idle import
+ever runs, whether `web-vitals` reports in *this* build, or whether anything left the page. `npm run qa:vitals`
+(`scripts/qa/vitals-boot.mjs`, Playwright, optional like PGlite) serves `dist/`, opens the demo workspace on a
+390 × 844 touch viewport, opens a route that carries a patient id, clicks it, hides the tab, and reads the buffer:
+
+| | |
+|---|---|
+| rows, one per page load | 1 → 2 across two loads, both `/app/dashboard` |
+| route for `/app/patients/8f14e45f-…` | `/app/patients/:id` |
+| the three metrics after a click and a hidden tab | LCP **564 ms**, INP **16 ms**, CLS **0** |
+| key set | `app, cls, day, device, inp, lcp, route, v` — exactly the allowlist |
+| uuid, phone, email or timestamp in the buffer | none |
+| requests that left the app / POST, PUT, PATCH | none / none |
+
+Three things that check caught, and what they changed: the day and the 14-day cutoff were being built from
+`toISOString()` — a UTC calendar date, one day early east of UTC, which is exactly what `src/lib/dates.mjs` exists for,
+and the repository already has a test that says so; a failed lazily-loaded chunk was being swallowed by `.catch(() => {})`
+— it now goes to `noteFault()` like every other background failure, where the diagnostics screen can see it; and
+`web-vitals` was missing from `ALLOWED_DEPENDENCIES` and the notice table, which is `check:contributing` doing its job
+(a new runtime dependency is a deliberate edit in three places, or it is a failing gate).
+
+**One dependency:** `web-vitals` 6.2.3 (Apache-2.0, no transitive dependencies), lazily imported, 3 KB in a chunk of its
+own. Notices, SBOM and the dependency report are regenerated; the boot budget is unchanged —
+initial JS **198.4 KB gzipped against the 200 KB ceiling**, with `vitals` (2.28 KB gz) and `web-vitals` (3.06 KB gz) in
+chunks of their own, fetched only when the browser is idle.
+
+**If a sink is ever wanted**, the rule is decided and not negotiable by a later implementation: opt-in per clinic, off
+in the shipped build, a first-party table with its own retention, and the egress in a module of its own.
+
 ## [1.92.0] — 2026-12-19 · schema 51
 
 **Every row-level policy now asks its question once instead of once per row: authorisation on appointments went from

@@ -113,6 +113,31 @@ test('the retention schedule and the breach runbook are written down', () => {
   assert.doesNotMatch(dpdp, /posts a \*\*digest of the owner's email address\*\*/);
 });
 
+test('the speed measurement cannot identify anybody, and it is not transmitted', async () => {
+  // Phase 8, and the plan's own revert criterion: if the payload cannot be shown to be free of identifying
+  // data, ship the local-only variant and say so. This is that "shown" — the record is built by one
+  // constructor from an allowlist, the route is a declared pattern rather than a path, and the module has
+  // no way to send anything. `tests/vitals.test.mjs` exercises the behaviour; this file asserts the shape a
+  // privacy review asks about, next to the rest of the paperwork.
+  const { ALLOWED_KEYS, makeRecord, exportPayload, routePattern, ROUTE_PATTERNS } = await import('../src/lib/vitals.mjs');
+  const record = makeRecord({
+    href: '#/app/patients/8f14e45f-ceea-467a-9f3f-6a1b0f4e2a11',
+    day: '2026-12-19', app: '1.92.1', width: 390, touch: true, lcp: 1234, inp: 88, cls: 0.04,
+  });
+  // a closed key set — a version, a day, a route pattern, the app version, a device class, three numbers
+  assert.deepEqual(Object.keys(record).sort(), [...ALLOWED_KEYS].sort());
+  const serialised = JSON.stringify(exportPayload([record], '1.92.1'));
+  assert.doesNotMatch(serialised, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i, 'a uuid');
+  assert.doesNotMatch(serialised, /\b[6-9]\d{9}\b/, 'a phone number');
+  assert.doesNotMatch(serialised, /@/, 'an email address');
+  // the route is one of the declarations, so a path with an id in it can never be stored
+  assert.ok(ROUTE_PATTERNS.includes(routePattern('#/app/patients/8f14e45f-ceea-467a-9f3f-6a1b0f4e2a11')));
+  assert.equal(routePattern('#/app/patients/8f14e45f-ceea-467a-9f3f-6a1b0f4e2a11'), '/app/patients/:id');
+  // and the notice a patient reads names it, so the sentence and the behaviour are one sentence
+  assert.match(privacy, /measures its own speed/i);
+  assert.match(privacy, /nobody receives it/i);
+});
+
 test('every CI action is pinned to a commit, and the rule is enforced by a gate', () => {
   for (const file of ['ci.yml', 'pages.yml']) {
     const text = read(`../.github/workflows/${file}`);

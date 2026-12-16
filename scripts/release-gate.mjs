@@ -51,6 +51,8 @@ export const NOT_GATES = {
   'deps:report': 'writes a report, asserts nothing',
   'deploy:function': 'needs a project token and a deployed project',
   'qa:live': 'needs a live Supabase project',
+  'qa:vitals': 'needs Playwright and a browser — optional by design, like PGlite; the shapes it checks are '
+    + 'asserted in tests/vitals.test.mjs, and docs/PERFORMANCE.md records what it printed for 1.92.1',
   'boardui:add': 'a scaffolding command',
   'boardui:init': 'a scaffolding command',
   sbom: 'writes the SBOM; tests/privacy.test.mjs already proves it is reproducible from the tree',

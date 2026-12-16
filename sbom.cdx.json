@@ -1,21 +1,21 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:af0d2c80-a36f-539e-8c8c-7beb17cb04af",
+  "serialNumber": "urn:uuid:808a7c0f-a48d-5f01-8393-46bbd4a7aaa6",
   "version": 1,
   "metadata": {
     "tools": [
       {
         "vendor": "myClinic",
         "name": "scripts/qa/sbom.mjs",
-        "version": "1.92.0"
+        "version": "1.92.1"
       }
     ],
     "component": {
       "type": "application",
-      "bom-ref": "myclinic@1.92.0",
+      "bom-ref": "myclinic@1.92.1",
       "name": "myclinic",
-      "version": "1.92.0",
+      "version": "1.92.1",
       "description": "myClinic — OPD clinic management SaaS: appointments, public booking, token queue, patient records, consultations with a typo-tolerant Indian drug directory, offline-first sync, multi-language prescriptions, billing and follow-ups.",
       "licenses": [
         {
@@ -36,15 +36,15 @@
       },
       {
         "name": "myclinic:components",
-        "value": "219"
+        "value": "220"
       },
       {
         "name": "myclinic:runtimeComponents",
-        "value": "33"
+        "value": "34"
       },
       {
         "name": "myclinic:directRuntime",
-        "value": "11"
+        "value": "12"
       },
       {
         "name": "myclinic:directDevelopment",
@@ -52,7 +52,7 @@
       },
       {
         "name": "myclinic:treeDigest",
-        "value": "524d553067cca7466dfbef4b5fbb164a47bd0a71f12262ec2ff24857538fa1cd"
+        "value": "d7d20c7046918970152c37596ae5fcd9784d35e6b6c05acc7afec62c32e3c910"
       }
     ]
   },
@@ -6485,6 +6485,36 @@
         {
           "name": "myclinic:path",
           "value": "node_modules/vite"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/web-vitals@6.2.3",
+      "name": "web-vitals",
+      "version": "6.2.3",
+      "purl": "pkg:npm/web-vitals@6.2.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0e6cbebdd3b550f32a5e202d65235aca19787fbf780717ddf785b81c88f61e562d7331107c43a89fdebd99e9a5729707ad3b8e28b6b96da1635fb59b8263aaf8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "myclinic:depth",
+          "value": "runtime"
+        },
+        {
+          "name": "myclinic:path",
+          "value": "node_modules/web-vitals"
         }
       ]
     },

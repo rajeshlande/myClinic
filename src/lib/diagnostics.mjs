@@ -69,12 +69,19 @@ export function patientWriteLine({ server, client, writable, license } = {}) {
 
 /**
  * One line to paste into a message. Deliberately free of anything clinical: no clinic name, no
- * patient, no email — just the four facts that decide where to look.
+ * patient, no email — just the facts that decide where to look.
+ *
+ * Since 1.92.1 the last of those facts is the app's own speed on this device, measured locally and
+ * never sent anywhere (`src/lib/vitals.mjs`). It is in the *copied* line and not in the cards above,
+ * because "is it slow for everyone or only on this phone?" is the question a support call reaches
+ * fourth, and the answer should be one paste away rather than one screenshot away.
  */
-export function diagnosticText({ appVersion, buildId, schema, patient }) {
-  return [
+export function diagnosticText({ appVersion, buildId, schema, patient, vitals }) {
+  const parts = [
     `myClinic ${appVersion} (${buildId ?? 'dev'})`,
     (schema ?? {}).text ?? 'schema unknown',
     (patient ?? {}).text ?? 'patient writes unknown',
-  ].join(' · ');
+  ];
+  if (vitals?.text) parts.push(vitals.text);
+  return parts.join(' · ');
 }

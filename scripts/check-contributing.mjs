@@ -36,6 +36,9 @@ export const ALLOWED_DEPENDENCIES = [
   '@supabase/supabase-js',
   'lucide-react',
   'qrcode-generator',
+  // Phase 8 (1.92.1): the three Core Web Vitals, measured on the device and transmitted nowhere.
+  // Apache-2.0, no transitive dependencies, imported in an idle callback so it is not on the boot path.
+  'web-vitals',
   'react',
   'react-dom',
   'react-router',

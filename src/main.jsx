@@ -15,6 +15,8 @@ import { PWAProvider } from './lib/pwa.jsx';
 import { PWAWidgets } from './components/PWAWidgets.jsx';
 import FaultWatcher from './components/FaultWatcher.jsx';
 import { announcePreviewFrame, blockedByFrame, refuseToRun } from './lib/framing.mjs';
+import { noteFault } from './lib/global-errors.mjs';
+import { APP_VERSION } from './lib/version.js';
 
 // S-2, before any paint of the app: if this document is sitting inside somebody else's page,
 // replace it with a notice and never mount. A mitigation, not a guarantee — the header that would
@@ -93,5 +95,19 @@ if (!framed || PREVIEW_FRAMING) {
   createRoot(document.getElementById('root')).render(
     <React.StrictMode><RouterProvider router={router} /></React.StrictMode>,
   );
+  // Phase 8: measure this page load's three Core Web Vitals and keep them on this device. The module is
+  // fetched, not imported: it is a chunk of its own, and so is the metric library it pulls, so a
+  // measurement can never be the reason a screen is slow — the same rule 1.91.1 applied to the Supabase
+  // SDK. Nothing here is transmitted; the header of src/lib/vitals.mjs says what is kept and what is
+  // deliberately not. A chunk that fails to arrive measures nothing, which is the correct failure.
+  const idle = window.requestIdleCallback ?? ((fn) => window.setTimeout(fn, 1500));
+  idle(() => {
+    import('./lib/vitals.mjs')
+      .then(({ startVitals }) => startVitals({ app: APP_VERSION }))
+      // A chunk that does not arrive measures nothing, which is the correct outcome — but it is a real
+      // failure and it belongs in the fault ring the diagnostics screen already reads, not in a swallowed
+      // promise. `noteFault` never throws and never shows anything by itself.
+      .catch((error) => noteFault(error, 'Loading the speed measurement'));
+  }, { timeout: 3000 });
 }
 

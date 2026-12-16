@@ -298,8 +298,51 @@ fonts loaded              10,624 ms
 The page is laid out with the fallback and re-measured with Inter. The fix is to make the font arrive before
 the first paint, not to reserve space for data that was already there.
 
-## Field data
+## Field data, 1.92.1
 
-There is none, and that is the last phase (1.92.1). Every number above comes from a synthetic run on one
-machine; `docs/DPDP.md` governs what a clinic's device may send anywhere, and the current answer is **nothing**
-— so the plan is a local-only buffer with an explicit opt-in, not a third-party RUM script.
+There is now some, and it is the smallest honest version of it: **the app measures its own speed on the device and
+transmits nothing.** Every number above still comes from a synthetic run on one machine — what 1.92.1 adds is a way for
+the next regression to be seen by a clinic instead of by the next audit, without opening a second front in the privacy
+paperwork.
+
+`src/lib/vitals.mjs` records one row per page load — LCP, INP and CLS, the day, the app version, `phone` or `desktop`,
+and the **route pattern** (`/app/patients/:id`, never a path with a patient in it) — into a buffer of the last 120 page
+loads and 14 days. `web-vitals` supplies the metrics and is imported inside an idle callback, so its ~3 KB chunk is not
+on the boot path: a measurement may never be the reason a screen is slow. The record's key set is closed by the module
+and asserted by `tests/privacy.test.mjs`; the module contains no `fetch`, no beacon and no RPC, and a test scans its
+source to keep it that way. `docs/DPDP.md` §10 says the same thing to a reader who is not an engineer.
+
+**Where to read it.** Settings → About & version, last card: *Speed on this device* — `p75 of N page loads`, with
+*Copy measurements* beside it and *Clear* under it. A support call asks "what does it say", and the answer is on the
+screen; the copied JSON goes in the message, and the person reading it has the routes and the numbers and nothing else.
+
+**Measured in a browser, not inferred.** `npm run qa:vitals` (`scripts/qa/vitals-boot.mjs`, Playwright, optional like
+PGlite) serves `dist/`, opens the demo workspace on a 390 × 844 touch viewport, opens a route that carries a patient id,
+clicks, hides the tab, and then reads the buffer. 1.92.1, on this machine:
+
+| Check | Result |
+| --- | --- |
+| one row per page load, appended by the next | 1 → 2 rows, both `/app/dashboard` |
+| route for `/app/patients/8f14e45f-…` | `/app/patients/:id` |
+| the three metrics, after a click and a hidden tab | LCP **564 ms**, INP **16 ms**, CLS **0** |
+| key set | `app, cls, day, device, inp, lcp, route, v` — exactly the allowlist |
+| uuid / phone / email / timestamp anywhere in the buffer | none |
+| requests that left the app | none — every request was for a file the local server served |
+| POST / PUT / PATCH | none |
+
+**The threshold, written down rather than automated** (the plan asks for exactly this, and an automated alert would
+need a sink nobody has agreed to):
+
+> If the p75 on the workspace routes is **LCP above 2.5 s** or **INP above 200 ms** for a week of a clinic's ordinary
+> use, stop. Go back to Phase 1's harness — `scripts/qa/public-boot.mjs`, `scripts/qa/signin-window.mjs`,
+> `node scripts/perf-budget.mjs` — and reproduce it there before proposing anything. A field p75 says *that* it is slow
+> on that device; it never says why, and it is measured on one phone, which is a sample of one.
+
+The two ceilings are Google's "good" boundaries and are also the tone switch on the About line: above either, the card
+turns amber rather than green. CLS is measured and shown for the same reason the audit measured it — it was the one
+metric that moved by a third of a viewport — but it is not in the threshold: a layout shift that a clinic reports is a
+layout shift a screenshot can prove.
+
+**What this is not.** It is not a substitute for the harness (one device, one route, no server timings, no database), it
+is not a comparison between clinics (nothing is aggregated anywhere, so there is nothing to compare), and it is not a
+commitment to keep the numbers: `Clear` forgets them, and a browser that refuses storage simply measures nothing.

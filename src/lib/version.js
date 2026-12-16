@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.92.0';
+export const APP_VERSION = '1.92.1';
 export const SCHEMA_VERSION = 51;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.92.1', date: '2026-12-19', schema: 51,
+    highlights: [
+      'The app now measures how fast it is on this device, and the number is on the About screen — so “the app is slow” becomes something a support call can check instead of something we cannot see from here.',
+      'Those measurements never leave the browser. Nothing is sent anywhere: not to us, not to anybody. The screen offers to copy them when you report a problem, and to forget them.',
+      'What is kept is three numbers per page load, the day, the version, and the name of the screen by its pattern — “patients”, never which patient. The last 120 page loads, at most 14 days.',
+      'The privacy notice says the same thing in the same words, and a test fails the build if the code and the notice ever disagree.',
+    ],
+  },
   {
     version: '1.92.0', date: '2026-12-19', schema: 51,
     highlights: [
