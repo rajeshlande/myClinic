@@ -6,6 +6,7 @@
  */
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { budgetProblems, describe, readBuild } from './perf-budget.mjs';
 
 const dist = 'dist';
 const problems = [];
@@ -120,6 +121,16 @@ if (!metaTag) {
     if (!readFileSync(join(dist, '_headers'), 'utf8').includes(extra)) problems.push(`dist/_headers is missing ${extra}`);
   }
 }
+
+// 7. Performance budgets (1.89.0). The audit found no budget anywhere in the repository, which is how
+//    ≈471 KB of gzipped JavaScript reached the first paint without a red gate. `scripts/perf-budget.mjs`
+//    owns the numbers; this gate runs after a build, which is the only place they can be measured.
+//    A ceiling breach is a problem (this release made it worse); being over the target is a note (the
+//    backlog Phase 3 removes), because a gate that is red on the day it is written gets switched off.
+const budget = budgetProblems(readBuild(dist));
+notes.push(...describe(readBuild(dist)));
+budget.warnings.forEach((w) => notes.push(`${w} — Phase 3's target, not this release's failure`));
+budget.problems.forEach((p) => problems.push(p));
 
 console.log('myClinic — GitHub Pages readiness');
 notes.forEach((n) => console.log(`  ✓ ${n}`));

@@ -300,6 +300,7 @@ build expects.
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Setup, conventions, and what must never regress. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Every release, with the schema version it needs. |
 | [`PUSH.md`](PUSH.md) | How this repository hands over releases as git bundles. |
+| [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) | What is measured, with what, the budgets the build must stay inside, and the attempts ledger — including the ideas that lost. |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the code is held together, the SOLID scorecard with measured evidence, and the refactor plan ordered lowest risk first. |
 | [`docs/PRODUCT-GAP-ANALYSIS.md`](docs/PRODUCT-GAP-ANALYSIS.md) | What is deliberately **not** built yet, and why. |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Dependencies and licences, and the generated notices that ship with the app. |

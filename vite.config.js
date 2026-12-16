@@ -217,12 +217,67 @@ function siteFiles() {
   };
 }
 
+/**
+ * Preload the two font files the first screen uses (1.89.0).
+ *
+ * Measured first: the workspace's dashboard scored **CLS 0.3133**, one shift, at t≈10.1 s — and the
+ * probe that recorded font timings alongside the shift put `inter-latin-*.woff2` finishing at 10.03 s
+ * and `manrope-latin-*.woff2` just behind it. The shift is the **web font swapping in**, not late
+ * data: text measured with the fallback re-measured with Inter, and every KPI card resized. Reserving
+ * the cards' height would have hidden the symptom and added a gap.
+ *
+ * The fix is to have the font in flight before the stylesheet asks for it. Only the plain `latin`
+ * subsets of the two families are preloaded — 47 KB and 24 KB, inside the 100 KB font budget — and the
+ * extended subsets are deliberately left out: they are Phase 2's problem, and preloading 154 KB of
+ * fonts to fix a 0.31 shift would be paying the same bill twice.
+ *
+ * The file names carry content hashes, so the tags are written after the build has them, the same way
+ * `swVersion()` stamps `dist/sw.js`. A build that cannot find both families says so instead of
+ * silently shipping no preload.
+ */
+function fontPreload() {
+  const WANTED = [
+    /(?:^|\/)inter-latin-wght-normal-[\w-]+\.woff2$/,
+    /(?:^|\/)manrope-latin-wght-normal-[\w-]+\.woff2$/,
+  ];
+  let picked = [];
+  return {
+    name: 'myclinic:font-preload',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      picked = Object.keys(bundle).filter((file) => WANTED.some((re) => re.test(file)));
+      if (picked.length !== WANTED.length) {
+        this.warn(`[font-preload] expected ${WANTED.length} latin font files, found ${picked.length} — the first screen will swap its font`);
+      }
+    },
+    writeBundle() {
+      if (!picked.length) return;
+      let html;
+      try {
+        html = readFileSync('dist/index.html', 'utf8');
+      } catch {
+        this.warn('[font-preload] dist/index.html is missing — no preload was written');
+        return;
+      }
+      if (/rel="preload" as="font"/.test(html)) return;
+      const tags = picked
+        .map((file) => `    <link rel="preload" as="font" type="font/woff2" crossorigin href="${base}${file}" />`)
+        .join('\n');
+      // Immediately before the stylesheet: the font request starts in the same round trip as the CSS
+      // that will use it, and never after it.
+      const withTags = html.replace(/(\n?)(\s*<link rel="stylesheet")/, `\n${tags}$1$2`);
+      writeFileSync('dist/index.html', withTags);
+      this.warn(`[font-preload] preloaded ${picked.map((f) => f.split('/').pop()).join(', ')}`);
+    },
+  };
+}
+
 const override = process.env.VITE_BASE;
 const base = override ? (override.endsWith('/') ? override : `${override}/`) : './';
 
 export default defineConfig({
   base,
-  plugins: [react(), tailwindcss(), scopedObfuscation(), securityHeaders(), swVersion(), siteFiles()],
+  plugins: [react(), tailwindcss(), scopedObfuscation(), securityHeaders(), swVersion(), siteFiles(), fontPreload()],
   // Spike only: BoardUI components import through "@/". The rest of the app keeps
   // its relative imports.
   resolve: {

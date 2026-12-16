@@ -212,12 +212,20 @@ export function StoreProvider({ children, session }) {
         return missing ? { data: [], error: null, missing: true } : result;
       };
 
+      // Money is read only by the roles the policy lets read it. `invoices_read` (schema.sql) is
+      // owner + front desk; a doctor's request returns zero rows after the database has evaluated
+      // the policy once per row — measured at 6,000 evaluations for nothing on a three-year clinic
+      // (PERFORMANCE-AUDIT-2026-12-15.md §3.3). Skipping it is the same shape as the reminders read
+      // below, and an empty result keeps the positional indices that `results[4]` and friends use.
+      const readsMoney = mine.role === 'owner' || mine.role === 'frontdesk';
       const results = await Promise.all([
         supabase.from('staff').select('*').eq('clinic_id', clinic.id).order('created_at'),
         supabase.from('patients').select('*').eq('clinic_id', clinic.id).order('created_at', { ascending: false }),
         supabase.from('appointments').select('*').eq('clinic_id', clinic.id).order('scheduled_on'),
         supabase.from('consultations').select('*').eq('clinic_id', clinic.id).order('visited_on', { ascending: false }),
-        supabase.from('invoices').select('*').eq('clinic_id', clinic.id).order('issued_on', { ascending: false }),
+        readsMoney
+          ? supabase.from('invoices').select('*').eq('clinic_id', clinic.id).order('issued_on', { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
         optional(supabase.from('day_closes').select('*').eq('clinic_id', clinic.id).order('closed_on', { ascending: false })),
         optional((mine.role === 'doctor'
           ? supabase.from('reminders').select('*').eq('clinic_id', clinic.id).neq('kind', 'balance').neq('kind', 'invoice')

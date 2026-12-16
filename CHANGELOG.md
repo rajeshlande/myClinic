@@ -3,6 +3,127 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.89.0] — 2026-12-16 · schema 50
+
+**The sign-in stopped asking for money it could not see, the first screen stopped re-measuring itself when the
+font arrived, and the repository grew the two guards that would have caught the performance audit's numbers
+before a person did.** No schema change, no migration, no RPC: the database is the one 1.88.0 expects.
+
+The measurements came from `PERFORMANCE-AUDIT-2026-12-15.md`, which profiled the live site and the demo
+workspace before any of this was written. Three of its findings are cheap enough to land first and are in this
+release; the rest are scheduled 1.89.1 → 1.92.1 in `IMPLEMENTATION-PLAN-1.89-1.92.md`.
+
+### 1. A doctor's sign-in no longer asks for invoices
+
+`store.jsx` loads a clinic by firing ten reads in parallel. One of them is the invoice table, and
+`invoices_read` admits only the owner and the front desk — so for a doctor the request could only ever come
+back empty, after the database had evaluated the policy **once per row**. `perf/doctor-invoices.mjs` measures
+it on the schema as it ships, with both roles in the same clinic and six thousand invoices:
+
+| signed in as | the invoice read |
+|---|---|
+| **doctor** | **93.1 ms → 0 rows** — the request this release stops making |
+| front desk | 514.3 ms → 6,000 rows — unchanged, and Phase 7's problem |
+| no policy at all | 12.7 ms → 6,000 rows — the floor |
+
+A doctor paid 93 ms of every sign-in for rows the policy could only refuse. (The audit recorded 48 ms for the
+same shape; `invoices_read` has since gained a `can_access_branch` clause, which is one more function call per
+row, and this is a different machine. The direction and the cause are the same.)
+
+The read is now skipped for a role that cannot use it, which is the shape `reminders` has had since the
+doctor's `neq` filter:
+
+```js
+const readsMoney = mine.role === 'owner' || mine.role === 'frontdesk';
+…
+readsMoney
+  ? supabase.from('invoices').select('*')…
+  : Promise.resolve({ data: [], error: null }),
+```
+
+The placeholder matters more than the ternary. The ten results are unpacked **by index** — `results[4]` is
+invoices, `results[8]` is branches — so replacing the element with a shorter array would have moved every row
+one slot and quietly handed invoices' contents to `day_closes`. `tests/signin-fanout.test.mjs` holds that:
+ten slots, eleven `from(` calls (the reminders slot has one per role), every `results[N]` inside the range,
+invoices still from slot 4, and the placeholder falsy for `error` so `results.find((r) => r.error)` cannot
+mistake it for a failure. A fifth test reads the role list out of `invoices_read` in `schema.sql` and fails if
+the gate and the policy ever disagree — the day the policy widens, the fan-out has to follow.
+
+### 2. The dashboard no longer shifts when the font arrives
+
+The audit attributed the workspace's **CLS 0.3133** to data landing at t≈10 s. Three probes later, that
+attribution is wrong, and the correction is the interesting part of this entry.
+
+| probe | what it showed |
+|---|---|
+| `perf/cls-probe.py` | a cold visit has **no** shift at all; the dashboard's nodes do not exist before the entry chunk runs |
+| `perf/cls-probe2.py` | **0.313317** on three visits, one shift, sources `SECTION.card.pad`, `DIV.grid.kpis`, `DIV.split`, `DIV.kpi`, `DIV.kpi.accent` |
+| `perf/cls-probe3.py` | `load` 9,578 · every dashboard node first in DOM **9,892** · the shift **10,146** · `inter-latin` woff2 **9,643 → 10,032** · `fonts-loadingdone` **10,624** |
+
+Every card appears in a single render and the shift fires 254 ms later, right as the web font finishes. The
+page was laid out with the fallback and re-measured with Inter — a **post-render font swap**, not a store
+update. So the plan's fix (reserve the KPI cards' height) was not built: it would have hidden the symptom and
+left a gap. The fix is to have the font in flight before the stylesheet asks for it — `vite.config.js` now
+gains a `fontPreload()` plugin that reads the hashed names out of the finished bundle and writes the two
+`<link rel="preload" as="font">` tags for the **latin subsets of Inter and Manrope** (47 KB and 24 KB, inside
+the 100 KB font budget). The extended subsets are deliberately not preloaded: 154 KB of fonts to fix a 0.31
+shift would pay the bill twice, and Phase 2 is where the subsets get sorted.
+
+Measured with `perf/measure.py`, same device, same throttling, same tree:
+
+| | before | after |
+|---|---|---|
+| dashboard, 4G + 4× CPU | **CLS 0.3133** | **CLS 0** — three runs, one shift became none |
+| font bytes on that route | 133 KB, arriving after first paint | 154 KB, arriving at 1.9–2.4 s — before the route renders |
+
+The plugin warns rather than fails if the build stops producing both files, because a silent absence would
+look exactly like a fix.
+
+### 3. A budget the release gate can fail
+
+There was no performance budget anywhere in the repository, which is how **≈471 KB of gzipped JavaScript**
+reached the first paint one release at a time. `scripts/perf-budget.mjs` measures the built tree — what
+`index.html` actually makes the browser fetch, gzipped, not `dist/` in total — and `npm run check:pages`
+(already a gate, already running after `npm run build`) fails on a breach:
+
+```
+✓ initial JS 464.4 KB gzip across 9 files (target 200.0 KB, ceiling 480.0 KB)
+✓ initial CSS 38.8 KB gzip (target 50.0 KB)
+✓ 13 font files, largest 83.1 KB (budget 100.0 KB), 2 preloaded
+! initial JavaScript (gzip) is 464.4 KB — inside the ceiling, over the 200.0 KB target
+```
+
+Two numbers, on purpose. The **ceiling** is today's weight plus headroom and it is the blocking one — a
+release that makes the bundle worse fails. The **target** is the checklist's 200 KB and it is a warning
+until Phase 3 brings the entry chunk down, because a gate that is red on the day it is written gets muted,
+and then nothing is watched. A lazy chunk that `index.html` does not preload is not charged to the first
+paint, a missing chunk is named rather than thrown, and `tests/perf-budget.test.mjs` proves all of it on
+throwaway build trees. Proving the failure by hand: appending 280 KB of incompressible bytes to the entry
+chunk takes the gate from exit 0 to exit 1 with *"initial JavaScript (gzip) is 762.0 KB — over the 480.0 KB
+ceiling (this release made it worse)"*.
+
+### 4. Lighthouse runs on `main`, and warns
+
+`.github/workflows/perf.yml` builds the app and runs `npx --package=@lhci/cli lhci autorun` against
+`dist/`, three runs, mobile. `lighthouserc.json` asserts the numbers Phase 3 is meant to reach —
+performance ≥ 90, LCP ≤ 2.5 s, CLS ≤ 0.1, TBT ≤ 200 ms, no unused JavaScript — as `warn`, for the same
+reason: the live site scores **76** today and the point of this release is to start recording, not to turn a
+backlog into a red build. Phase 3 flips them to `error` in the commit that brings the number down.
+
+`main` only, for the reason `design.yml` learned at 1.87.2: `push:` without a branch is every ref, and a
+release push would start one identical run per tag. Both actions are pinned to a commit SHA with their
+version in a comment, which `npm run check:contributing` checks.
+
+Run locally it reports **77 / 55 / 61** across the three runs, CLS 0.000 every time, on a machine with no
+throttling and a cold cache — which is exactly why the numbers live in the log rather than in this sentence.
+
+### What did not change
+
+No schema, no RPC, no policy, no seed, no route, `SCHEMA_VERSION` stays 50. The sign-in payload (17.9 MB
+raw on the audit's clinic), the 471 KB entry, the font subsets, the route splitting, the cache headers, the
+set-based RLS rewrite and field monitoring are the remaining seven phases, in that order, each with its own
+release and its own numbers.
+
 ## [1.88.0] — 2026-12-15 · schema 50
 
 **Three things a visitor could see were wrong, and none of them were in the clinic's workspace.** The marketing page

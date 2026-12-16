@@ -1,0 +1,73 @@
+name: Performance
+
+# The synthetic half of the performance guard (1.89.0).
+#
+# WHY IT IS A WORKFLOW. PERFORMANCE-AUDIT-2026-12-15.md measured the live product at Lighthouse **76**
+# with ≈471 KB of gzipped JavaScript before the first paint, and the repository had no performance gate
+# of any kind — no budget, no Lighthouse run, no field data. This is the gate that would have noticed,
+# and `scripts/perf-budget.mjs` (wired into the `pages` release gate) is the half that runs on every
+# terminal without a browser.
+#
+# WHY IT WARNS INSTEAD OF FAILING, FOR NOW. The budgets in `lighthouserc.json` are the numbers Phase 3
+# is meant to reach (performance ≥ 90, LCP ≤ 2.5 s, TBT ≤ 200 ms, no unused JavaScript). They fail today
+# by design: a gate that is red the day it is written gets muted, and then nothing is watched. So each
+# assertion is `warn`, the report lives in the run, and Phase 3 flips them to `error` in the same commit
+# that brings the number down — with the before/after in the CHANGELOG.
+#
+# WHY `main` ONLY. Same reason as `design.yml` (1.87.2): `push:` without a branch means every ref, so a
+# release push started one identical run per tag. This repository is worked directly on `main`, and no
+# pull-request run is wanted either — add `pull_request:` back here when that changes.
+#
+# ONE URL, DELIBERATELY. `lhci` audits the built landing page from `dist/`, served locally — a repeatable
+# number for the route every visitor sees first. The workspace route needs a session, so it is measured
+# in `perf/measure.py` instead, which drives a real browser with a demo workspace.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lighthouse:
+    name: Lighthouse (mobile, 3 runs, median)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      # The artefact Lighthouse measures is the one that ships: same command, same base path.
+      - name: Build
+        run: npm run build
+
+      # The budget gate runs first because it is fast and browser-free, and a breach there is a
+      # regression in this release rather than a backlog item.
+      - name: Bundle budgets
+        run: node scripts/perf-budget.mjs
+
+      # `--package=@lhci/cli` (unscoped `lhci` on npm is a different package). Warnings do not fail
+      # this step; the report is printed to the log and written to .lighthouseci/.
+      - name: Lighthouse
+        run: npx --yes --package=@lhci/cli lhci autorun
+
+      # The HTML report is left on disk on purpose: uploading it would add a third action to pin, and
+      # the thing that must survive is the number, which is in the log. Add an
+      # `actions/upload-artifact` step here (pinned to a commit SHA, with its version in a comment)
+      # when somebody wants to look at the report rather than the assertions.
+      - name: Assertions in the log
+        if: always()
+        run: |
+          if [ -d .lighthouseci ]; then
+            for f in .lighthouseci/*.json; do
+              [ -f "$f" ] || continue
+              node -e "const r=require('./$f');const a=r.audits;console.log('$f', 'performance', Math.round(r.categories.performance.score*100), '| LCP', a['largest-contentful-paint'].displayValue, '| TBT', a['total-blocking-time'].displayValue, '| CLS', a['cumulative-layout-shift'].displayValue);"
+            done
+          fi
