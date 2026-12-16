@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getSupabase, supabaseConfigured } from './supabase.js';
 import { useClient } from './use-client.js';
 import { makeDemoWorkspace } from './demo-data.js';
@@ -21,6 +21,9 @@ import {
 } from './branch-scope.mjs';
 import { rememberError } from './errors.mjs';
 import { noteFault } from './global-errors.mjs';
+// The context object and the hook: a file with no other imports, so reading the store cannot pull this
+// module onto the marketing page's critical path. store-context.js carries the whole why.
+import { StoreContext } from './store-context.js';
 import { bootPlan } from './session-identity.mjs';
 import { useWarmStart } from './use-warm-start.js';
 import { clinicSlug } from './booking-slug.mjs';
@@ -66,8 +69,6 @@ async function createOwnProfile(user) {
   }
   return data ?? null;
 }
-
-const StoreContext = createContext(null);
 
 const emptyState = {
   clinic: null, profile: null, staff: [], patients: [], appointments: [], consultations: [],
@@ -1291,8 +1292,5 @@ export function StoreProvider({ children, session }) {
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 
-export function useStore() {
-  const ctx = useContext(StoreContext);
-  if (!ctx) throw new Error('useStore must be used inside <StoreProvider>');
-  return ctx;
-}
+/** Re-exported for the ~20 screens that already import it from here. see store-context.js. */
+export { useStore } from './store-context.js';

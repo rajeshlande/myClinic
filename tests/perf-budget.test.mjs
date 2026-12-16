@@ -112,7 +112,7 @@ test('over the target but inside the ceiling is a warning, not a failure', () =>
     });
     assert.deepEqual(problems, [], 'the backlog is not this release\'s failure');
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /inside the ceiling, over the 200\.0 KB target/);
+    assert.match(warnings[0], /inside the ceiling, over the 160\.0 KB target/);
   } finally { done(); }
 });
 

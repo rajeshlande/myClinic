@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { useAuth } from './lib/auth-context.jsx';
-import { StoreProvider, useStore } from './lib/store.jsx';
+import { useStore } from './lib/store-context.js';
 import { tabTitleFor } from './lib/page-title.mjs';
 import { Spinner } from './components/ui.jsx';
 import { RequireCapability } from './components/RequireCapability.jsx';
@@ -29,6 +29,22 @@ import { RequireCapability } from './components/RequireCapability.jsx';
  * fallback is the product's own spinner (`<Loading/>`), never a blank frame.
  */
 import Landing from './pages/Landing.jsx';
+
+/**
+ * The store is a chunk, not part of the entry (1.93.0 — Phase 9).
+ *
+ * The data layer is 62 KB of source: indexes over patients, appointments, invoices and the day book,
+ * with the offline mirror and the confirmed-write gateway behind it. Until 1.93.0 it was imported
+ * statically here, so a stranger reading the marketing page downloaded and evaluated all of it — a page
+ * with no clinic behind it — and that was most of the entry chunk's 77.0 KB gzipped.
+ *
+ * `loadShell()` is called during render for a route that has a clinic, so the fetch starts at the same
+ * moment the old static import would have been parsed, and a workspace load pays a chunk that is
+ * already cached after the first visit. The public pages never call it at all.
+ */
+let shellPromise = null;
+const loadShell = () => (shellPromise ??= import('./lib/store-shell.jsx'));
+const StoreShell = lazy(loadShell);
 
 const Login = lazy(() => import('./pages/Login.jsx'));
 const Signup = lazy(() => import('./pages/Signup.jsx'));
@@ -187,10 +203,44 @@ function PublicScreen() {
  */
 const PUBLIC_SCREEN = /^\/(book(\/|$)|booking\/|board(\/|$)|sample(\/|$))/;
 
+/**
+ * Screens that need a clinic-less app shell, and therefore neither the store nor the data gate (1.93.0).
+ *
+ * These are the pages a stranger sees first: the marketing page (which is also the LCP route, and stays
+ * eager for exactly that reason), its pricing anchor, and the notice at collection. None of them reads a
+ * patient, an appointment or an invoice — `Landing.jsx` and `Privacy.jsx` do not call `useStore()` at all
+ * — so none of them should wait for the module that can.
+ *
+ * The public booking screens are a sibling case with the same reasoning and their own comment above
+ * `PublicScreen`: a patient opening a link at 9pm must not watch the clinic's workspace load.
+ */
+const STORE_FREE_SCREEN = /^\/($|pricing|privacy)$/;
+
 export default function App() {
   const { pathname } = useLocation();
   if (PUBLIC_SCREEN.test(pathname)) return <PublicScreen />;
+  if (STORE_FREE_SCREEN.test(pathname)) return <StoreFreeScreens />;
+  // A staff route: start the store's chunk now, not when the boundary first renders. The promise is
+  // memoised and `lazy()` has the same one, so this begins the download during this render rather than
+  // one tick later, and nothing is fetched twice.
+  loadShell();
   return <ClinicApp />;
+}
+
+/** The marketing page, its pricing anchor and the privacy notice — no store, no session, no gate. */
+function StoreFreeScreens() {
+  return (
+    <>
+      <ScrollToTop />
+      <DocumentTitle />
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/pricing" element={<Landing anchor="pricing" />} />
+        {/* The notice at collection (SEC-12): public, store-free, no session needed. */}
+        <Route path="/privacy" element={<Page><Privacy /></Page>} />
+      </Routes>
+    </>
+  );
 }
 
 function ClinicApp() {
@@ -198,12 +248,11 @@ function ClinicApp() {
   if (loading) return <Loading />;
 
   return (
-    <StoreProvider session={session}>
-      <ScrollToTop />
-      <WorkspaceTitle />
-      <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route path="/pricing" element={<Landing anchor="pricing" />} />
+    <Page label="Opening your clinic…">
+      <StoreShell session={session}>
+        <ScrollToTop />
+        <WorkspaceTitle />
+        <Routes>
         <Route path="/login" element={<Page label="Opening the sign-in page…"><Login /></Page>} />
         <Route path="/signup" element={<Page label="Opening the sign-up page…"><Signup /></Page>} />
         <Route path="/forgot-password" element={<Page><ForgotPassword /></Page>} />
@@ -212,8 +261,6 @@ function ClinicApp() {
             renders, so the person sets a password they have never had and the claim happens with it. */}
         <Route path="/join" element={<Page label="Opening your invitation…"><Join /></Page>} />
         <Route path="/setup" element={<Page><Setup /></Page>} />
-        {/* The notice at collection (SEC-12): public, store-free, no session needed. */}
-        <Route path="/privacy" element={<Page><Privacy /></Page>} />
         <Route path="/onboarding" element={<Page><Onboarding /></Page>} />
         <Route path="/boardui-spike" element={<Page><BoardSpike /></Page>} />
 
@@ -255,7 +302,8 @@ function ClinicApp() {
         <Route path="/day-close/:iso" element={<RequireCapability capability="day:close"><Suspense fallback={<Loading />}><DayCloseReport /></Suspense></RequireCapability>} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </StoreProvider>
+        </Routes>
+      </StoreShell>
+    </Page>
   );
 }

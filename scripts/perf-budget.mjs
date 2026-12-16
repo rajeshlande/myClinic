@@ -36,14 +36,16 @@ export const BUDGETS = {
     //   path and measured **196.3 KB**, which is under the 200 KB target the checklist asks for — so the
     //   target becomes the ceiling in the same commit, as this file's rule says. A release that
     //   re-imports the SDK, a screen or an encoder statically now fails here rather than quietly handing
-    //   back the gain.
-    initialJs: 200 * KB,
+    //   back the gain. 1.93.0 took the **store** off the boot path — 62 KB of source that only a route with
+    //   a clinic behind it needs — and measured **141.5 KB**, so the ceiling follows it down again, to
+    //   160 KB: 18 KB of headroom, which is one small feature, not one screen.
+    initialJs: 160 * KB,
     initialCss: 45 * KB,
   },
   target: {
-    // The aspiration and the ratchet are the same number now. The next phase that measures a lower floor
-    // — Phase 7 does not, Phase 8 might — moves both.
-    initialJs: 200 * KB,
+    // The aspiration and the ratchet are the same number now. Phase 7 and Phase 8 did not move it; Phase 9
+    // (1.93.0) did, by taking the data layer off the boot path.
+    initialJs: 160 * KB,
     initialCss: 50 * KB,
     largestFont: 100 * KB,
     // Every woff2 in the build, not just the ones the first paint fetches: 1.89.1 replaced twelve

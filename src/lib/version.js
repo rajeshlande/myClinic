@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.92.1';
+export const APP_VERSION = '1.93.0';
 export const SCHEMA_VERSION = 51;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.93.0', date: '2026-12-20', schema: 51,
+    highlights: [
+      'The app opens faster on the page a stranger sees first: the marketing page no longer downloads the machinery that reads a clinic\u2019s patients, appointments and bills. That is roughly a third less JavaScript before anything paints.',
+      'Measured, not estimated: the initial download went from 198 KB to 141 KB compressed, and the time the browser spends busy went from a quarter of a second to under a tenth on the same measurement.',
+      'Nothing in the app changes to use. Signing in, the dashboard and every screen still load the same data \u2014 the difference is that a phone at the booking link stops paying for it.',
+    ],
+  },
   {
     version: '1.92.1', date: '2026-12-19', schema: 51,
     highlights: [

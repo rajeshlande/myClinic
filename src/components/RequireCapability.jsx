@@ -1,6 +1,8 @@
 import { Navigate, useLocation } from 'react-router';
 import { Lock } from 'lucide-react';
-import { useStore } from '../lib/store.jsx';
+// From the seam, not from store.jsx: this component is eager (App.jsx imports it), and importing the
+// data layer here is what used to put 32 KB gzipped of it on the marketing page's critical path.
+import { useStore } from '../lib/store-context.js';
 import { can, landingRouteFor, ROLE_LABEL } from '../lib/permissions.js';
 import { Badge, Button, Card } from './ui.jsx';
 

@@ -95,13 +95,23 @@ test('the entry chunk is the first paint, not the product', () => {
   const initial = [...new Set([...html.matchAll(/(?:src|href)="\.\/assets\/([^"]+\.js)"/g)].map((m) => m[1]))];
   const bytes = initial.reduce((sum, file) => sum + gzipSync(readFileSync('dist/assets/' + file), { level: 9 }).length, 0);
 
-  // 471 KB before this release. The number below is a ratchet at the measured weight plus headroom, not a wish:
-  // the budget's 200 KB target waits for Phase 6, which takes Supabase off the boot path.
-  assert.ok(bytes < 280 * 1024, 'initial JavaScript is ' + (bytes / 1024).toFixed(1) + ' KB gzip - over the 280 KB ratchet');
-  assert.ok(bytes > 150 * 1024, 'a number this low means a measurement broke, not that the app got smaller');
+  // 471 KB before 1.90.0. The ratchet is the measured weight plus headroom, not a wish: 247.8 KB after the
+  // route split, 196.3 KB after 1.91.1 took the SDK off the boot path, and **141.5 KB** after 1.93.0 took
+  // the store off it — which is what the floor below moved for. The floor's job is to catch a broken
+  // measurement (a regex that matches nothing reads as 0 KB and would otherwise pass), so it sits well
+  // under the measurement rather than at it.
+  assert.ok(bytes < 200 * 1024, 'initial JavaScript is ' + (bytes / 1024).toFixed(1) + ' KB gzip - over the 200 KB ratchet');
+  assert.ok(bytes > 100 * 1024, 'a number this low means a measurement broke, not that the app got smaller');
 
   const chunks = assets.filter((f) => f.endsWith('.js'));
   assert.ok(chunks.length >= 25, 'only ' + chunks.length + ' JavaScript chunks - the screens are not split');
+
+  // 1.93.0's claim, and the one that would quietly regress: the data layer is a chunk of its own and the
+  // entry does not pull it back. Written against the build, because a static `import` anywhere in the
+  // entry graph — including a one-line `useStore` import in a small component — puts it back.
+  const storeChunk = chunks.find((f) => f.startsWith('store-'));
+  assert.ok(storeChunk, 'the store is not a chunk - it is back in the entry chunk');
+  assert.ok(!initial.includes(storeChunk), 'the entry preloads the store: the marketing page is paying for it again');
   const entry = initial.find((f) => f.startsWith('index-'));
   assert.ok(statSync('dist/assets/' + entry).size < 400 * 1024,
     'the entry chunk is ' + (statSync('dist/assets/' + entry).size / 1024).toFixed(0) + ' KB raw - the screens came back');
@@ -114,7 +124,7 @@ test('the guard on the split runs where a person will see it', () => {
   // Lowered twice: 280 KB when 1.90.0's splitting earned it, and 200 KB when 1.91.1 took the Supabase SDK
   // off the boot path and measured under the target — a reached target becomes the ceiling, in the same
   // commit, which is the rule this file has always stated.
-  assert.ok(budget.includes('initialJs: 200 * KB'), 'the ceiling is the target 1.91.1 reached');
+  assert.ok(budget.includes('initialJs: 160 * KB'), 'the ceiling is the target 1.93.0 reached');
   assert.ok(!budget.includes('initialJs: 280 * KB'), 'and the old ceiling is gone, not forgotten beside it');
   const out = execFileSync(process.execPath, ['scripts/check-pages.mjs'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.ok(/initial JS [\d.]+ KB gzip/.test(out));

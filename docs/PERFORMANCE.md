@@ -17,9 +17,10 @@ is a hypothesis and is labelled as one.
 
 Both are intentionally **warn-only for the target and blocking for the ceiling**:
 
-- **ceiling** — today's weight plus headroom, lowered to **280 KB** in 1.90.0, the release that took the initial
-  JavaScript from 464.4 KB to 248 KB, so a later release cannot hand that back by statically importing one
-  screen. It was 480 KB when this phase started. Exceeding it fails. This is the ratchet that stops the bundle
+- **ceiling** — today's weight plus headroom, lowered to **280 KB** in 1.90.0 (which took the initial JavaScript from
+  464.4 KB to 248 KB), to **200 KB** in 1.91.1 (which took the Supabase SDK off the boot path), and to **160 KB** in
+  1.93.0 (which took the store off it, and measured 141.5 KB) — so a later release cannot hand any of that back by
+  statically importing one screen. It was 480 KB when this phase started. Exceeding it fails. This is the ratchet that stops the bundle
   drifting upwards one release at a time, which is how it got to ≈471 KB of JavaScript without anybody
   noticing.
 - **target** — what the checklist asks for (200 KB JS, 50 KB CSS, 100 KB per font, Lighthouse ≥ 90, LCP ≤
@@ -297,6 +298,45 @@ fonts loaded              10,624 ms
 
 The page is laid out with the fallback and re-measured with Inter. The fix is to make the font arrive before
 the first paint, not to reserve space for data that was already there.
+
+## The entry chunk, 1.93.0
+
+The data layer left the boot path. `store.jsx` — 62 KB of source, the indexes over patients, appointments, invoices
+and the day book, with the offline mirror and the confirmed-write gateway behind it — was imported statically by
+`App.jsx`, so a stranger reading the marketing page downloaded and evaluated all of it. It is now reached only through
+a dynamic `import()` (`src/lib/store-shell.jsx`), rendered for a route that has a clinic behind it; `/`, `/pricing` and
+`/privacy` never ask for it, and neither do the public booking screens, which left the shell in 1.90.0 for the same
+reason.
+
+Baseline and result, the same harness on the same machine — Lighthouse 12 mobile, three runs, `npx @lhci/cli lhci
+autorun` against a locally served `dist/`:
+
+| | 1.92.1 (before) | 1.93.0 (after) | checklist |
+|---|---|---|---|
+| initial JavaScript | 198.4 KB gz / 14 files | **141.5 KB gz / 12 files** | ≤ 200 KB ✓ |
+| entry chunk | 77.0 KB gz | **23.9 KB gz** | — |
+| `store-*.js` chunk | — (in the entry) | 44.8 KB gz, staff routes only | — |
+| Lighthouse performance | 86 / 87 / 89 | **94 / 95 / 95** | ≥ 90 ✓ |
+| total blocking time | 259 / 302 / 356 ms | **48 / 73 / 97 ms** | ≤ 200 ms ✓ |
+| largest contentful paint | 3.06 / 3.10 / 3.13 s | **2.68 / 2.84 / 2.95 s** | ≤ 2.5 s ✗ |
+| first contentful paint | 905–928 ms | 906–932 ms | — |
+| bytes on the wire | 310–314 KB | 254–257 KB | ≤ 380 KB ✓ |
+| cumulative layout shift | 0 | 0 | ≤ 0.1 ✓ (blocking) |
+
+**The row that did not move far enough, on purpose.** LCP is 2.68–2.95 s against 2.5 s. Nothing about the store is left
+to take out; what remains is `react-dom`'s own evaluation (99.6 KB gz) and the marketing page's first render, both under
+4× CPU throttling. The two levers that would move it, named so the next release does not have to rediscover them:
+
+1. **The boot-time providers.** `AuthProvider`, `PWAWidgets`, `FaultWatcher` and the offline banner all mount for a
+   page that has no session. Deferring them on a store-free route to `requestIdleCallback` would take work off the
+   critical path — and would cost something real: the fault ring would be blind for the first second, and a signed-in
+   owner would see the marketing page before the app knows who they are.
+2. **A static hero in `index.html`.** The LCP element is the hero `<h1>` (`div.marketing > header.mk-hero > h1.mk-h1`),
+   which only exists once React renders. Painting it as markup in the boot skeleton would make LCP ≈ FCP (~0.9 s), at
+   the price of the same words living in two places — which is testable, and would have to be tested, because that is
+   exactly the kind of duplicate that drifts.
+
+Neither is in 1.93.0. The ceiling moved from 200 KB to **160 KB** in this commit, because the target was reached.
 
 ## Field data, 1.92.1
 

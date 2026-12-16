@@ -3,6 +3,60 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.93.0] — 2026-12-20 · schema 51
+
+**The data layer left the boot path.** A stranger reading the marketing page used to download and evaluate the
+clinic's store — 62 KB of source that builds indexes over patients, appointments, invoices and the day book, plus the
+offline mirror and the confirmed-write gateway behind it — on a page with no clinic, no patients and no session. It is
+now a chunk of its own, fetched only for a route that has a clinic behind it.
+
+Measured, before and after, on the same machine and the same harness (Lighthouse 12, mobile emulation, three runs
+against a locally served `dist/`; `npx @lhci/cli lhci autorun`):
+
+| | 1.92.1 | 1.93.0 |
+|---|---|---|
+| initial JavaScript (gzip, 12 files) | **198.4 KB** | **141.5 KB** |
+| entry chunk | 77.0 KB gz | **23.9 KB gz** |
+| Lighthouse performance | 86 / 87 / 89 | **94 / 95 / 95** |
+| total blocking time | 259 / 302 / 356 ms | **48 / 73 / 97 ms** |
+| largest contentful paint | 3.06 / 3.10 / 3.13 s | **2.68 / 2.84 / 2.95 s** |
+| bytes on the wire | 310 KB | **254 KB** |
+
+**The blocking time is the part to read twice**: 259–356 ms → 48–97 ms, against the 200 ms the checklist asks for, and
+against the plan's own target of "TBT ≤ 200 ms". It fell because the browser no longer parses and evaluates the data
+layer before it can paint a marketing page.
+
+**LCP is 2.68–2.95 s and still over the 2.5 s row.** Said plainly rather than rounded: what is left is React's own
+evaluation (99.6 KB gzip of `react-dom`) plus the marketing page's render, and the next lever is not the store — it is
+either the boot-time providers (`AuthProvider`, `PWAWidgets`, `FaultWatcher`, the offline banner) deferring themselves
+on a route with no session, or a static hero in `index.html` so the first paint is the LCP. Neither is in this release,
+and `docs/PERFORMANCE.md` says so in the same words.
+
+### Why the seam is where it is
+
+`src/lib/store-context.js` holds the context object and `useStore()` — a file with no imports but React. `store.jsx`
+imports the context from it, `App.jsx` imports only the hook, and the provider itself is reached through
+`src/lib/store-shell.jsx` by a dynamic `import()`. The route table is unchanged: the store is a *boundary*, not a
+different router.
+
+Three routes do not get the boundary at all — `/`, `/pricing` and `/privacy` — because they are the pages a stranger
+sees and none of them reads a patient, an appointment or an invoice. They sit in `StoreFreeScreens`, next to the
+public booking screens that have escaped the staff shell since 1.90.0 for the same reason.
+
+**The mistake this shape prevents** is the one that would have undone it silently: `RequireCapability.jsx` is eager and
+imported `useStore` from `store.jsx`, which puts the whole data layer back on the critical path without any test going
+red. It now imports the hook from the seam, and `tests/route-splitting.test.mjs` asserts against the **build** that a
+`store-*.js` chunk exists, that `index.html` does not preload it, and that initial JavaScript is under a ratchet that
+moved from 280 KB to 200 KB in this commit.
+
+**Proved in a browser, both directions** (`npm run qa:store`, `scripts/qa/store-boot.mjs`): `/` never requests the
+store chunk and paints 4,347 characters of marketing page · `/privacy` never requests it either and the notice renders ·
+`/app/dashboard` **does** request it and then paints the dashboard. The middle one matters because "nothing was
+fetched" is also what a broken router looks like, and this repository has shipped that once.
+
+The budget ceiling followed the measurement down, in the same commit, as this repository's rule requires: **160 KB**
+(target and ceiling), 18 KB of headroom. Tests 1,564 · gate 13/13.
+
 ## [1.92.1] — 2026-12-19 · schema 51
 
 **The app now measures its own speed on the clinic's device — and transmits nothing at all.** Phase 8 of

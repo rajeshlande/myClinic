@@ -53,6 +53,8 @@ export const NOT_GATES = {
   'qa:live': 'needs a live Supabase project',
   'qa:vitals': 'needs Playwright and a browser — optional by design, like PGlite; the shapes it checks are '
     + 'asserted in tests/vitals.test.mjs, and docs/PERFORMANCE.md records what it printed for 1.92.1',
+  'qa:store': 'needs Playwright and a browser — optional, like qa:vitals. The build-side half of its claim '
+    + '(a store chunk exists and index.html does not preload it) is asserted in tests/route-splitting.test.mjs',
   'boardui:add': 'a scaffolding command',
   'boardui:init': 'a scaffolding command',
   sbom: 'writes the SBOM; tests/privacy.test.mjs already proves it is reproducible from the tree',
