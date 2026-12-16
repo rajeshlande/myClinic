@@ -7,7 +7,7 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.94.0';
+export const APP_VERSION = '1.94.1';
 export const SCHEMA_VERSION = 51;
 
 /** Injected by vite.config.js define(). */
@@ -22,6 +22,14 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.94.1', date: '2026-12-21', schema: 51,
+    highlights: [
+      'A build fix, not a product change: nothing in the app behaves differently. Worth shipping because it was stopping every release since 1.90.0 from reaching the site.',
+      'One of the checks that runs before a release needs a finished build to read, but it was being run before the build existed \u2014 so it passed on a developer\u2019s machine, where an old build was lying around, and failed on the machine that deploys.',
+      'The check now reads the wiring instead (and the finished build is inspected where it actually exists), so the automation can do its job again.',
+    ],
+  },
   {
     version: '1.94.0', date: '2026-12-21', schema: 51,
     highlights: [

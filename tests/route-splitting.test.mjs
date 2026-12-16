@@ -117,7 +117,7 @@ test('the entry chunk is the first paint, not the product', () => {
     'the entry chunk is ' + (statSync('dist/assets/' + entry).size / 1024).toFixed(0) + ' KB raw - the screens came back');
 });
 
-test('the guard on the split runs where a person will see it', () => {
+test('the guard on the split runs where a person will see it', (t) => {
   // The budget gate runs after every build. It has to know about the ratchet, or the next release can hand the
   // 224 KB back without a red line anywhere.
   const budget = readFileSync('scripts/perf-budget.mjs', 'utf8');
@@ -126,6 +126,31 @@ test('the guard on the split runs where a person will see it', () => {
   // commit, which is the rule this file has always stated.
   assert.ok(budget.includes('initialJs: 160 * KB'), 'the ceiling is the target 1.93.0 reached');
   assert.ok(!budget.includes('initialJs: 280 * KB'), 'and the old ceiling is gone, not forgotten beside it');
-  const out = execFileSync(process.execPath, ['scripts/check-pages.mjs'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  assert.ok(/initial JS [\d.]+ KB gzip/.test(out));
+
+  // WHERE the guard runs is the other half of the claim, and it is asserted from the wiring rather than by
+  // running it — because this suite runs *before* the build in CI (`npm test` is step one of both ci.yml and
+  // pages.yml) and `check-pages.mjs` refuses a tree with no `dist/`. Until 1.94.1 this test spawned it
+  // unconditionally: green on a developer's machine, where `dist/` is usually lying around from a previous
+  // build, and red on every runner since 1.90.0 — which is what silently stopped GitHub Pages from deploying
+  // 1.90.1 through 1.94.0. A test that needs another step's output is not a test of this step.
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+  assert.equal(pkg.scripts['check:pages'], 'node scripts/check-pages.mjs',
+    'the pages script must run the budget, or the gate has nothing to run');
+
+  const gate = readFileSync('scripts/release-gate.mjs', 'utf8');
+  const order = [...gate.matchAll(/^\s*\[\s*'(\w+)'\s*,/gm)].map((m) => m[1]);
+  assert.ok(order.includes('pages'), 'the budget is not one of the release gate steps');
+  assert.ok(order.indexOf('build') !== -1 && order.indexOf('build') < order.indexOf('pages'),
+    'the budget gate must run after the build — it reads the built tree, and before the build there is none');
+
+  // And when the tree *is* built — a developer's second run, or the `pages` gate itself — prove the thing the
+  // wiring exists for: it prints the measurement, and it prints it in kilobytes rather than passing quietly.
+  let out = null;
+  try {
+    out = execFileSync(process.execPath, ['scripts/check-pages.mjs'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch {
+    // No dist/: the wiring above is the assertion, and the post-build `pages` gate runs this for real.
+    t.diagnostic('dist/ is not built in this run — the budget itself is asserted by the `pages` gate after the build');
+  }
+  if (out !== null) assert.ok(/initial JS [\d.]+ KB gzip/.test(out), 'the budget must report what it measured');
 });

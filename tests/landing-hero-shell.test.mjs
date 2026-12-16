@@ -124,18 +124,12 @@ test('index.html loads it before the app, in that order', () => {
 });
 
 test('the built page puts it in front of the entry, not beside it', () => {
-  // The build half. If `rollupOptions.input` loses the second entry the chunk disappears; if the tag plugin
-  // stops matching, the file is emitted and never executed — which looks exactly like a working build until
-  // somebody measures LCP again.
-  let html;
-  try {
-    html = readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
-  } catch {
-    assert.ok(true, 'dist/ is not built in this run; the post-build gates cover it');
-    return;
-  }
-  const hero = html.search(/<script[^>]*src="\.\/assets\/hero-boot-[^"]*\.js"/);
-  const entry = html.search(/<script[^>]*src="\.\/assets\/index-[^"]*\.js"/);
-  assert.ok(hero > 0, 'no hero-boot script tag in the built page');
-  assert.ok(entry > hero, 'the hero shell is not ahead of the entry in the built page');
+  // The build half, asserted where the build has happened. `npm test` runs before `npm run build` in both
+  // ci.yml and pages.yml, so a test that reads dist/ passes on a laptop with a stale build and fails on every
+  // runner — the 1.90.0 → 1.94.0 mistake, which silently stopped GitHub Pages deploying. `scripts/check-pages.mjs`
+  // runs after the build, in CI and in `npm run verify`, so that is where the built tree is inspected.
+  const gate = readFileSync(new URL('../scripts/check-pages.mjs', import.meta.url), 'utf8');
+  assert.match(gate, /hero-boot-[^"]*\.js/, 'the post-build gate must look for the shell in the built page');
+  assert.match(gate, /entryTag < heroTag|hero-boot script is listed after the entry/,
+    'and it must check the order, because a tag after the entry is a shell that paints into a cleared #root');
 });

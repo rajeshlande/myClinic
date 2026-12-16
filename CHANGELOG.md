@@ -3,6 +3,53 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.94.1] — 2026-12-21 · schema 51
+
+**A test that needed the build, sitting in front of the build.** No product change: the app is byte-for-byte the same
+behaviour as 1.94.0. What changed is where one assertion runs, and the reason is that it was stopping releases from
+reaching the site.
+
+`tests/route-splitting.test.mjs` has a test called *"the guard on the split runs where a person will see it"*. It read
+the ratchet out of `perf-budget.mjs` — correct — and then spawned `scripts/check-pages.mjs` to see the measurement
+printed. `check-pages.mjs` reads `dist/`, and `dist/` does not exist until `npm run build`. Both `ci.yml` and
+`pages.yml` run **`npm test` first**, so on every GitHub runner the spawn died with `✗ dist/ not found`, the suite went
+red, and the workflow stopped before the build, the deploy and everything after it. Locally the same test was green,
+because `dist/` is usually lying around from the last build. The failure mode is the one this repository keeps meeting:
+green where a person is watching, red where nobody is.
+
+That is also the answer to the question 1.94.0 left open. `https://rajeshlande.github.io/myClinic/` reports
+`last-modified: Tue, 15 Dec 2026 19:24:18 GMT`, its `index.html` has no `hero-boot` script and its entry chunk carries
+neither `store-*` nor `store-shell-*` — so what is live predates 1.92.1. The test arrived in **1.90.0**; every push
+since has had this red step in front of the deploy.
+
+**The fix, in the shape the rest of the suite already uses.** The test now asserts what it can prove without a build —
+that `package.json` maps `check:pages` to `check-pages.mjs`, that `pages` is one of the release-gate steps, and that it
+comes **after** `build` in that order — and it spawns the gate only when a built tree exists, saying so with
+`t.diagnostic` rather than passing quietly when there is none. The claim those assertions used to make by accident is
+now made deliberately: a guard whose input is another step's output belongs downstream of that step, and asserting the
+order is the part a runner can check.
+
+**The built-page assertion moved to the built page.** `tests/landing-hero-shell.test.mjs` also read `dist/index.html`
+and skipped when it was absent — the same bug with better manners. That check now lives in `scripts/check-pages.mjs`,
+which runs after the build in CI and in `npm run verify`, and it is stricter than the test was: the built page must
+carry a `hero-boot` script, it must come **before** the entry (a tag after it paints into a `#root` React has already
+cleared), and the gate prints the shell's measured weight:
+
+```
+✓ hero shell ahead of the entry (1.01 KB raw, no imports)
+✓ initial JS 142.7 KB gzip across 14 files (target 160.0 KB, ceiling 160.0 KB)
+```
+
+Keeping that check in a gate rather than a test also means it *fails* instead of skipping when the built page is wrong,
+which is the difference that matters on the runner nobody is watching.
+
+**One number corrected rather than carried forward.** 1.94.0's notes said the shell was "0.90 KB raw, 0.55 KB gzip" —
+measured before the `innerHTML` rewrite, and never re-measured afterwards. It is **1033 bytes raw, 611 bytes gzip**, and
+`docs/PERFORMANCE.md` now says so. The initial-JavaScript figure (142.7 KB) was measured after the rewrite and stands.
+
+Tests **1,572 / 0** with no `dist/` at all — the CI condition, reproduced by moving the built tree away and running the
+suite — and 13/13 gates with it. Schema untouched.
+
 ## [1.94.0] — 2026-12-21 · schema 51
 
 **The marketing page paints its headline before React exists.** 1.93.0 ended with LCP at 2.68–2.95 s and named the next
@@ -10,7 +57,7 @@ lever in its own words: *"a static hero in `index.html` so the first paint is th
 static HTML — because this repository bans `innerHTML`, and because a hero written twice in two languages is a hero that
 will disagree with itself.
 
-`src/hero-boot.js` is **0.90 KB raw, 0.55 KB gzip, with no imports at all**. It exports the hero's copy as data, builds
+`src/hero-boot.js` is **1.0 KB raw, 0.6 KB gzip, with no imports at all**. It exports the hero's copy as data, builds
 the same three nodes the page will build (`span.eyebrow`, `h1.mk-h1`, `p.mk-sub`) with `createElement`/`textContent`,
 and paints them into `#root` as soon as the module runs — which, being the second script in `index.html` and separate
 from the framework's graph, is before `react-dom` has been parsed. React's `createRoot()` then replaces them.
@@ -69,7 +116,7 @@ ones `Landing.jsx` renders, so editing the hero in one place and not the other f
 headline that changes the instant React mounts.
 
 Tests **1,572** · gate 13/13 · ceiling unchanged at 160 KB: initial JavaScript 141.5 → **142.7 KB gzip across 14 files**
-(the shell is 0.90 KB and Vite now emits it both as its own chunk and shared with the entry, which is the second file),
+(the shell is 1.0 KB and Vite emits it both as its own chunk and shared with the entry, which is the second file),
 leaving **17.3 KB of headroom**. The ceiling does not move because the number did not fall; the repository's rule is
 that a ceiling follows a target *down*, and there is nothing here for it to follow.
 

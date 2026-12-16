@@ -342,7 +342,7 @@ Neither is in 1.93.0. The ceiling moved from 200 KB to **160 KB** in this commit
 
 1.93.0 named lever 2 above and did not pull it. 1.94.0 pulls it — not as markup in `index.html`, which would put the
 hero's words in two places and add static HTML this repository does not write (`innerHTML` is banned by the
-contributing checks), but as a **0.90 KB module with no imports** that builds the same three nodes with
+contributing checks), but as a **1.0 KB module with no imports** that builds the same three nodes with
 `createElement`/`textContent` and paints them into `#root` before the framework's graph is parsed.
 
 | | 1.93.0 shape | 1.94.0 | checklist |
@@ -353,7 +353,7 @@ contributing checks), but as a **0.90 KB module with no imports** that builds th
 | total blocking time | 273 ms | 273 ms | ≤ 200 ms ~ |
 | cumulative layout shift | 0.000 | **0.000** | ≤ 0.1 ✓ |
 | initial JavaScript | 141.5 KB gz / 12 files | **142.7 KB gz / 14 files** | ≤ 200 KB ✓ |
-| shell chunk | — | 0.90 KB raw / 0.55 KB gz, no imports | — |
+| shell chunk | — | **1033 B raw / 611 B gz**, no imports | — |
 
 Both columns are **Lighthouse 12, mobile, `throttlingMethod: devtools`** — a real 1.6 Mbps / 150 ms / 4× CPU throttle,
 one run each against a local static server, the same build with only the shell's `<script>` tag removed for the left

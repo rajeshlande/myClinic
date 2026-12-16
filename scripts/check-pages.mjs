@@ -76,6 +76,27 @@ if (!existsSync(notices)) {
   else notes.push(`third-party notices shipped (${(text.length / 1024).toFixed(0)} kB, fonts + icons included)`);
 }
 
+// 4c. The hero shell is in front of the entry (1.94.0), and the assertion lives here rather than in the unit
+//     suite on purpose: `npm test` runs *before* the build in CI, so a test that reads dist/ is a test that is
+//     green on a developer's machine and red on every runner — which is what stopped GitHub Pages deploying
+//     1.90.1 through 1.94.0. This gate runs after the build, in CI and in `npm run verify` alike.
+//     Two ways it can be wrong and look fine: the second entry stops being emitted (nothing references it), or
+//     the tag plugin stops matching and the chunk ships unexecuted. Both leave a page that paints late, which
+//     only a measurement would notice — so the tag and its position are checked, not assumed.
+if (existsSync(join(dist, 'assets'))) {
+  const heroTag = html.search(/<script[^>]*src="[^"]*hero-boot-[^"]*\.js"/);
+  const entryTag = html.search(/<script[^>]*src="[^"]*index-[^"]*\.js"/);
+  if (heroTag === -1) {
+    problems.push('the built page has no hero-boot script — the marketing hero waits for React again (see 1.94.0)');
+  } else if (entryTag !== -1 && entryTag < heroTag) {
+    problems.push('the hero-boot script is listed after the entry: module scripts run in document order, so it would paint into a #root React already cleared');
+  } else {
+    const file = (html.match(/hero-boot-([A-Za-z0-9_-]+)\.js/) ?? [''])[0];
+    const size = file && existsSync(join(dist, 'assets', file)) ? readFileSync(join(dist, 'assets', file)).length : 0;
+    notes.push(`hero shell ahead of the entry (${(size / 1024).toFixed(2)} KB raw, no imports)`);
+  }
+}
+
 // 5. Deep links rely on hash routing.
 if (!existsSync(join(dist, '404.html'))) notes.push('404.html fallback not generated (CI adds it)');
 
