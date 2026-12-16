@@ -144,6 +144,23 @@ Every idea gets a row, including the ones that lost. Measured on the audit's cli
 | Window the store's history (90 days + future) | 17.9 MB raw sign-in → target ≤3 MB | scheduled, Phase 5 (1.91.0) | 62% of the payload is consultations older than any screen shows |
 | Cache headers, `immutable` assets, `no-cache` on `sw.js` | every file cacheable for 10 min on GitHub Pages | scheduled, Phase 4 (1.90.1), blocked on the hosting decision | a static host ignores `_headers`; this is a DNS/host change, not code |
 
+### Caching, once a host reads `_headers` (1.90.1)
+
+The 1.89.x budgets count bytes **fetched**, and the audit's caching finding was about bytes **refetched**. On GitHub
+Pages every file answered `max-age=600`, so a desk that reloaded inside ten minutes paid for the whole bundle again.
+Measured through workerd on the built tree (`perf/worker-probe.py`, `node scripts/qa/host-headers.mjs`):
+
+| | value |
+|---|---|
+| `/assets/*.js` | `public, max-age=31536000, immutable` |
+| `/sw.js` | `no-cache, must-revalidate` |
+| second visit, transferSize over the wire | **6.4 KB**, 13 of 13 resources from cache |
+| Lighthouse `uses-long-cache-ttl` | **1.0**, 0 resources flagged |
+| the one warning | a 404 under `/assets/*` inherits the immutable rule (`_headers` matches on path, not status) |
+
+That last row is why the probe also checks that every file `index.html` names actually answers 200: the realistic way to
+see a cached 404 is a partial deploy, and this is cheaper than discovering it on a clinic's phone.
+
 ### The CLS correction, in one place
 
 The audit attributed the workspace's CLS to data arriving at t≈10 s. Three probes say otherwise, and the

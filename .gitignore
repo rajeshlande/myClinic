@@ -25,3 +25,6 @@ supabase/.temp/
 
 # Font sources fetched by scripts/subset-fonts.mjs (the subsets are committed instead)
 .font-src/
+
+# Local Workers state from `npx wrangler dev` (1.90.1).
+.wrangler/

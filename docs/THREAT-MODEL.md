@@ -19,7 +19,7 @@ manages staff, money and settings. A **public visitor** — no account at all �
 reference and a phone number, cancel it, and read the waiting-board screen. The app runs in a browser, keeps working
 offline, and stores nothing on a server of its own: the database is a Supabase project reached directly from the browser
 with a public anon key, so **every** authorisation decision is made in PostgreSQL, not in React. The document is served
-as a static site (GitHub Pages today, Cloudflare Pages per `docs/DEPLOY-CLOUDFLARE-PAGES.md`).
+as a static site (GitHub Pages today; Cloudflare Worker static assets per `docs/DEPLOY-CLOUDFLARE-PAGES.md` §2A).
 
 ---
 
@@ -93,7 +93,7 @@ Not an asset: the anon key. It is public by design, in the bundle, and confers n
 |---|---|---|---|
 | A visitor enumerates patients by guessing references | reference space + mandatory phone match + address budget | `tests/`, `schema.sql` §47, `audit/SECURITY-AUDIT.md` S-9 | a determined attacker with many addresses; budgets are a backstop, not a wall |
 | A stolen password moves money | step-up on the four money doors; `aal_ok()` | schema 47, 343 executed checks in `scripts/qa/schema-pglite.mjs` | a clinic that never enrolled a factor gets no protection from this, by design (enrolment is a nag, not a wall) |
-| A hostile page frames the app and overlays a button | in-app frame-buster (1.80.0); `frame-ancestors 'none'` once served by Cloudflare Pages | `audit/tier4/framed-after.png`, `docs/DEPLOY-CLOUDFLARE-PAGES.md` §3 | **open until the Pages deploy lands**; today the notice is JavaScript, so it runs after parse |
+| A hostile page frames the app and overlays a button | in-app frame-buster (1.80.0); `X-Frame-Options: DENY` + `frame-ancestors 'none'` once served by a host that reads `_headers` | `perf/worker-framing.png` (1.90.1, local workerd: empty panel), `docs/DEPLOY-CLOUDFLARE-PAGES.md` §3 | **verified against the runtime, open until the hostname moves**; on GitHub Pages the notice is still JavaScript, so it runs after parse |
 | A shared front-desk machine is left open | idle lock at 10 min, hidden-lock at 2 min, Lock now | `src/lib/idle-lock.mjs`, its tests | a machine left unlocked *and* in use exposes what is on it, which is the same as exposing the screen |
 | A stolen device yields patient names | queue and snapshot sealed on lock; sign-out shreds the key | `tests/outbox-seal.test.mjs` (9) | a device stolen mid-shift and still awake; a device where WebCrypto is unavailable, now announced once per session (1.80.1, S-10) |
 | Someone with an account reads another clinic's rows | RLS on all 13 tables, branch helpers, `clinic_id` on every policy | `tests/schema.test.mjs`, 130 policies | a policy written wrong; that is what the schema tests are for |
@@ -121,7 +121,7 @@ Not an asset: the anon key. It is public by design, in the bundle, and confers n
 
 | risk | severity | owner / tracked item |
 |---|---|---|
-| the headers depend on a deploy that has not happened yet | medium | `docs/DEPLOY-CLOUDFLARE-PAGES.md`, plan T4-1 |
+| the headers depend on a deploy that has not happened yet | medium | `docs/DEPLOY-CLOUDFLARE-PAGES.md` §2A, `scripts/qa/host-headers.mjs` (17 checks, exit 1), plan T4-1 |
 | the address budget keys on an address the caller cannot write, but every patient behind one NAT shares it | low | S-6 — **measured and fixed in schema 48** (`cf-connecting-ip`, then the last hop); the shared-address trade is accepted and written down in `docs/SECURITY.md` |
 | a clinic that never enrols a TOTP factor is unprotected by the step-up | medium, and a product choice | `PRODUCTION-STATUS.md`; enrolment is prompted, not enforced |
 | an unlocked, in-use machine exposes what is on it | low | accepted, `PRODUCTION-STATUS.md` |

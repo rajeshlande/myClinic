@@ -3,6 +3,79 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.90.1] — 2026-12-19 · schema 50
+
+**The deployment moves to a host that can send a header, and every header Phase 4 promised was measured before the
+hostname moved.** Phase 4 of `IMPLEMENTATION-PLAN-1.89-1.92.md`. No application code changed: this release is a
+hosting decision, a verification harness, and the tests that hold the header file to its promises. Schema stays 50.
+
+### What was missing, and what it was costing
+
+`public/_headers` has been in this repository since 1.80.0 and GitHub Pages has never read a byte of it. Measured on
+2026-12-14 (`docs/FRAMING-AND-HEADERS.md`): no `x-frame-options`, no CSP header, no `nosniff`, no `Referrer-Policy`,
+and `max-age=600` on everything — so a desk that reloaded inside ten minutes re-downloaded the bundle, and a hostile
+page could frame the app (S-2, S-7 of the security audit).
+
+### The decision: Worker static assets
+
+Both Cloudflare products read `_headers`; the Worker was chosen because `wrangler.jsonc` is already in the repository,
+because `not_found_handling: "none"` keeps a missing chunk a **404** — which is what makes 1.90.0's chunk-failure screen
+reachable instead of an SPA fallback's 200 — and because `wrangler dev` runs the same engine (workerd) locally, so the
+phase could be *measured* before DNS changed instead of promised.
+
+### Measured, against the built tree through workerd
+
+`node scripts/qa/host-headers.mjs http://127.0.0.1:8788` — **17/17**, one warning:
+
+| | GitHub Pages (1.89.1) | Worker (1.90.1) |
+|---|---|---|
+| `x-frame-options` | absent | **DENY** |
+| CSP | meta only, no `frame-ancestors` | **header**, 274 chars, `frame-ancestors 'none'` |
+| `nosniff`, `Referrer-Policy`, `Permissions-Policy`, COOP, CORP, HSTS | absent (HSTS present) | **all present** |
+| `/assets/*.js` | `max-age=600` | **`public, max-age=31536000, immutable`** |
+| `/sw.js` | `max-age=600` | **`no-cache, must-revalidate`** |
+
+`perf/worker-probe.py`, same host, real browser: the app boots under the **header** CSP with no console violation; a
+**second visit transfers 6.4 KB** with 13 of 13 resources served from cache (the DoD asks for under 60 KB); an attacker
+page that frames the deployment renders an **empty panel** (`screenshots/framing-blocked.png`) — the browser refuses it before
+our bytes are parsed, which the in-app frame-buster could never do. Lighthouse `uses-long-cache-ttl`: **1.0, 0 resources
+flagged**.
+
+### Two findings the harness produced, and what each one is
+
+1. **A 404 under `/assets/*` inherits the immutable rule.** `_headers` matches on path, not on status, and Cloudflare's
+   file format has no status condition, so this cannot be expressed away. Cloudflare's edge does not cache 404s; the
+   browser may keep one it saw. The mitigation is not a workaround: the probe now checks that **every file
+   `index.html` names answers 200**, so a partial deploy — the only realistic way to produce that 404 — is caught
+   before anyone taps a screen. The warning stays in the probe's output rather than being silenced.
+2. **The sitemap and the canonical link still named GitHub Pages.** `VITE_SITE_URL` is what `siteFiles()` reads, and the
+   default is the Pages URL. A build for the Worker needs `VITE_SITE_URL=https://<host>/`, and the probe **fails** on a
+   mismatch rather than reporting a pass, because this is the kind of error that looks fine in a browser and is wrong
+   everywhere a crawler looks.
+
+### What is left for the owner
+
+The deploy itself, because it needs credentials this repository does not have and a DNS change nobody else can make:
+`npx wrangler login`, build with `VITE_SITE_URL`, `npx wrangler deploy`, then the two verification scripts against the
+`workers.dev` hostname (§2A of `docs/DEPLOY-CLOUDFLARE-PAGES.md`). The old GitHub Pages deployment can stay up for a
+week as a fallback; sessions are per-origin, so staff sign in once more on the new host.
+
+### Tests
+
+`tests/host-headers.test.mjs` (6 tests) parses `public/_headers` and fails if a rule is weakened, lost or duplicated —
+immutable on `/assets/*`, `no-cache` on `sw.js`/`index.html`/the manifest, `DENY` plus the five other headers on `/*`,
+exactly one `__CSP__` placeholder, and, when `dist/` is built, every rule surviving the build with the policy filled in
+and still under Cloudflare's 2000-character value limit (274). It also holds `wrangler.jsonc` to
+`not_found_handling: "none"`. Suite: **1,528 pass, 0 fail**.
+
+### Attempts that did not work, recorded so they are not retried
+
+| attempt | result |
+| || counting response bodies to measure a repeat visit | reported **242.9 KB** for a second visit that transferred **6.4 KB** — a cache hit still has a body. `transferSize` from Resource Timing is the number that crossed the wire |
+| `lhci autorun` against a `wrangler dev` origin | hung on run 1 of 3 for eight minutes; the single `lighthouse` CLI run answers the one audit this phase needs (cache TTL) in 40 s |
+| reading a freshly rebuilt `dist/` through a running `wrangler dev` | it keeps the asset manifest from start-up, so after a rebuild `/` answered 404 while `/sw.js` still answered 200. Restart the process; there is nothing to debug |
+| a `_headers` rule that only decorates real files | not expressible: the format matches paths, not statuses. Documented as a warning with a deploy-time check instead of pretended away |
+
 ## [1.90.0] — 2026-12-18 · schema 50
 
 **The app now sends the screen you asked for, not the whole product.** Phase 3 of

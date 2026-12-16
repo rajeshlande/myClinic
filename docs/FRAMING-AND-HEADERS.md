@@ -18,6 +18,32 @@ Measured, not assumed, on 2026-12-14:
 A `<meta>` CSP cannot carry `frame-ancestors` or `report-to` — the spec ignores those two directives there, so this is
 not a tag that was forgotten. Nothing in this repository can send a header. That is the whole of the problem.
 
+### What changed in 1.90.1: the same request, answered by a host that reads `_headers`
+
+The header file was already written and tested; what it never had was a host. Before the hostname moves, the build was
+served through **workerd** (`npx wrangler dev`, the same runtime Cloudflare runs) and asked for the same things:
+
+| | GitHub Pages (1.89.1) | Worker static assets (1.90.1, local workerd) |
+|---|---|---|
+| `x-frame-options` | absent | **`DENY`** |
+| CSP | `<meta>` only — no `frame-ancestors` | **header**, 274 chars, `frame-ancestors 'none'` |
+| `x-content-type-options` | absent | **`nosniff`** |
+| `referrer-policy` | absent | **`strict-origin-when-cross-origin`** |
+| `permissions-policy` | absent | **`camera=(), microphone=(), geolocation=()`** |
+| `/assets/*.js` | `max-age=600` | **`public, max-age=31536000, immutable`** |
+| `/sw.js` | `max-age=600` | **`no-cache, must-revalidate`** |
+| the app inside a hostile iframe | rendered, fully usable | **empty panel** — refused before our bytes are parsed (`screenshots/framing-blocked.png`) |
+| a second visit, over the wire | — | **6.4 KB**, 13 of 13 resources from cache (`perf/worker-probe.py`) |
+
+`node scripts/qa/host-headers.mjs <url>` is the check, not the table: 17 assertions against a running host, exit 1 if any
+fails, and it flags a sitemap or canonical link that still names the old origin. Its one warning is kept on purpose —
+`_headers` matches on path, so the `/assets/*` rule also decorates a 404, and a browser may keep a 404 it saw once.
+Cloudflare's edge does not cache 404s, and the probe's "all 12 files the document names are served" check is what stops
+a partial deploy from ever producing one.
+
+The frame-buster in `src/lib/framing.mjs` stays. It is now the second layer rather than the only one, and it is what
+still protects a build served by a host that ignores `_headers`.
+
 ---
 
 ## 1. What 1.80.0 ships instead: a frame-buster, labelled as one
@@ -82,7 +108,7 @@ the GitHub Pages URL keeps working unframed-protected. Verification is the same 
 
 ### Option B — serve from a host that sends headers (Cloudflare Pages, Netlify) — **CHOSEN 2026-12-14**
 
-Step-by-step: **`docs/DEPLOY-CLOUDFLARE-PAGES.md`**. The reasoning is below.
+Step-by-step: **`docs/DEPLOY-CLOUDFLARE-PAGES.md`** (§2A is the Worker, which 1.90.1 chose and verified; §2B is Pages).
 
 **The file already exists and has for several releases: `public/_headers`.** Vite copies it into `dist/`, and the
 build's `security-headers` plugin completes its `Content-Security-Policy: __CSP__` line from `src/lib/csp.mjs`, so the
