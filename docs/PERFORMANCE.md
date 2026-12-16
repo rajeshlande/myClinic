@@ -82,6 +82,54 @@ after:
 The local server sends no gzip, so the absolute 4G values are inflated; the run-to-run spread on this machine is
 ±0.2 s and the deltas are 3.3–3.9 s, 16–19× the noise.
 
+## The policy, 1.92.0
+
+What it costs the database to decide whether a row may be read. Reproduce with
+`node scripts/qa/rls-plan.mjs` — it applies `supabase/schema.sql` at level 50, seeds two clinics (an owner, a doctor
+and a front desk in one, a doctor in the other, `ROWS_PER_CLINIC` rows of appointments, consultations, invoices,
+reminders and day closes each), reads every table as each of the four seats, applies `supabase/schema-51.sql`, and
+reads them all again. `ROWS_PER_CLINIC` moves the clinic size; `ANALYZE=1` prints the timed query plans.
+
+Authorisation alone, measured with `count(*)` so the row transfer is divided out — the number is per 1,000 rows:
+
+| read, as a doctor | schema 50 | schema 51 | |
+|---|---|---|---|
+| appointments | 61.9 ms | **0.7 ms** | 88× on 8,000 appointments |
+| consultations | 60.8 ms | **0.8 ms** | 73× on 8,000 consultations |
+| patients | 12.1 ms | **0.7 ms** | 19× |
+
+The reads `store.jsx` actually issues, at 8,000 appointments per clinic:
+
+| | schema 50 | schema 51 | |
+|---|---|---|---|
+| appointments, ninety-day window | 161.9 ms | **52.1 ms** | 3.1× |
+| consultations | 196.6 ms | **71.7 ms** | 2.7× |
+| patient search | 25.6 ms | **2.4 ms** | 10.7× |
+| invoices, asked for by a doctor and refused | 23.7 ms | **1.4 ms** | 16.6× |
+| reminders, as the front desk | 37.2 ms | **12.3 ms** | 3.0× |
+
+The remaining time in those five is the transfer of the rows themselves and the date-window filter, not the policy: the
+per-row version spent 99% of a read in the policy, and the set version spends none of it there. Two plans, printed by
+`ANALYZE=1`, are the evidence rather than the prose — `SubPlan any_1` appears once per statement and the filter
+reads `ANY (clinic_id = (hashed SubPlan any_1).col1)`.
+
+Scale, which is the part a fixed seed cannot show. Per 1,000 rows, appointments:
+
+| appointments per clinic | schema 50 | schema 51 |
+|---|---|---|
+| 1,200 | 62.9 ms | 1.3 ms |
+| 4,000 | 61.9 ms | 0.7 ms |
+| 7,500 | 67.0 ms | 0.7 ms |
+
+A per-row function call climbs with the table; the set does not. The DoD ceilings are asserted at the 8,000-row seed
+(appointments 2.8 ms ≤ 50, consultations 3.3 ms ≤ 50, patient search 2.4 ms ≤ 5); past that size the gate asks the
+flatness question instead, because an absolute ceiling measured on a bigger seed is a statement about the seed.
+
+**The claim that matters is not in this table.** A faster policy that decides differently is a security regression, so
+the harness records the exact visible id set per table per seat before and after and exits non-zero on any difference —
+4 seats × 9 tables. It also asserts the asymmetries by name, and `scripts/qa/schema-pglite.mjs` repeats the sharpest
+one: a doctor reads appointments, consultations and patients, and not one invoice.
+
 ## The boot path, 1.91.1
 
 What a first-time visitor downloads. `node scripts/qa/public-boot.mjs` serves `dist/` and asks Chromium what it

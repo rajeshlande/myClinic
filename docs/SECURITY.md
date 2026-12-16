@@ -90,6 +90,20 @@ output, are kept outside the repository.
   this clinic` rather than answering.
 - **Write policies** — `appointments`, `consultations` and `invoices` require a
   same-clinic `patient_id` (and `doctor_id` where present) on insert and update.
+- **How a policy states a role (schema 51).** The same rule, written to be answered
+  once instead of once per row. Every read and write policy expresses membership as
+  `clinic_id in (select m.clinic_id from public.staff m where m.user_id = (select
+  auth.uid()) and m.active and m.role = any (array[…]))` — uncorrelated, so the planner
+  builds the set once per statement and probes it, and the role list in the array is
+  the list the policy always had. The two staff tables (`public.staff`,
+  `public.staff_branches`) and the branch guard ask `public.my_clinic_ids()` and
+  `public.my_branches()` instead, both `security definer` and returning a set, because a
+  policy on `staff` that reads `staff` is an infinite policy recursion — PostgreSQL
+  refuses it, and it is right to. `has_role()`, `is_clinic_staff()` and
+  `is_clinic_owner()` remain, and remain the rule inside every `security definer` RPC
+  body; only the policies changed. **The rules did not move**: `scripts/qa/
+  rls-plan.mjs` compares the visible id set per table per seat on both sides of the
+  migration and fails on any difference, and it runs in `release:gate`.
 
 ### Residual risk, stated plainly
 

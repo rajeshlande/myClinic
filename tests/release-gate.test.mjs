@@ -66,7 +66,8 @@ test('every named exception is a real script, with a reason', () => {
 
 test('the gate opens with the cheapest question and closes with the slowest', () => {
   assert.equal(GATES[0][0], 'doctor', 'the runtime and the checkout are checked before anything that depends on them');
-  assert.equal(GATES.at(-1)[0], 'paste', 'the SQL paste rehearsal is the last, slowest gate');
+  assert.equal(GATES.at(-1)[0], 'rls', 'the RLS equivalence harness is the last, slowest gate: two seeded clinics, four seats, every table read twice');
+  assert.ok(gateNames.indexOf('paste') < gateNames.indexOf('rls'), 'a paste that does not apply is not worth timing');
   const order = gateNames;
   assert.ok(order.indexOf('build') < order.indexOf('pages'), 'pages inspects the build, so it runs after it');
   assert.ok(order.indexOf('tests') < order.indexOf('central'), 'the suite runs before the database rehearsals');

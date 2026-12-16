@@ -3,6 +3,76 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.92.0] — 2026-12-19 · schema 51
+
+**Every row-level policy now asks its question once instead of once per row: authorisation on appointments went from
+61.9 ms to 0.7 ms per thousand rows, and it stops growing with the clinic.** Phase 7 of
+`IMPLEMENTATION-PLAN-1.89-1.92.md`. No screen changes, no dependency changes, and — the part that took the work — no
+row that any seat could see before is visible or hidden after.
+
+### What was slow
+
+`supabase/schema.sql` defined `has_role()` / `is_clinic_staff()` / `is_clinic_owner()` as `stable security definer`
+functions and called them **with a column** — `using (public.is_clinic_staff(clinic_id))`. A stable function is called
+once per distinct argument, and in a policy the argument is a different clinic id per row in principle, so PostgreSQL
+calls it **per row**: one nested `select … from public.staff` for every appointment it is asked about. The audit
+measured 552.8 ms to read 8,000 appointments with RLS on against 6.4 ms with it off — **99% of the query was the
+policy**.
+
+The same shape sat in the branch guard: twelve policies called `public.can_access_branch(clinic_id, branch_id)`, which
+ran a set-returning helper with a union inside it, per row.
+
+### What replaced it
+
+    clinic_id in (select m.clinic_id from public.staff m
+                   where m.user_id = (select auth.uid()) and m.active and m.role = any (array['owner', …]))
+
+Uncorrelated, so the planner builds the membership set once per statement and probes it per row — a hashed
+`SubPlan`, confirmed in `EXPLAIN` and asserted in the gate. The branch guard became `public.my_branches()`: the same
+answer as a set of (clinic, branch) pairs, also probed rather than called. 34 policies over 19 tables were rewritten;
+the role lists, the cross-clinic `exists (…)` guards and every other clause are verbatim from the pre-51 text.
+
+### Measured, on the harness that now ships — `scripts/qa/rls-plan.mjs`
+
+Two clinics: an owner, a doctor and a front desk in one, a doctor in the other. `count(*)`, so authorisation is
+measured without the row transfer:
+
+| | before | after | |
+|---|---|---|---|
+| appointments, per 1,000 rows | 61.9 ms | **0.7 ms** | 88× on 8,000 |
+| consultations, per 1,000 rows | 60.8 ms | **0.8 ms** | 73× on 8,000 |
+| patients, per 1,000 rows | 12.1 ms | **0.7 ms** | 19× |
+| the read the store issues: appointments | 161.9 ms | 52.1 ms | 3.1× |
+| the read the store issues: patient search | 25.6 ms | 2.4 ms | 10.7× |
+| a doctor asking for invoices (refused — all 8,000 evaluated to return nothing) | 23.7 ms | 1.4 ms | 16.6× |
+
+Scale: 0.7 ms per 1,000 rows at 4,000 appointments and 0.7 at 7,500, against 61.9 → 67.0 for the per-row version. The
+DoD ceilings — appointments ≤ 50 ms, consultations ≤ 50 ms, patient search ≤ 5 ms — are asserted at the 8,000-row seed
+(2.8 / 3.3 / 2.4 ms) and become a flatness check at larger sizes, where an absolute number would only be measuring
+the seed.
+
+### The equivalence, which is the actual acceptance criterion
+
+The harness records the exact list of visible ids for **each table, each seat, before and after**, and refuses to print
+a win unless the two are identical: 4 seats × 9 tables, no difference. It also asserts the asymmetries by name — a
+doctor reads appointments, consultations and patients, and **zero** invoices; the doctor in the other clinic reads
+none of clinic A's rows; the owner reads every table in their own clinic. `scripts/qa/schema-pglite.mjs` gained the
+same asymmetry as a check, and passes 387 of 387.
+
+### Two functions that exist for a reason
+
+`public.my_clinic_ids()` and `public.my_branches()` are `security definer`, take no arguments, are `stable`, and return
+a set — because a policy on `public.staff` that reads `public.staff` is **infinite recursion** ("detected in policy for
+relation staff"), which PostgreSQL refuses, correctly. The old helpers stay: every `security definer` RPC body still
+calls `has_role()` / `is_clinic_staff()` / `is_clinic_owner()` to authorise a write, and deleting them because the
+policies no longer use them would break the write path.
+
+### Upgrading
+
+Paste `supabase/schema.sql` as usual. §51 skips itself on a project already at 51, ends in `commit;`, and adds no drop
+of a table or a column. A project at 50 becomes 51 in one paste; the app asks for 51 and says so if the database is
+behind.
+
 ## [1.91.1] — 2026-12-19 · schema 50
 
 **The database library is no longer on the boot path: first load 249.2 KB → 198.1 KB gzipped, and a stranger's visit

@@ -64,7 +64,11 @@ Not an asset: the anon key. It is public by design, in the bundle, and confers n
 1. **Browser ↔ Supabase.** Crosses: JWTs, RLS-filtered rows, RPC calls. Enforced by: 13 tables with RLS enabled, 130
    policies granted to `authenticated`, 8 RPCs granted to `anon`, and every helper (`can_access_branch`,
    `clinic_can_write`, `clinic_role`, `has_role`) defined in the schema rather than in JavaScript. The client is treated
-   as hostile: it may call any endpoint it has a grant for, in any order, with any payload.
+   as hostile: it may call any endpoint it has a grant for, in any order, with any payload. Since schema 51 a policy
+   states its rule as a membership **set** the planner evaluates once per statement rather than a helper call per row
+   (`clinic_id in (select m.clinic_id from public.staff m where …)`), with `public.my_clinic_ids()` and
+   `public.my_branches()` — `security definer`, set-returning — standing in only where reading `public.staff`
+   inline would be a policy recursion. Same predicates, and `scripts/qa/rls-plan.mjs` proves the same row sets.
 2. **Password ↔ second factor.** Crosses: the `aal` claim. Enforced by `public.aal_ok()` (schema 47) on `record_payment`,
    `issue_invoice`, `void_invoice` and `save_clinic_settings`. Fails open only when `auth.mfa_factors` is unreadable, and
    that choice is written down in the function.

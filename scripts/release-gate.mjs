@@ -35,7 +35,11 @@ export const GATES = [
   ['schema', 'node', ['scripts/qa/schema-pglite.mjs'], 'the schema applies to a project at 45 and answers 46'],
   ['central', 'npm', ['run', 'qa:central', '--', '--strict'], 'the licence migration, both directions'],
   ['paste', 'npm', ['run', 'qa:paste'], 'the SQL the owner pastes is still additive'],
+  ['rls', 'npm', ['run', 'qa:rls'], 'the rewritten policies admit exactly the rows the old ones did, and cost a set instead of a call per row'],
 ];
+// `rls` closes the list because it is the slowest thing here: it seeds two clinics with thousands of rows,
+// reads every table as four seats, applies the migration and reads them all again — 15 s at the default seed
+// and ~90 s at the scale seed. `paste` runs before it because a paste that does not apply is not worth timing.
 
 export const NOT_GATES = {
   dev: 'a dev server',

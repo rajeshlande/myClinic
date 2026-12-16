@@ -225,7 +225,13 @@ test('the migration registry knows about schema 8', () => {
 test('schema 20 branch policies keep the schema 17 cross-clinic guards', () => {
   // Replacing the visit/invoice policies for branch access must not silently
   // re-open IDOR: a row may still only name a patient and doctor of its clinic.
-  const block = sql.slice(sql.indexOf('§20 · v1.41.0'));
+  //
+  // The block ends where §21 begins, not at the end of the file: later sections restate these same
+  // policies (schema 51 rewrote all 34 of them) and each restatement carries the guards again, which
+  // would make a count over "§20 onwards" pass for the wrong reason — and hide a §20 that had lost one.
+  const next = sql.indexOf('-- §21 · ', sql.indexOf('§20 · v1.41.0'));
+  assert.notEqual(next, -1, '§21 no longer follows §20 in schema.sql');
+  const block = sql.slice(sql.indexOf('§20 · v1.41.0'), next);
   for (const [table, count] of [['appointments', 2], ['consultations', 2], ['invoices', 1]]) {
     const matches = [...block.matchAll(new RegExp(
       `where p\\.id = patient_id and p\\.clinic_id = ${table}\\.clinic_id`, 'g',

@@ -7,8 +7,8 @@
  *   build  — injected at build time (commit + timestamp) for support
  */
 
-export const APP_VERSION = '1.91.1';
-export const SCHEMA_VERSION = 50;
+export const APP_VERSION = '1.92.0';
+export const SCHEMA_VERSION = 51;
 
 /** Injected by vite.config.js define(). */
 export const BUILD = (() => {
@@ -22,6 +22,15 @@ export const BUILD = (() => {
 /** What changed, newest first. Kept as the in-app version history; the
  *  Settings → What's new card was hidden in v1.35.5 at the clinic's request. */
 export const CHANGELOG = [
+  {
+    version: '1.92.0', date: '2026-12-19', schema: 51,
+    highlights: [
+      'The database now answers “may this person see this row?” once per query instead of once per row. Nothing on screen changes; the work behind a screen no longer grows with the clinic\u2019s history.',
+      'Measured on a seeded clinic as a doctor: authorisation on appointments went from 61.9 ms to 0.7 ms per thousand rows \u2014 88\u00d7 on eight thousand \u2014 and it stays at 0.7 as the clinic grows, where the old version climbed.',
+      'The same rules, checked rather than asserted: every seat sees exactly the same rows in every table as before, a doctor still cannot read a single invoice, and one clinic still cannot see another.',
+      'A migration and a schema version (51). The owner pastes supabase/schema.sql as usual; nothing else to do.',
+    ],
+  },
   {
     version: '1.91.1', date: '2026-12-19', schema: 50,
     highlights: [

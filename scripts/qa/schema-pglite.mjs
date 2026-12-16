@@ -605,6 +605,41 @@ check('and the prescription number is kept, with the version bumped',
   `${edited.consultation.rx_number} v${edited.consultation.rx_version}`);
 check('and the patient is not billed twice', invoicesForAppt === 1 && edited.invoice.id === visit.invoice.id, `${invoicesForAppt} invoices`);
 
+// ---- schema 51 · the same rules asked of a set, so the asymmetry is asserted, not inferred
+// The policies were rewritten from a per-row helper call to a membership set the planner builds once.
+// The row sets are compared exhaustively by `scripts/qa/rls-plan.mjs`; what belongs *here* is the one
+// asymmetry the rewrite is most likely to blur, because a doctor's invoice policy and a doctor's
+// appointment policy are now the same subquery with a different role list: a doctor reads the visits
+// and the appointments in their own clinic, and not one rupee of its money — and does not stop being
+// able to see the money in their own clinic by being a doctor in somebody else's.
+// Whoever was signed in stays signed in: this block is a detour, not a move.
+const claimsBefore51 = (await rows("select current_setting('request.jwt.claims', true) as c"))[0].c ?? '';
+await signIn(seat.doctorA);
+const doctorRows = async (table) => (await rows(`select count(*)::int as n from public.${table}`))[0].n;
+const doctorAppt = await doctorRows('appointments');
+const doctorVisits = await doctorRows('consultations');
+const doctorBills = await doctorRows('invoices');
+const doctorPatients = await doctorRows('patients');
+check('a doctor still reads their own clinic\u2019s appointments and visits',
+  doctorAppt > 0 && doctorVisits > 0, `${doctorAppt} appointments, ${doctorVisits} visits`);
+check('and their patients', doctorPatients > 0, `${doctorPatients} patients`);
+check('and not one invoice, however the policy is written', doctorBills === 0, `${doctorBills} invoices`);
+await signIn(seat.doctorB);
+// Not "no patients at all" — this harness gives the other clinic its own patient further up — but none
+// of clinic A's rows, which is the claim that matters.
+const foreignInA = async (table) =>
+  (await rows(`select count(*)::int as n from public.${table} where clinic_id = $1`, [clinicA]))[0].n;
+const foreignAppt = await foreignInA('appointments');
+const foreignPatients = await foreignInA('patients');
+const foreignVisits = await foreignInA('consultations');
+const foreignBills = await foreignInA('invoices');
+check('a doctor in the other clinic reads none of that clinic\u2019s rows',
+  foreignAppt + foreignPatients + foreignVisits + foreignBills === 0,
+  `${foreignAppt} appointments, ${foreignPatients} patients, ${foreignVisits} visits, ${foreignBills} invoices`);
+await db.exec('reset role');
+await db.query('select set_config($1, $2, false)', ['request.jwt.claims', claimsBefore51]);
+await db.exec('set role authenticated');
+
 // A replayed request id answers with the visit it committed, and performs nothing.
 const replayId = newRequest();
 const firstSave = (await rows(saveVisitSql, [replayId, visitPayload({ advice: 'replay check', create_invoice: true })]))[0].r;
