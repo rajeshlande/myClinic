@@ -24,13 +24,14 @@ import { pathToFileURL } from 'node:url';
 /** name, command, args, and why it is a gate. */
 export const GATES = [
   ['doctor', 'npm', ['run', 'doctor'], 'the runtime and the checkout are what package.json asks for'],
-  ['tests', 'npm', ['test'], 'the suite: 1,501 assertions about behaviour, not markup'],
+  ['tests', 'npm', ['test'], 'the suite: 1,512 assertions about behaviour, not markup'],
   ['security', 'npm', ['run', 'test:security'], 'RLS, policies and the client-facing security rules'],
   ['build', 'npm', ['run', 'build'], 'the app builds from any base path'],
   ['pages', 'npm', ['run', 'check:pages'], 'the built artefact is deployable: CSP, no leaked secrets'],
   ['contributing', 'npm', ['run', 'check:contributing'], 'the repository rules: notices, versions, docs'],
   ['design', 'npm', ['run', 'design:waivers'], 'the design detector, and no stale waivers'],
   ['notices', 'npm', ['run', 'notices:check'], 'THIRD-PARTY-NOTICES.txt matches the lockfile'],
+  ['fonts', 'npm', ['run', 'fonts:check'], 'the font subsets are the ones the stylesheet names, and ₹ is in them'],
   ['schema', 'node', ['scripts/qa/schema-pglite.mjs'], 'the schema applies to a project at 45 and answers 46'],
   ['central', 'npm', ['run', 'qa:central', '--', '--strict'], 'the licence migration, both directions'],
   ['paste', 'npm', ['run', 'qa:paste'], 'the SQL the owner pastes is still additive'],

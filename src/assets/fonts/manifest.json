@@ -1,0 +1,106 @@
+{
+  "generated": "scripts/subset-fonts.mjs",
+  "weightRange": [
+    300,
+    800
+  ],
+  "families": {
+    "Inter": {
+      "family": "Inter Variable",
+      "file": "inter-subset.woff2",
+      "bytes": 35840,
+      "source": "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+      "axes": [
+        "wght"
+      ],
+      "weights": [
+        300,
+        800
+      ],
+      "codepoints": 249,
+      "charset": 264,
+      "required": 22,
+      "absent_from_face": [
+        "U+00AD",
+        "U+22EF",
+        "U+25B4",
+        "U+25B5",
+        "U+25B8",
+        "U+25B9",
+        "U+25BE",
+        "U+25BF",
+        "U+25C2",
+        "U+25C3",
+        "U+25C8",
+        "U+25C9",
+        "U+25CC",
+        "U+25CD",
+        "U+25CE"
+      ]
+    },
+    "Manrope": {
+      "family": "Manrope Variable",
+      "file": "manrope-subset.woff2",
+      "bytes": 22756,
+      "source": "https://github.com/google/fonts/raw/main/ofl/manrope/Manrope%5Bwght%5D.ttf",
+      "axes": [
+        "wght"
+      ],
+      "weights": [
+        300,
+        800
+      ],
+      "codepoints": 218,
+      "charset": 264,
+      "required": 10,
+      "absent_from_face": [
+        "U+2010",
+        "U+2012",
+        "U+2015",
+        "U+2016",
+        "U+2017",
+        "U+201B",
+        "U+2023",
+        "U+2024",
+        "U+2025",
+        "U+2027",
+        "U+207F",
+        "U+211E",
+        "U+2194",
+        "U+22EF",
+        "U+2318",
+        "U+25B2",
+        "U+25B3",
+        "U+25B4",
+        "U+25B5",
+        "U+25B6",
+        "U+25B7",
+        "U+25B8",
+        "U+25B9",
+        "U+25BA",
+        "U+25BB",
+        "U+25BC",
+        "U+25BD",
+        "U+25BE",
+        "U+25BF",
+        "U+25C0",
+        "U+25C1",
+        "U+25C2",
+        "U+25C3",
+        "U+25C4",
+        "U+25C5",
+        "U+25C6",
+        "U+25C7",
+        "U+25C8",
+        "U+25C9",
+        "U+25CB",
+        "U+25CC",
+        "U+25CD",
+        "U+25CE",
+        "U+25CF",
+        "U+2713",
+        "U+2717"
+      ]
+    }
+  }
+}

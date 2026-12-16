@@ -8,6 +8,42 @@
    is still a runtime choice — `src/lib/theme.js` writes the --brand-* ramp —
    so a clinic can pick any of the seven; clinic teal remains the default.
    ========================================================================== */
+
+/* The fonts (1.89.1).
+ *
+ * Two files, both subsets built by `node scripts/subset-fonts.mjs` from the upstream variable fonts:
+ * Inter 35 KB, Manrope 22 KB, 57 KB together — against the 133 KB the workspace used to fetch, of which
+ * 85 KB was `inter-latin-ext` pulled in by one rupee sign and one en dash.
+ *
+ * `font-weight: 300 800` is the axis as built: those are the weights the stylesheets use, so nothing is
+ * synthesised and nothing needed is missing. `font-display: swap` keeps text visible while the file
+ * arrives, and `vite.config.js` preloads Inter so it usually has.
+ *
+ * No `unicode-range` is declared, deliberately. A character outside the subset is simply not in the font,
+ * so the browser falls back for that glyph to the next family in `--font` — system-ui everywhere. That is
+ * the agreed policy, and it is what the Indic text in the seed data has always done.
+ */
+@font-face {
+  /* Inter has been this product's face since the 1.44.0 reskin, chosen for its tabular digits and its
+     Devanagari-adjacent numerals next to the system fallback that carries the Indic scripts — a clinic reads
+     numbers all day, and the audit's own §4 lists type consistency as already good. The detector is right that
+     Inter is everywhere; here it is deliberate, and changing it is a redesign, not a lint fix. */
+  /* impeccable-disable-next-line overused-font: Inter has been the product face since 1.44.0 (DESIGN.md) */
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-weight: 300 800;
+  font-display: swap;
+  src: url('./assets/fonts/inter-subset.woff2') format('woff2-variations');
+}
+
+@font-face {
+  font-family: 'Manrope Variable';
+  font-style: normal;
+  font-weight: 300 800;
+  font-display: swap;
+  src: url('./assets/fonts/manrope-subset.woff2') format('woff2-variations');
+}
+
 :root {
   /* The default accent ("Clinic teal"). The whole 50→900 ramp is declared here so
      the first paint is right before theme.js runs; applyAccent() then writes

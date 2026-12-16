@@ -236,10 +236,12 @@ function siteFiles() {
  * silently shipping no preload.
  */
 function fontPreload() {
-  const WANTED = [
-    /(?:^|\/)inter-latin-wght-normal-[\w-]+\.woff2$/,
-    /(?:^|\/)manrope-latin-wght-normal-[\w-]+\.woff2$/,
-  ];
+  // The body face only (1.89.1). Every route paints Inter — the workspace headings included, since
+  // `--font-display` is `--font` there — so it is the one file worth a place in the head. Manrope is the
+  // marketing shell's display face and the workspace never renders it, so it is left to the stylesheet:
+  // preloading it would put 22 KB on a route with no use for it, and the landing page measured CLS 0 with
+  // it arriving late (`perf/measure.py`, R1/R2, 1.88.0 — before any preload existed).
+  const WANTED = [/(?:^|\/)inter-subset-[\w-]+\.woff2$/];
   let picked = [];
   return {
     name: 'myclinic:font-preload',
@@ -247,7 +249,7 @@ function fontPreload() {
     generateBundle(_options, bundle) {
       picked = Object.keys(bundle).filter((file) => WANTED.some((re) => re.test(file)));
       if (picked.length !== WANTED.length) {
-        this.warn(`[font-preload] expected ${WANTED.length} latin font files, found ${picked.length} — the first screen will swap its font`);
+        this.warn(`[font-preload] expected ${WANTED.length} subset font file(s), found ${picked.length} — the first screen will swap its font`);
       }
     },
     writeBundle() {

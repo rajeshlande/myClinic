@@ -3,6 +3,89 @@
 All notable changes to myClinic. Versions follow semver; `schema` refers to the
 Supabase migration level this release expects (`app_schema_version()`).
 
+## [1.89.1] — 2026-12-17 · schema 50
+
+**The workspace now fetches 35 KB of fonts instead of 133 KB, and the rupee sign still looks like a rupee.** Phase 2
+of `IMPLEMENTATION-PLAN-1.89-1.92.md`. No schema change, no RPC, no route: client assets only.
+
+### What was actually being downloaded
+
+`@fontsource-variable/inter` ships twelve unicode-range faces. The workspace fetched two of them:
+
+| file | bytes | why it was fetched |
+|---|---|---|
+| `inter-latin` | 48 KB | every letter on the screen |
+| `inter-latin-ext` | **85 KB** | one rupee sign (₹) and one en dash (–) |
+
+The audit had already put the route's font total at **133 KB** against a 100 KB budget
+(`PERFORMANCE-AUDIT-2026-12-15.md` §3.5). The obvious fix — drop `latin-ext` and let ₹ fall back — would have made
+the numbers look fine and printed a visibly different glyph on every invoice, which is not a trade this product can
+make: the rupee sign is the one symbol in the entire interface that must look right.
+
+### The decision, and what it cost
+
+A custom subset, as agreed: **one file per family**, built from the upstream variable fonts by
+`scripts/subset-fonts.mjs`, covering ASCII, Latin-1 (the `·` separator, `½`, `°`, `×`, `©`, `§`, accented names),
+general punctuation (the dashes and curly quotes the copy is full of), the currency block, arrows, the handful of
+mathematical marks, and the shapes the UI draws as text.
+
+| | before | after |
+|---|---|---|
+| Inter | 48 KB (`latin`) + 85 KB (`latin-ext`) | **35.0 KB** |
+| Manrope | 24 KB | **22.2 KB** |
+| **fonts on the workspace route** | **133 KB** | **35 KB** — Manrope is not fetched at all there |
+| fonts in `dist/` | 293 KB in 13 files | **57.2 KB in 2 files** |
+| `dist/` CSS | 38.8 KB | 38.2 KB (twelve `@font-face` blocks removed) |
+
+**The fallback policy, stated once.** A character outside the subset is not in the font, so the browser falls back
+for *that glyph* to the next family in `--font` — `system-ui` everywhere. That is what Indic text already did:
+Inter has never had Devanagari, Tamil, Telugu, Kannada, Malayalam or Bengali, and the seed data is full of all six.
+Manrope has no `✓`, `▸`, `⋯` or `⌘` either, and those already fell back before this release. `tests/fonts-subset.test.mjs`
+scans every character in `src/` and fails if one is neither in the subset nor on the documented fallback list with a
+reason — so a new symbol cannot quietly become a missing glyph.
+
+### Three details that are not obvious
+
+1. **`opsz` is pinned, and that is not a regression.** The upstream `Inter` is a two-axis font (`opsz`, `wght`).
+   `@fontsource-variable/inter` ships **wght only**, with the optical size at its default (14) baked in, and that is
+   what the product has been rendering. The subset pins it the same way and keeps `wght` at **300–800**, which is
+   every weight the stylesheets ask for (verified: the heaviest declaration is 800).
+2. **Manrope is still shipped, still subset, and deliberately not preloaded.** It is the marketing shell's display
+   face; the workspace never renders it, so 1.89.0's preload of it was 22 KB spent on a route with no use for it.
+   The landing page measured **CLS 0.0003** with it arriving late (one text node, 297 ms, 300× inside the 0.1
+   threshold) — the workspace measured **0**, and fetches **35 KB**.
+3. **The packages stay in `package.json`.** The subsets are derivatives of those files, and the SIL Open Font License
+   requires its notice to travel with them; `THIRD-PARTY-NOTICES.txt` is built from the lockfile, so removing the
+   packages would have quietly dropped the licence text that makes shipping the fonts legal.
+
+### Rebuilding it
+
+```sh
+pip install fonttools brotli     # once
+node scripts/subset-fonts.mjs    # downloads the sources, writes both files + manifest.json
+node scripts/subset-fonts.mjs --check   # what the release gate runs — Node only, no Python
+```
+
+`fonts:check` is now a gate (`npm run release:gate` runs it after `notices`), and `scripts/perf-budget.mjs` gained a
+**total-fonts budget of 100 KB** so twelve subsets cannot creep back in one convenient import at a time.
+
+### Verified
+
+`perf/measure.py`, dashboard, 390×844, 4× CPU, 1.6 Mbps / 150 ms, `dist/` on `:8099`:
+
+| | 1.89.0 | 1.89.1 |
+|---|---|---|
+| fonts fetched on `/#/app/dashboard` | 133 KB (154 KB preloaded) | **35 KB** |
+| CLS | 0 | **0** |
+| font files requested | 2 | **1** |
+| landing page fonts | 86 KB | **57 KB** |
+
+`perf/font-probe.py` confirms the glyph itself, not just the byte count: the browser fetched `inter-subset-*.woff2`
+and nothing else, `document.fonts` reports *Inter Variable 300–800 loaded, Manrope unloaded*, and `₹1,234` measures
+**106 px** in Inter against **123 px** in the system stack — a real glyph, not a fallback. `perf/font-rupee.png` and
+`perf/font-billing.png` show ₹12.5k, ₹44.8k and ₹2,06,607.81 in the brand face, with the `·` separators and the `▼`
+marker intact.
+
 ## [1.89.0] — 2026-12-16 · schema 50
 
 **The sign-in stopped asking for money it could not see, the first screen stopped re-measuring itself when the

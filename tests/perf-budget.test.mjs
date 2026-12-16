@@ -126,9 +126,30 @@ test('a font over its per-file budget fails, because one file is one download', 
   try {
     const report = readBuild(dir);
     assert.equal(report.fonts.largest.file, 'inter-latin-ext-JJJJ.woff2');
-    const { problems } = budgetProblems(report, { ceiling: BUDGETS.ceiling, target: BUDGETS.target });
+    // The total-font budget is lifted here on purpose: this test is about the per-file rule, and a fixture
+    // with one 120 KB file would (correctly) trip both.
+    const { problems } = budgetProblems(report, {
+      ceiling: BUDGETS.ceiling, target: { ...BUDGETS.target, totalFonts: 1024 * KB },
+    });
     assert.equal(problems.length, 1);
     assert.match(problems[0], /inter-latin-ext-JJJJ\.woff2 is 120\.0 KB — over the 100\.0 KB per-file budget/);
+  } finally { done(); }
+});
+
+test('twelve font subsets cannot creep back in one import at a time', () => {
+  // 1.89.1 replaced 293 KB of fontsource faces with two subsets totalling 57 KB. This is the line that keeps
+  // them out: any build shipping more than 100 KB of woff2 fails, whatever the files are called.
+  const { dir, done } = fixture({
+    'index.html': '<script type="module" src="./assets/index-MMMM.js"></script>',
+    'assets/index-MMMM.js': 'export const a = 1;',
+    'assets/inter-latin-AAAA.woff2': repeat('w', 40 * KB),
+    'assets/inter-latin-ext-BBBB.woff2': repeat('w', 40 * KB),
+    'assets/manrope-latin-CCCC.woff2': repeat('w', 30 * KB),
+  });
+  try {
+    const { problems } = budgetProblems(readBuild(dir), { ceiling: BUDGETS.ceiling, target: BUDGETS.target });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /the build ships 110\.0 KB of woff2 in 3 files — the total font budget is 100\.0 KB/);
   } finally { done(); }
 });
 

@@ -38,6 +38,10 @@ export const BUDGETS = {
     initialJs: 200 * KB,
     initialCss: 50 * KB,
     largestFont: 100 * KB,
+    // Every woff2 in the build, not just the ones the first paint fetches: 1.89.1 replaced twelve
+    // fontsource subsets (293 KB) with two custom ones, and this is the line that stops them coming back one
+    // convenient `import '@fontsource-variable/…'` at a time.
+    totalFonts: 100 * KB,
   },
 };
 
@@ -146,6 +150,9 @@ export function budgetProblems(report, budgets = BUDGETS) {
   if (largest && largest.raw > budgets.target.largestFont) {
     problems.push(`font ${largest.file} is ${kb(largest.raw)} — over the ${kb(budgets.target.largestFont)} per-file budget`);
   }
+  if (report.fonts?.total > budgets.target.totalFonts) {
+    problems.push(`the build ships ${kb(report.fonts.total)} of woff2 in ${report.fonts.shipped} files — the total font budget is ${kb(budgets.target.totalFonts)}`);
+  }
   return { problems, warnings };
 }
 
@@ -157,7 +164,8 @@ export function describe(report) {
       + ` (target ${kb(BUDGETS.target.initialJs)}, ceiling ${kb(BUDGETS.ceiling.initialJs)})`,
     `initial CSS ${kb(report.initialCss.gzip)} gzip (target ${kb(BUDGETS.target.initialCss)})`,
     `${report.fonts.shipped} font files, largest ${report.fonts.largest ? kb(report.fonts.largest.raw) : '—'}`
-      + ` (budget ${kb(BUDGETS.target.largestFont)}), ${report.preloadedFonts.files.length} preloaded`,
+      + ` and ${kb(report.fonts.total)} in total (budget ${kb(BUDGETS.target.totalFonts)}), `
+      + `${report.preloadedFonts.files.length} preloaded`,
   ];
 }
 

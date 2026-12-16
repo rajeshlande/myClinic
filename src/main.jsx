@@ -2,8 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { WifiOff } from 'lucide-react';
 import { createRoot } from 'react-dom/client';
 import { createHashRouter, RouterProvider } from 'react-router';
-import '@fontsource-variable/inter';
-import '@fontsource-variable/manrope';
 // Spike: src/boardui.css is the single CSS entry and imports src/styles.css
 // into the base layer. Importing styles.css directly as well would put an
 // unlayered copy on top of every utility.

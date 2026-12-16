@@ -22,3 +22,6 @@ supabase/.temp/
 
 # Lighthouse CI output (perf.yml, 1.89.0)
 .lighthouseci/
+
+# Font sources fetched by scripts/subset-fonts.mjs (the subsets are committed instead)
+.font-src/

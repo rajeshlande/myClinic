@@ -12,6 +12,7 @@ is a hypothesis and is labelled as one.
 | gate | runs | sees | cannot see |
 |---|---|---|---|
 | `scripts/perf-budget.mjs` | in `npm run check:pages`, after `npm run build`, so in every release gate | the built tree: gzipped bytes `index.html` makes the browser fetch | anything about a real device, a network, or a route the user has to sign in for |
+| `scripts/subset-fonts.mjs --check` | its own gate, after `notices` | that the two font files are the ones the stylesheet names, that ₹ is in them, and that they total under 100 KB | whether the browser is actually rendering them — `perf/font-probe.py` answers that |
 | `.github/workflows/perf.yml` | on every push to `main` | Lighthouse 12, mobile, three runs, against `dist/` served locally | the workspace route (a session is needed), and the real network |
 
 Both are intentionally **warn-only for the target and blocking for the ceiling**:
@@ -39,9 +40,9 @@ Built tree, gzipped, as `index.html` loads it (`node scripts/perf-budget.mjs`):
 | | bytes | target | ceiling |
 |---|---|---|---|
 | initial JavaScript, 9 files | **464.4 KB** | 200 KB | 480 KB |
-| initial CSS | **38.8 KB** | 50 KB | 45 KB |
-| largest font file (`inter-latin-ext`) | **83.1 KB** | 100 KB | — |
-| fonts on the workspace route | **154 KB** | 100 KB total | — |
+| initial CSS | **38.2 KB** | 50 KB | 45 KB |
+| fonts in the build, 2 files | **57.2 KB** (Inter 35.0, Manrope 22.2) | 100 KB total | — |
+| fonts on the workspace route | **35 KB** — Inter only; Manrope is not rendered there | 100 KB total | — |
 
 Live site, Lighthouse 12 mobile, three runs on a quiet machine (`perf.yml` locally): performance **77 / 55 /
 61**, CLS **0.000** in all three, **594 KiB** on the wire. The spread is the machine, which is why the
@@ -64,6 +65,7 @@ they need a browser, a network and a built tree.
 | `perf/db-plan.mjs` | the sign-in fan-out against PGlite with a three-year clinic, with and without the RLS policy — the A/B/C in the audit's §3 |
 | `perf/parse-cost.py` | JSON parse cost and bytes-per-row for the sign-in payload |
 | `perf/doctor-invoices.mjs` | the invoice read as each role pays for it, on the shipping schema — the evidence for the 1.89.0 store gate |
+| `perf/font-probe.py` | which font files a route actually fetches, whether a glyph is really in the brand face (widths, not bytes), and the screenshots `perf/app-mobile.png`, `perf/font-rupee.png`, `perf/font-billing.png` |
 
 Run a probe before and after a change, on the same command and the same conditions. A change that cannot
 beat run-to-run variance is **neutral, and neutral is a revert**.
@@ -78,6 +80,9 @@ Every idea gets a row, including the ones that lost. Measured on the audit's cli
 | `React.memo` / list virtualization for the tab bar | 12 taps, content in 25–67 ms, 10 of 12 with no long task | **rejected** | there is no long task to remove; the cost is the data, not the render |
 | Reserve the KPI cards' height to "fix" CLS | CLS 0.3133 → would have hidden a gap | **rejected** (1.89.0) | the shift is a post-render font swap at t=10.1 s, not late data — see below |
 | Preload the two latin font subsets | CLS 0.3133 → **0** (three runs); fonts arrive 1.9–2.4 s instead of after first paint | **shipped** (1.89.0) | same bytes, earlier; the fallback is never measured |
+| Drop `inter-latin-ext` and let ₹ fall back | 133 KB → 48 KB on the route | **rejected** (1.89.1) | the numbers improve and every invoice prints a different rupee sign; the one glyph that cannot be wrong |
+| One custom subset per family, ₹ inside it | 133 KB → **35 KB** fetched, 293 KB → **57.2 KB** shipped | **shipped** (1.89.1) | a third of the route budget, the brand face intact; `perf/font-probe.py` shows 106 px vs 123 px, i.e. a real glyph |
+| Preload the display face too | workspace route 35 KB → 57 KB; landing CLS 0.0003 without it | **rejected** (1.89.1) | 22 KB on a route that never paints Manrope, to remove a shift 300× inside the threshold |
 | Set-based `in (select …)` RLS predicate | 552.8 ms written policy → 19.5 ms set predicate (**28×**) | scheduled, Phase 7 (1.92.0) | 99% of the query time is the policy evaluating per row |
 | Route-level code splitting | entry bundle ≈471 KB gz → target ≤200 KB | scheduled, Phase 3 (1.90.0) | the route render is gated by the bundle: nodes first appear 9,892 ms in, after the entry chunk ends at 9,208 ms |
 | Window the store's history (90 days + future) | 17.9 MB raw sign-in → target ≤3 MB | scheduled, Phase 5 (1.91.0) | 62% of the payload is consultations older than any screen shows |
